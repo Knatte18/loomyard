@@ -133,7 +133,7 @@ func (p *PRReview) decide(ctx context.Context) *ending {
 var optionalPullRequestSeams = []string{"BeamRecord", "DropBeamRecord"}
 
 // checkWiring returns an error naming the first value the row needs that Deps leaves unset:
-// a PullRequestDeps field that optionalPullRequestSeams does not name, or TaskHead.
+// a PullRequestDeps field that optionalPullRequestSeams does not name, TaskHead or ReadParentTips.
 func (p *PRReview) checkWiring() error {
 	seams := reflect.ValueOf(p.deps.PullRequest)
 	for i := range seams.NumField() {
@@ -144,6 +144,9 @@ func (p *PRReview) checkWiring() error {
 	}
 	if p.deps.TaskHead == nil {
 		return fmt.Errorf("landingshed: %s: Deps.TaskHead is not set", p.name)
+	}
+	if p.deps.ReadParentTips == nil {
+		return fmt.Errorf("landingshed: %s: Deps.ReadParentTips is not set", p.name)
 	}
 	return nil
 }
@@ -799,6 +802,7 @@ func (p *PRReview) pollFailure(ctx context.Context, warned *bool, action string,
 // judge reads the pull request's status against the record and the task worktree.
 // It returns nil while the review goes on, and otherwise how the call ends.
 // A merged pull request takes the merged verdicts whatever the continue flag says, since nothing is left to merge.
+// One merged at a commit the task worktree cannot read halts, once a fetch of the parent branch did not bring it.
 // The operator's ending leaves the pull request as GitHub has it, to be merged on GitHub.
 // Ending the review therefore never lands the run by a direct push to the parent.
 // An open pull request whose branch on GitHub holds a commit the task worktree lacks halts before any ending.
@@ -809,15 +813,15 @@ func (p *PRReview) judge(ctx context.Context, status pullrequest.Status, rec pul
 
 	switch status.State {
 	case pullrequest.StateMerged:
-		missing, err := p.deps.PullRequest.CommitsMissing(status.HeadSHA, head)
-		if err != nil {
-			return &ending{err: fmt.Errorf("landingshed: %s: list the task commits the merged pull request lacks: %w", p.name, err)}
+		missing, end := p.commitsMissingFromMerge(ctx, status.HeadSHA, head, rec.Number)
+		if end != nil {
+			return end
 		}
 		switch {
 		case len(missing) > 0:
-			return halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub without these task commits: %s; way forward: file them as a board note, then run lym batten cancel %s, then lym board set-status %s done, since the pull request's work is on the parent and the cancel leaves the entry cleared", rec.Number, listShown(missing), p.deps.Slug, p.deps.Slug))
+			return halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub without these task commits: %s; way forward: file them as a board note, then run lym batten cancel %s, then lym board set-status '{\"slug\":\"%s\",\"status\":\"done\"}', since the pull request's work is on the parent and the cancel leaves the entry cleared", rec.Number, listShown(missing), p.deps.Slug, p.deps.Slug))
 		case status.HeadSHA != rec.GatedHead:
-			return halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub at %s, but the head this row gated is %s; way forward: run lym loom goto Finalize, which fast-forwards the local parent to the merge under the lock and lands through the already-landed path, marking the task done, then run the gate over the parent branch in its worktree and file a board note for any fix it needs", rec.Number, status.HeadSHA, rec.GatedHead))
+			return halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub at %s, but the head this row gated is %s; way forward: %s", rec.Number, status.HeadSHA, rec.GatedHead, p.closeMergedRunSteps()))
 		case !clean:
 			return halt(ctx, p.name, p.dirtyEndReason(rec.Number, dirty))
 		}
@@ -860,6 +864,35 @@ func (p *PRReview) judge(ctx context.Context, status pullrequest.Status, rec pul
 		}
 	}
 	return nil
+}
+
+// commitsMissingFromMerge lists the task commits, up to head, that pull request number merged at mergedHead lacks.
+// When mergedHead does not read, it fetches the parent branch, where the merge can have brought that commit.
+// A non-nil ending is a transient failure of that fetch, or a halt over a mergedHead that still does not read.
+func (p *PRReview) commitsMissingFromMerge(ctx context.Context, mergedHead, head string, number int) ([]string, *ending) {
+	missing, err := p.deps.PullRequest.CommitsMissing(mergedHead, head)
+	if err == nil {
+		return missing, nil
+	}
+	_, tipsErr := p.deps.ReadParentTips(true)
+	if tipsErr != nil {
+		if transient := transientFailure(ctx, p.name, "fetch the parent's upstream after the merge", tipsErr); transient != nil {
+			return nil, &ending{err: transient}
+		}
+	}
+	// The read of the tips can fail after its fetch brought the commit.
+	if missing, err = p.deps.PullRequest.CommitsMissing(mergedHead, head); err == nil {
+		return missing, nil
+	}
+	if tipsErr != nil {
+		return nil, halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub at %s, a commit the task worktree cannot read (%v), and the parent branch's tips could not be read (%v); way forward: mend that failure, then run lym loom resume, which fetches and judges again", number, mergedHead, err, tipsErr))
+	}
+	return nil, halt(ctx, p.name, fmt.Sprintf("pull request #%d was merged on GitHub at %s, a commit the task worktree cannot read (%v), so the task commits the merge lacks are not known; way forward: compare the commits GitHub lists on the pull request with those of the task branch and file any the merge lacks as a board note, then %s", number, mergedHead, err, p.closeMergedRunSteps()))
+}
+
+// closeMergedRunSteps returns the steps that close a run merged on GitHub and check the parent branch.
+func (p *PRReview) closeMergedRunSteps() string {
+	return fmt.Sprintf("run lym batten cancel %s, then lym board set-status '{\"slug\":\"%s\",\"status\":\"done\"}', then run `lym fabric pull` in the parent branch's worktree and the gate there, and file a board note for any fix it needs", p.deps.Slug, p.deps.Slug)
 }
 
 // foreignHeadHalt halts the row when the pull request's branch on GitHub holds a commit the task worktree lacks:

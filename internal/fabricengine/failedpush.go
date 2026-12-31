@@ -222,7 +222,36 @@ func codeDivergedWayForward(worktree, branch string, prime bool, unmade ...strin
 	return fabriccore.CodeDivergedWayForward(worktree, branch, prime, verbDirsOf(worktree), unmade...)
 }
 
-// rewoundWayForward returns the way forward for a task branch that origin rewound to originHead.
+// CodeDivergedWayForward returns the merge and the push that settle branch, the pair's code branch.
+// Origin's branch of that name must hold commits it lacks.
+func (f *Fabric) CodeDivergedWayForward(branch string) (string, error) {
+	prime, err := f.isPrime()
+	if err != nil {
+		return "", err
+	}
+	return codeDivergedWayForward(f.warpPath, branch, prime), nil
+}
+
+// CodePushStep returns the push that sends the pair's code branch to origin, with the directory it runs in.
+func (f *Fabric) CodePushStep() (string, error) {
+	prime, err := f.isPrime()
+	if err != nil {
+		return "", err
+	}
+	push := fabriclayout.FailedPush{Repo: fabriclayout.RepoCode, RepoPath: f.warpPath, Prime: prime}
+	return fabriccore.PushStep(push, verbDirsOf(f.warpPath)), nil
+}
+
+// isPrime reports whether the pair is the hub's prime.
+func (f *Fabric) isPrime() (bool, error) {
+	location, err := f.hubLocation()
+	if err != nil {
+		return false, err
+	}
+	return IsPrimeWorktree(location)
+}
+
+// rewoundWayForward returns the way forward for a code branch that origin rewound to originHead.
 // dropped holds the commits the rewind removed from origin.
 func rewoundWayForward(worktree, branch, originHead string, dropped []string) string {
 	return fabriccore.RewoundWayForward(worktree, branch, originHead, dropped, verbDirsOf(worktree))

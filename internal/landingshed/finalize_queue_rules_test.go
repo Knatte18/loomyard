@@ -102,6 +102,12 @@ func (p *basePinnedParent) HeadSHA() (string, error) { return p.head, nil }
 // CurrentBranch returns "main".
 func (p *basePinnedParent) CurrentBranch() (string, error) { return "main", nil }
 
+// CodeDivergedWayForward returns no steps.
+func (p *basePinnedParent) CodeDivergedWayForward(string) (string, error) { return "", nil }
+
+// CodePushStep returns no push.
+func (p *basePinnedParent) CodePushStep() (string, error) { return "", nil }
+
 // MidMerge returns an empty mid-merge state.
 func (p *basePinnedParent) MidMerge() (fabriclayout.MidMergeState, error) {
 	return fabriclayout.MidMergeState{}, nil

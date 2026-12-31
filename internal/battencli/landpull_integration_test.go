@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,22 +30,32 @@ func TestLandDeps_PullOfAPrimeHoldingALanding(t *testing.T) {
 		unreachable bool
 		// merging leaves a merge record standing in the prime, as another run's landing does during its merge.
 		merging bool
-		// wantRefusal is a part of the refusal the pull answers with; empty with no wantClass means it passes.
-		wantRefusal string
+		// wantRefusal holds parts of the refusal the pull answers with; empty with no wantClass means it passes.
+		wantRefusal []string
+		// wantAtPrime holds parts of the refusal that the prime's path ends.
+		wantAtPrime []string
 		wantClass   shedengine.TransientClass
 	}{
 		{name: "UnpushedTipReadsLevel"},
 		{name: "LandedTipPulls", landed: true},
-		{name: "OriginMovedPastAnUnpushedTipIsDiverged", originMoved: true, wantRefusal: "remote diverged and local"},
+		{
+			name: "OriginMovedPastAnUnpushedTipIsDiverged", originMoved: true,
+			wantRefusal: []string{"remote diverged and local", "way forward: "},
+			wantAtPrime: []string{"run `git merge origin/main` in ", "then run `lym fabric git-push --dir "},
+		},
 		{name: "UnreachableWithTheTipUnpushed", unreachable: true, wantClass: shedengine.TransientGitTransport},
 		{name: "UnreachableAfterItLanded", landed: true, unreachable: true, wantClass: shedengine.TransientGitTransport},
-		{name: "MergeStandingInThePrime", merging: true, wantRefusal: "a merge is in progress"},
+		{name: "MergeStandingInThePrime", merging: true, wantRefusal: []string{"a merge is in progress"}},
 	}
 	h := copyRegistered(t, &bareHub)
 	prime := h.PrimeWorktree()
 	branch := gitkit.CurrentBranch(t, prime)
 	base := gitkit.RevParse(t, prime, "HEAD")
 	originURL := gitkit.Git(t, prime, "remote", "get-url", "origin")
+	resolvedPrime, err := filepath.EvalSymlinks(prime)
+	if err != nil {
+		t.Fatalf("EvalSymlinks(%s): %v", prime, err)
+	}
 	// The rows run in order over one hub, and each puts back what it changed.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,12 +102,16 @@ func TestLandDeps_PullOfAPrimeHoldingALanding(t *testing.T) {
 				t.Errorf("errors.Is(Pull() error %v, ErrPrimeMerging) = %v; want %v", err, got, tt.merging)
 			}
 
-			switch {
-			case tt.wantRefusal != "":
-				if err == nil || !strings.Contains(err.Error(), tt.wantRefusal) {
-					t.Errorf("Pull() error = %v; want one containing %q", err, tt.wantRefusal)
+			wantRefusal := slices.Clone(tt.wantRefusal)
+			for _, part := range tt.wantAtPrime {
+				wantRefusal = append(wantRefusal, part+resolvedPrime)
+			}
+			for _, want := range wantRefusal {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("Pull() error = %v; want one containing %q", err, want)
 				}
-			case tt.wantClass == "" && err != nil:
+			}
+			if len(tt.wantRefusal) == 0 && tt.wantClass == "" && err != nil {
 				t.Errorf("Pull() error = %v; want nil", err)
 			}
 			if got := shedengine.TransientOf(err); got != tt.wantClass {

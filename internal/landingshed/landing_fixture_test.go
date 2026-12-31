@@ -240,6 +240,12 @@ func (m *recordingParentMerger) HeadSHA() (string, error) {
 
 func (m *recordingParentMerger) CurrentBranch() (string, error) { return "main", m.branchErr }
 
+func (m *recordingParentMerger) CodeDivergedWayForward(branch string) (string, error) {
+	return "merge origin's " + branch, nil
+}
+
+func (m *recordingParentMerger) CodePushStep() (string, error) { return "the push", nil }
+
 func (m *recordingParentMerger) MidMerge() (fabriclayout.MidMergeState, error) {
 	return m.midMerge, nil
 }

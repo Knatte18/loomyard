@@ -154,7 +154,7 @@ func CodeDivergedWayForward(worktree, branch string, prime bool, dirs VerbDirs, 
 		found, branch, worktree, push)
 }
 
-// RewoundWayForward names the two ways to settle a task branch origin rewound to originHead.
+// RewoundWayForward names the two ways to settle a code branch origin rewound to originHead.
 // dropped holds the commits the rewind removed from origin.
 // The git steps run at the worktree root and the pair push in the directory dirs gives the worktree.
 // Restoring the commits takes a push by hand, and the text says whose step it is.

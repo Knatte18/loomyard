@@ -19,6 +19,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-github/v75/github"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -394,6 +395,9 @@ func prReviewTestDeps(t *testing.T, api *fakePullRequestAPI) Deps {
 		TaskHead:   func() (string, error) { return "head-new", nil },
 		GateTiers:  func(string) ([]int, error) { return []int{0, 1}, nil },
 		Lock:       ParentLockDeps{Store: &parentlock.Store{Dir: filepath.Join(dir, "parent-lock")}},
+		ReadParentTips: func(bool) (fabriclayout.ParentTips, error) {
+			return fabriclayout.ParentTips{}, nil
+		},
 		PullRequest: PullRequestDeps{
 			RecordPath:     filepath.Join(dir, "pull-request.json"),
 			RecordLockPath: filepath.Join(dir, "pull-request.lock"),

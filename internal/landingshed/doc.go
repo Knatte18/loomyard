@@ -27,6 +27,7 @@
 // A commit made in the task worktree while the row waits is gated and pushed.
 // A gate failure is mailed to the session; one that cannot be mailed, or in an ended review, halts the row.
 // A commit pushed to the pull request's branch on GitHub by hand halts the row.
+// So does a merge on GitHub at another head than the gated one, also when a fetch of the parent does not bring that head.
 //
 // A merge or test failure at Finalize ends in the merge fixer or a halt to the orch,
 // and Finalize never sends the run back to an earlier row.

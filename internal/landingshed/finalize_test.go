@@ -191,7 +191,7 @@ func TestFinalize_LockFirstAndFastForward(t *testing.T) {
 		{
 			name: "a behind parent that is no longer a fast-forward", relation: fabriclayout.ParentBehind,
 			fastForward: fabriclayout.FastForwardResult{Refusal: fabriclayout.FastForwardNotFastForward},
-			wantReason:  `the upstream of "main" is no longer a fast-forward of the parent pair`,
+			wantReason:  `the upstream of "main" is no longer a fast-forward of the parent pair; way forward: merge origin's main, then run "lym loom resume"`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

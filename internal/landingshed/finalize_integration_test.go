@@ -525,15 +525,19 @@ func stepRefusesAnUnsyncedParent(t *testing.T, h *hubforge.Hub) {
 	taskBefore, parentBefore := gitkit.RevParse(t, taskCode, "HEAD"), gitkit.RevParse(t, parentCode, "HEAD")
 	gitkit.Git(t, parentCode, "push", "-q", "-u", "origin", "parent")
 
+	resolvedParent, err := filepath.EvalSymlinks(parentCode)
+	if err != nil {
+		t.Fatalf("EvalSymlinks(%s): %v", parentCode, err)
+	}
 	gitkit.CommitFile(t, parentCode, "unpushed.txt", "unpushed\n", "parent: a commit origin lacks")
 	ahead := realHubDeps(t, h, "fourth-task")
 	gateWith(t, &ahead, "true")
-	requireStuckAndParentUnmoved(t, h, ahead, "is ahead of its upstream")
+	requireStuckAndParentUnmoved(t, h, ahead, "is ahead of its upstream; way forward: run `lym fabric push` in "+resolvedParent, "lym loom resume")
 
 	gitkit.CommitOnBare(t, h.CodeBare, "parent", "upstream.txt", "upstream\n", "a commit the local parent lacks")
 	diverged := realHubDeps(t, h, "fourth-task")
 	gateWith(t, &diverged, "true")
-	requireStuckAndParentUnmoved(t, h, diverged, "has diverged from its upstream")
+	requireStuckAndParentUnmoved(t, h, diverged, "has diverged from its upstream", "run `git merge origin/parent` in "+resolvedParent, "then run `lym fabric push` in "+resolvedParent, "lym loom resume")
 
 	gitkit.Git(t, parentCode, "reset", "-q", "--hard", parentBefore)
 	gitkit.Git(t, parentCode, "push", "-q", "--force", "origin", "parent")

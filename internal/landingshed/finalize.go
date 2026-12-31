@@ -645,9 +645,9 @@ func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
 				return "", nil
 			}
 		}
-		return fmt.Sprintf("the local parent branch %q is ahead of its upstream; way forward: push or reconcile %q in its own pair, %s", branch, branch, resume), nil
+		return fz.aheadParentReason(parent)
 	case fabriclayout.ParentDiverged:
-		return fmt.Sprintf("the local parent branch %q has diverged from its upstream; way forward: push or reconcile %q in its own pair, %s", branch, branch, resume), nil
+		return fz.divergedParentReason(parent, fmt.Sprintf("the local parent branch %q has diverged from its upstream", branch))
 	case fabriclayout.ParentBehind:
 	default:
 		return "", fmt.Errorf("landingshed: %s: unknown relation %q of parent branch %q to its upstream", finalizeName, tips.Relation, branch)
@@ -665,7 +665,7 @@ func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
 	case fabriclayout.FastForwardMergeInProgress:
 		return fmt.Sprintf("a merge is in progress in the parent pair of %q; way forward: finish or abort that merge in the parent pair, %s", branch, resume), nil
 	case fabriclayout.FastForwardNotFastForward:
-		return fmt.Sprintf("the upstream of %q is no longer a fast-forward of the parent pair; way forward: reconcile %q with its upstream in its own pair, %s", branch, branch, resume), nil
+		return fz.notFastForwardReason(parent)
 	default:
 		return "", fmt.Errorf("landingshed: %s: unknown fast-forward refusal %q for parent branch %q", finalizeName, result.Refusal, branch)
 	}

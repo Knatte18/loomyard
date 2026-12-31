@@ -52,6 +52,7 @@ func (e *PartialPullError) Unwrap() error {
 // ErrWarpDivergedUnpushed is returned by Fabric.Pull when the warp remote's history has been rewritten:
 // local warp also carries unpushed commits of its own.
 // Reconciling that would decide what happens to the caller's unpushed work, so Fabric.Pull changes neither repo.
+// It is wrapped with the steps that settle it.
 var ErrWarpDivergedUnpushed = errors.New("fabricengine: warp remote diverged and local warp has unpushed commits; aborting, no changes")
 
 // ErrNoSurvivingAnchor is returned by Fabric.Pull when the new upstream tip reaches no recorded correspondence entry.
@@ -277,7 +278,7 @@ func (f *Fabric) pullWarpError(facts fabriccore.PullFacts, outcome fabriccore.Pu
 	case fabriccore.PullRefusalRewound:
 		return fmt.Errorf("%w: %s", ErrWarpRewound, rewoundWayForward(f.warpPath, facts.WarpBranch, facts.WarpUpstream, facts.Dropped))
 	case fabriccore.PullRefusalUnreached:
-		return ErrWarpDivergedUnpushed
+		return f.divergedUnpushedError(facts)
 	case fabriccore.PullRefusalNoAnchor:
 		return ErrNoSurvivingAnchor
 	}
@@ -285,6 +286,24 @@ func (f *Fabric) pullWarpError(facts fabriccore.PullFacts, outcome fabriccore.Pu
 		return &PartialPullError{WeftPulled: outcome.WeftPulled, Stage: outcome.WarpStage, Err: outcome.WarpErr}
 	}
 	return nil
+}
+
+// divergedUnpushedError returns ErrWarpDivergedUnpushed wrapped with the way forward for the state facts holds.
+// A branch that origin only rewound has nothing of origin's to merge, so it gets the two ways to settle a rewind.
+// A failed read of the way forward is joined to the error.
+func (f *Fabric) divergedUnpushedError(facts fabriccore.PullFacts) error {
+	branch, err := f.code.CurrentBranch()
+	if err != nil {
+		return errors.Join(ErrWarpDivergedUnpushed, err)
+	}
+	if facts.Rewound {
+		return fmt.Errorf("%w; way forward: %s", ErrWarpDivergedUnpushed, rewoundWayForward(f.warpPath, branch, facts.WarpUpstream, facts.Dropped))
+	}
+	wayForward, err := f.CodeDivergedWayForward(branch)
+	if err != nil {
+		return errors.Join(ErrWarpDivergedUnpushed, err)
+	}
+	return fmt.Errorf("%w; way forward: %s", ErrWarpDivergedUnpushed, wayForward)
 }
 
 // pullRead holds what one pull has read of the pair.

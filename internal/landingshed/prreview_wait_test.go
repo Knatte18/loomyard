@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -102,6 +103,8 @@ func TestPRReview_Wait(t *testing.T) {
 	t.Parallel()
 
 	const editSeven = "Edit 7|Change title|" + wantPRBody
+	const cancelStep = "lym batten cancel the-slug"
+	const doneStep = `lym board set-status '{"slug":"the-slug","status":"done"}'`
 	open := scriptedCall{status: pullrequest.Status{State: pullrequest.StateOpen}}
 	closed := scriptedCall{status: pullrequest.Status{State: pullrequest.StateClosed}}
 	mergedAt := func(head string) scriptedCall {
@@ -194,16 +197,37 @@ func TestPRReview_Wait(t *testing.T) {
 			name: "MergedWithoutTaskCommitsHaltsNamingThemAndTheBoardWayForward", record: seed("h1"), scripts: statusScript(mergedAt("h1")),
 			setup:       func(w *waitWorld) { w.missing = []string{"abc1234 late fix"} },
 			wantOutcome: shedengine.Stuck, wantHalt: true,
-			wantReason: []string{"abc1234 late fix", "lym batten cancel the-slug", "lym board set-status the-slug done"},
+			wantReason: []string{"abc1234 late fix", cancelStep, doneStep},
 		},
 		{
-			name: "MergedAtAnotherHeadHaltsNamingBothHeadsAndGotoFinalize", record: seed("h1"), scripts: statusScript(mergedAt("m9")),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"m9", "h1", "lym loom goto Finalize"},
+			name: "MergedAtACommitTheParentFetchBringsIsJudgedByThatCommit", record: seed("h1"), scripts: statusScript(mergedAt("m9")),
+			setup: func(w *waitWorld) {
+				w.missingErr = errors.New("reference m9 not found")
+				w.deps.ReadParentTips = func(fetch bool) (fabriclayout.ParentTips, error) {
+					if fetch {
+						w.missing, w.missingErr = []string{"abc1234 late fix"}, nil
+					}
+					return fabriclayout.ParentTips{}, nil
+				}
+			},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"without these task commits: abc1234 late fix"},
+		},
+		{
+			name: "MergedAtACommitNoFetchBringsHaltsNamingTheCancel", record: seed("h1"), scripts: statusScript(mergedAt("m9")),
+			setup: func(w *waitWorld) {
+				w.missingErr = errors.New("reference m9 not found")
+				w.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) { return fabriclayout.ParentTips{}, nil }
+			},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"reference m9 not found", "compare the commits GitHub lists", cancelStep, doneStep},
+		},
+		{
+			name: "MergedAtAnotherHeadHaltsNamingBothHeadsAndTheCancel", record: seed("h1"), scripts: statusScript(mergedAt("m9")),
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"m9", "h1", cancelStep, doneStep},
 		},
 		{
 			name: "MergedAtAnUngatedTaskHeadHaltsWithoutGatingOrPushingIt", record: seed("h1"), scripts: statusScript(mergedAt("h2")), head: "h2", noEntryPush: true,
 			setup:       func(w *waitWorld) { w.withGateCommand() },
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"h2", "h1", "lym loom goto Finalize"},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"h2", "h1", cancelStep, doneStep},
 			check: func(t *testing.T, w *waitWorld) {
 				if w.tree.verifyCalls != 0 {
 					t.Errorf("the gate ran %d times on a merged pull request; want none", w.tree.verifyCalls)
@@ -220,7 +244,7 @@ func TestPRReview_Wait(t *testing.T) {
 					}
 				}
 			},
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"h2", "h1", "lym loom goto Finalize"},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"h2", "h1", cancelStep, doneStep},
 			check: func(t *testing.T, w *waitWorld) {
 				if w.tree.verifyCalls != 0 {
 					t.Errorf("the gate ran %d times on a merged pull request; want none", w.tree.verifyCalls)

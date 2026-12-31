@@ -40,7 +40,7 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 	reader.field(fabriccore.FieldParentTips, func(*fabriccore.Snapshot) error {
 		if facts.Fetch {
 			if err := repo.Fetch(); err != nil {
-				return failed("", err)
+				return failed("", f.withTransportCause(reader, err))
 			}
 		}
 		local, err := repo.RefSHA("refs/heads/" + branch)
