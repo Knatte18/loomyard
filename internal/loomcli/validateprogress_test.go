@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -90,7 +91,8 @@ func TestStageReporter_NamesARunningStageOnItsTimersUntilTheRunEnds(t *testing.T
 
 	synctest.Test(t, func(t *testing.T) {
 		r := newStageReporter()
-		var stdout, stderr bytes.Buffer
+		var stdout bytes.Buffer
+		var stderr logcapture.Buffer
 		end := r.start(&stderr, &stdout)
 		r.report("slow check")
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -37,6 +38,21 @@ type lineSignal chan string
 func (s lineSignal) Write(p []byte) (int, error) {
 	s <- string(p)
 	return len(p), nil
+}
+
+// lineWatch passes each write on to out, and seen holds once a write has held text.
+type lineWatch struct {
+	out  io.Writer
+	text string
+	seen atomic.Bool
+}
+
+// Write implements io.Writer.
+func (w *lineWatch) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), w.text) {
+		w.seen.Store(true)
+	}
+	return w.out.Write(p)
 }
 
 // scriptedLeaser is a farmLeaser whose answers the test scripts.
@@ -456,15 +472,16 @@ func onEnabledFarms(septim, osl46 farmLeaser) placementArrange {
 }
 
 // withdrawnByADrain arranges a kept-off run whose one peer grants two leases that run nothing.
-// The peer's listener drains for a few readings after the first.
+// The peer's listener drains from the first grant until the run has printed that it waits for a peer.
 func withdrawnByADrain(_ *testing.T, e *execution, requests *[2]atomic.Int32) {
-	var readsAfterGrant atomic.Int32
+	waits := &lineWatch{out: e.request.stderr, text: "waits for a linked peer that can take it"}
+	e.request.stderr = waits
 	e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
 	e.keptOff = []string{"go"}
 	e.peer = farmcore.PeerChoice{Name: "septim", OwnUser: true, Live: []farmcore.PeerEntry{{Name: "septim", OwnUser: true}}}
 	e.farmLeaser = scriptedLeaser{
 		farm: func() (farmView, error) {
-			if requests[0].Load() == 1 && readsAfterGrant.Add(1) <= 3 {
+			if requests[0].Load() > 0 && !waits.seen.Load() {
 				return farmView{}, fmt.Errorf("the farm listener is draining: a new binary: %w", errListenerPending)
 			}
 			return upFarm("septim")()

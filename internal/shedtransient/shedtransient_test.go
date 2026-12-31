@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -25,11 +24,14 @@ func ghError(status int) error {
 	return &github.ErrorResponse{Response: &http.Response{StatusCode: status}}
 }
 
-// TestClassAndMark's last row notes a spawn refusal in proc's process-wide record,
-// so the test and its rows run in order and never in parallel.
-// The died row before it therefore sees no refusal noted.
 func TestClassAndMark(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	noRefusal := func() (time.Time, bool) { return time.Time{}, false }
+	refusedAgo := func(age time.Duration) func() (time.Time, bool) {
+		return func() (time.Time, bool) { return now.Add(-age), true }
+	}
 	notStarted := fmt.Errorf("outer: %w", fmt.Errorf("inner: %w", shuttleengine.ErrNotStarted))
 	transport := fmt.Errorf("publish: %w", &gitexec.GitError{
 		Args:     []string{"-c", "push.autoSetupRemote=true", "push"},
@@ -55,8 +57,8 @@ func TestClassAndMark(t *testing.T) {
 		name string
 		err  error
 		want shedengine.TransientClass
-		// before runs ahead of the row, such as noting a spawn refusal.
-		before func()
+		// lastRefusal gives the last refused spawn; nil means none was refused.
+		lastRefusal func() (time.Time, bool)
 	}{
 		{name: "not started wrapped twice", err: notStarted, want: shedengine.TransientAgentStart},
 		{name: "not started on the setup screen is no transient", err: errors.Join(shuttleengine.ErrNotStarted, shuttleengine.ErrSetupScreen)},
@@ -75,51 +77,41 @@ func TestClassAndMark(t *testing.T) {
 		{name: "spawn refused for EAGAIN", err: refused, want: shedengine.TransientHostResources},
 		{name: "agent died in an API-error stall", err: diedOnAPIError, want: shedengine.TransientAgentAPIError},
 		{name: "agent died with no spawn refusal noted", err: died},
-		{name: "agent died after a spawn refusal", err: died, want: shedengine.TransientHostResources, before: func() { proc.NoteSpawnAgain(syscall.EAGAIN) }},
+		{name: "agent died just after a spawn refusal", err: died, want: shedengine.TransientHostResources, lastRefusal: refusedAgo(0)},
+		{name: "agent died just inside the refusal window", err: died, want: shedengine.TransientHostResources, lastRefusal: refusedAgo(2*time.Minute - time.Nanosecond)},
+		{name: "agent died at the end of the refusal window", err: died, want: shedengine.TransientHostResources, lastRefusal: refusedAgo(2 * time.Minute)},
+		{name: "agent died just past the refusal window", err: died, lastRefusal: refusedAgo(2*time.Minute + time.Nanosecond)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.before != nil {
-				tt.before()
+			t.Parallel()
+			lastRefusal := tt.lastRefusal
+			if lastRefusal == nil {
+				lastRefusal = noRefusal
 			}
-			if got := Class(tt.err); got != tt.want {
-				t.Errorf("Class = %q, want %q", got, tt.want)
+			class := classAt(tt.err, now, lastRefusal)
+			if class != tt.want {
+				t.Errorf("classAt = %q, want %q", class, tt.want)
 			}
-			got := Mark(tt.err)
-			if class := shedengine.TransientOf(got); class != tt.want {
-				t.Errorf("TransientOf(Mark) = %q, want %q", class, tt.want)
+			got := markAs(tt.err, class)
+			if carried := shedengine.TransientOf(got); carried != tt.want {
+				t.Errorf("TransientOf(markAs) = %q, want %q", carried, tt.want)
 			}
 			if (tt.want == "" || tt.err == marked) && got != tt.err {
-				t.Errorf("Mark of a non-transient or already marked error must return it unchanged, got %v", got)
+				t.Errorf("markAs of a non-transient or already marked error must return it unchanged, got %v", got)
 			}
-		})
-	}
-}
-
-// TestSpawnRefusedRecently notes a spawn refusal in proc's process-wide record,
-// so it runs in order after TestClassAndMark and never in parallel.
-func TestSpawnRefusedRecently(t *testing.T) {
-	tiergate.Require(t, 0)
-	proc.NoteSpawnAgain(syscall.EAGAIN)
-	noted, ok := proc.LastSpawnAgain()
-	if !ok {
-		t.Fatal("proc.LastSpawnAgain() noted nothing after NoteSpawnAgain(EAGAIN)")
-	}
-
-	tests := []struct {
-		name string
-		age  time.Duration
-		want bool
-	}{
-		{"JustNow", 0, true},
-		{"JustInsideTheWindow", spawnRefusalWindow - time.Nanosecond, true},
-		{"AtTheWindow", spawnRefusalWindow, true},
-		{"JustBeyondTheWindow", spawnRefusalWindow + time.Nanosecond, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := spawnRefusedRecently(noted.Add(tt.age)); got != tt.want {
-				t.Errorf("spawnRefusedRecently(refusal + %s) = %v; want %v", tt.age, got, tt.want)
+			// The class of a dead agent's error depends on the refusals the whole process has noted.
+			if !errors.Is(tt.err, shuttleengine.ErrAgentDied) {
+				if exported := Class(tt.err); exported != tt.want {
+					t.Errorf("Class = %q, want %q", exported, tt.want)
+				}
+				remarked := Mark(tt.err)
+				if carried := shedengine.TransientOf(remarked); carried != tt.want {
+					t.Errorf("TransientOf(Mark) = %q, want %q", carried, tt.want)
+				}
+				if (tt.want == "" || tt.err == marked) && remarked != tt.err {
+					t.Errorf("Mark of a non-transient or already marked error must return it unchanged, got %v", remarked)
+				}
 			}
 		})
 	}

@@ -92,11 +92,12 @@ func TestTheFarmWindowsKeysChooseTheCountAndItsLinesShowTheShareReadBack(t *test
 	ctx, end := context.WithCancel(context.Background())
 	reader, writer := io.Pipe()
 	followed := make(chan error, 1)
+	firedAt := now
 	go func() {
 		followed <- followGaming(ctx, dirs, writer, func(wait time.Duration) <-chan time.Time {
 			fired := make(chan time.Time, 1)
 			if wait == gamingFollowFloor {
-				fired <- now
+				fired <- firedAt
 			}
 			return fired
 		})

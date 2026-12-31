@@ -29,6 +29,12 @@ const spawnRefusalWindow = 2 * time.Minute
 // a spawn the host refused for EAGAIN or an agent death within two minutes of one seen in this process,
 // a git transport failure and a transient GitHub API failure.
 func Class(err error) shedengine.TransientClass {
+	return classAt(err, time.Now(), proc.LastSpawnAgain)
+}
+
+// classAt returns the transient class of err as judged at now.
+// lastRefusal gives the time of the last spawn refused for EAGAIN, and false when there was none.
+func classAt(err error, now time.Time, lastRefusal func() (time.Time, bool)) shedengine.TransientClass {
 	if err == nil {
 		return ""
 	}
@@ -49,7 +55,7 @@ func Class(err error) shedengine.TransientClass {
 		return shedengine.TransientBoardPush
 	case errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError):
 		return shedengine.TransientAgentAPIError
-	case proc.IsSpawnAgain(err), errors.Is(err, shuttleengine.ErrAgentDied) && spawnRefusedRecently(time.Now()):
+	case proc.IsSpawnAgain(err), errors.Is(err, shuttleengine.ErrAgentDied) && spawnRefusedRecently(now, lastRefusal):
 		return shedengine.TransientHostResources
 	case gitexec.IsTransportFailure(err):
 		return shedengine.TransientGitTransport
@@ -59,17 +65,21 @@ func Class(err error) shedengine.TransientClass {
 	return ""
 }
 
-// spawnRefusedRecently reports whether this process noted a spawn refused for EAGAIN
-// within the refusal window before now.
-func spawnRefusedRecently(now time.Time) bool {
-	last, noted := proc.LastSpawnAgain()
+// spawnRefusedRecently reports whether the refusal lastRefusal gives lies within the refusal window before now.
+func spawnRefusedRecently(now time.Time, lastRefusal func() (time.Time, bool)) bool {
+	last, noted := lastRefusal()
 	return noted && now.Sub(last) <= spawnRefusalWindow
 }
 
 // Mark returns err marked with its transient class: err unchanged when nothing matches,
 // and never double-wrapped when err already carries a mark of that class.
 func Mark(err error) error {
-	class := Class(err)
+	return markAs(err, Class(err))
+}
+
+// markAs returns err marked with class, or err unchanged when class is the one it already carries.
+// An unmarked err carries the empty class.
+func markAs(err error, class shedengine.TransientClass) error {
 	if class == shedengine.TransientOf(err) {
 		return err
 	}

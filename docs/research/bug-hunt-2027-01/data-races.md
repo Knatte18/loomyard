@@ -6,8 +6,9 @@ commit: c65337f8f
 by: hunt-data-races, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; `run-state-read-unlocked` and `board-read-episode-race` are fixed;
-  the other seven filed faults are not yet acted on,
+  open; `run-state-read-unlocked`, `board-read-episode-race`, `spawn-refusal-test-order`, `logger-test-empty-trace-id`,
+  `placement-test-drain-count`, `share-test-clock-race` and `stage-reporter-test-race` are fixed;
+  the other two filed faults are not yet acted on,
   and whether race runs become a tier of their own is not decided.
 ```
 

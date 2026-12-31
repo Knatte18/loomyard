@@ -15,13 +15,15 @@ import (
 
 var traceIDHexPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// resetTraceState clears the package-level traceOnce/traceID state before a test.
+// resetTraceState clears the package-level traceOnce/traceID state for a test and puts the earlier ID back after it.
+// When there was no earlier ID, the next read after the test resolves one.
 func resetTraceState(t *testing.T) {
 	t.Helper()
 	savedID := traceID
 	traceOnce = sync.Once{}
 	traceID = ""
 	t.Cleanup(func() {
+		traceOnce = sync.Once{}
 		traceID = savedID
 	})
 }
