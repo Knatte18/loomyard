@@ -15,6 +15,8 @@
 // The warp URL and the shortname are recorded once in the board's binding files:
 // `fabriclayout.WarpBindingFileName` and `fabriclayout.ShortnameFileName`;
 // the one-argument form derives the hub from them.
+// A `--shortname` that a live hub of the machine record, or a hub beside the new one, has is refused before any clone.
+// A shortname read from the records that such a hub has gives only the envelope's `warning`.
 // A failed render of heddle's files never fails the clone: the envelope's `seam_warning` names `lym heddle render`.
 //
 // `--reset` tears down only a real fabric hub; a directory named `<name>-LYMHUB` without hub content is left alone.

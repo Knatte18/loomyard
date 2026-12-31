@@ -117,7 +117,10 @@ type CloneOptions struct {
 	// Shortname is the repository's short name.
 	// It is required when the weft is a fresh bind;
 	// on a bound weft it must equal the recorded shortname, or record one if the weft has none.
+	// It must not be the shortname of another hub in MachineHubs or beside the new hub.
 	Shortname string
+	// MachineHubs are the absolute paths of the machine's known hubs, which may include the hub Reset replaces.
+	MachineHubs []string
 	// SingleRepo seeds a one-repository hub from WeftURL, which is then the code repository and the only URL.
 	// The records and the board live under origin's records namespace, and the hub is pushed there by PushCloneBoard.
 	// A plain one-URL clone of an origin that already holds that board joins it with no flag.

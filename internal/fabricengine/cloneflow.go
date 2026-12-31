@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
@@ -118,7 +120,8 @@ func (s *cloneRead) reader() *snapshotReader {
 	return reader
 }
 
-// readArgs checks that the clone's working directory is a directory and validates the requested subpath.
+// readArgs checks that the clone's working directory is a directory.
+// It also validates the requested subpath and a supplied shortname.
 func (s *cloneRead) readArgs() {
 	cwd := s.facts.Cwd
 	// git started in a directory that is not there fails as if git itself were missing, so the directory is named here.
@@ -129,6 +132,10 @@ func (s *cloneRead) readArgs() {
 	// filepath.Join drops a leading separator, and ".." lands on a directory that always exists.
 	s.facts.Subpath, s.facts.SubpathErr = lymcwd.ValidateAnchorRel(s.facts.Options.Subpath)
 	s.facts.SubpathExplicit = strings.TrimSpace(s.facts.Options.Subpath) != ""
+
+	if supplied := s.facts.Options.Shortname; supplied != "" {
+		s.facts.ShortnameErr = agentname.ValidateShortname(supplied)
+	}
 }
 
 // readLayout reads the records origin's layout: whether it holds a board, its records branches,
@@ -143,7 +150,7 @@ func (s *cloneRead) readLayout(reader *snapshotReader) {
 	s.facts.OriginHeads = layout.Heads
 }
 
-// readHub names the hub and reads what stands at its path.
+// readHub names the hub and reads what stands at its path, and the shortnames of the machine's other hubs.
 // Under --reset, a clone given its code URL checks the target here;
 // a clone that derives it leaves the check to the reset.
 func (s *cloneRead) readHub(reader *snapshotReader) {
@@ -167,6 +174,17 @@ func (s *cloneRead) readHub(reader *snapshotReader) {
 	s.facts.RecordsPath = weftname.SiblingPath(hubPath, name)
 	s.env.rec = NewMutations(hubPath)
 
+	otherHubs, err := otherNamedHubs(cwd, hubPath, opts.MachineHubs)
+	switch {
+	case err == nil:
+		s.facts.OtherHubs = otherHubs
+	case opts.Shortname != "":
+		s.facts.HubErr = err
+		return
+	default:
+		// With no supplied shortname the other hubs can only add a warning.
+		logger.Warn("fabricengine: clone: the other hubs are not listed, so their shortnames are not compared", "error", err)
+	}
 	if opts.Reset {
 		if opts.WarpURL != "" || s.facts.OneRepository() {
 			_, s.facts.HubErr = checkResetTarget(reader, cwd, hubPath, opts)
@@ -185,6 +203,38 @@ func (s *cloneRead) readHub(reader *snapshotReader) {
 	}
 }
 
+// otherNamedHubs returns the hubs at machineHubs and directly in container that have recorded a shortname.
+// It leaves out the hub at hubPath, and lists a hub reached by several paths once.
+func otherNamedHubs(container, hubPath string, machineHubs []string) ([]fabriccore.NamedHub, error) {
+	entries, err := os.ReadDir(container)
+	if err != nil {
+		return nil, fmt.Errorf("list the hubs in %s: %w", container, err)
+	}
+	candidates := slices.Clone(machineHubs)
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), fabriclayout.HubSuffix) {
+			candidates = append(candidates, filepath.Join(container, entry.Name()))
+		}
+	}
+
+	var seen []os.FileInfo
+	if own, err := os.Stat(hubPath); err == nil {
+		seen = append(seen, own)
+	}
+	var hubs []fabriccore.NamedHub
+	for _, path := range candidates {
+		info, err := os.Stat(path)
+		if err != nil || slices.ContainsFunc(seen, func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
+			continue
+		}
+		seen = append(seen, info)
+		if shortname, found := ReadShortname(fabriclayout.BoltDir(path)); found {
+			hubs = append(hubs, fabriccore.NamedHub{Path: path, Shortname: shortname})
+		}
+	}
+	return hubs, nil
+}
+
 // readStandingHub reads whether the hub at hubPath is whole, and for any other hub the work in it that origin lacks.
 func readStandingHub(reader *snapshotReader, hubPath string) (completed bool, work fabriccore.HubWork, err error) {
 	if hubCloneCompleted(reader, hubPath) {
@@ -198,8 +248,8 @@ func readStandingHub(reader *snapshotReader, hubPath string) (completed bool, wo
 	return false, work, nil
 }
 
-// readProbe reads the binding, anchor and shortname evidence in the records origin's HEAD commit,
-// settles the code URL against the supplied one, and checks a supplied shortname.
+// readProbe reads the binding, anchor and shortname evidence in the records origin's HEAD commit.
+// It settles the code URL against the supplied one.
 func (s *cloneRead) readProbe(reader *snapshotReader) {
 	opts := s.facts.Options
 	probe, err := probeWeftBinding(reader, s.facts.Cwd, opts.WeftURL)
@@ -218,14 +268,6 @@ func (s *cloneRead) readProbe(reader *snapshotReader) {
 			msg:      fmt.Sprintf("weft %s has no recorded warp binding; supply the warp URL explicitly: lym fabric clone <weft-url> <warp-url>", opts.WeftURL),
 		}
 	}
-	s.validateShortname()
-}
-
-// validateShortname checks a supplied shortname.
-func (s *cloneRead) validateShortname() {
-	if supplied := s.facts.Options.Shortname; supplied != "" {
-		s.facts.ShortnameErr = agentname.ValidateShortname(supplied)
-	}
 }
 
 // readSubpath checks the requested subpath against staged clones while the existing hub is still intact.
@@ -239,14 +281,10 @@ func (s *cloneRead) readSubpath(reader *snapshotReader) {
 }
 
 // readCode reads what the code clone checked out.
-// A seeded clone reads no board records, so its supplied shortname is checked here.
 func (s *cloneRead) readCode(reader *snapshotReader) {
 	codeURL := s.facts.Binding
 	if s.facts.OneRepository() {
 		codeURL = s.facts.Options.WeftURL
-	}
-	if s.facts.Options.SingleRepo {
-		s.validateShortname()
 	}
 	code := reader.repo(s.facts.CodePath)
 	if s.facts.UncheckedOutErr = refuseUncheckedOutWarpClone(code, s.facts.CodePath, codeURL); s.facts.UncheckedOutErr != nil {
@@ -258,8 +296,8 @@ func (s *cloneRead) readCode(reader *snapshotReader) {
 	s.facts.CodeBranch, s.facts.CodeBranchErr = checkedOutBranch(code, s.facts.CodePath, "warp prime")
 }
 
-// readBoardRecords reads the binding and shortname on the board the records store tracks,
-// settles the code URL against the weft URL, and checks a supplied shortname.
+// readBoardRecords reads the binding and shortname on the board the records store tracks.
+// It settles the code URL against the weft URL.
 func (s *cloneRead) readBoardRecords(reader *snapshotReader) {
 	opts := s.facts.Options
 	warp, warpFound, shortname, shortnameFound, err := readJoinedBoardRecords(reader.repo(s.facts.RecordsPath), opts.WeftURL)
@@ -270,7 +308,6 @@ func (s *cloneRead) readBoardRecords(reader *snapshotReader) {
 	s.facts.RecordedShortname, s.facts.ShortnameFound = shortname, shortnameFound
 	s.facts.FreshBind = !warpFound
 	s.facts.Binding, s.facts.WriteBinding, s.facts.BindingErr = resolveEffectiveWarpURL(warp, warpFound, opts.WeftURL)
-	s.validateShortname()
 }
 
 // readAnchor reads the anchor the records clone marks.

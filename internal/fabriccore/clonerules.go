@@ -182,6 +182,22 @@ func ResolveShortname(recorded string, found bool, supplied string, freshBind bo
 	return "", false, "this weft records no repo shortname, so no strand can be named until one is set; way forward: run `lym fabric shortname <shortname>` in the hub", nil
 }
 
+// takenShortnameRefusal refuses a supplied shortname that the hubs at paths have recorded.
+func takenShortnameRefusal(shortname string, paths []string) *Refusal {
+	return &Refusal{
+		Reason: fmt.Sprintf("the shortname %q is taken on this machine by %s", shortname, strings.Join(paths, ", ")),
+		WayForward: fmt.Sprintf("way forward: pass another --shortname; when the project's records already hold %q, leave --shortname out",
+			shortname),
+	}
+}
+
+// sharedShortnameWarning warns that the shortname the records hold is also that of the hubs at paths.
+func sharedShortnameWarning(shortname string, paths []string) string {
+	return fmt.Sprintf("the records hold the shortname %q, which is also that of %s; mail and farm calls between machines "+
+		"and the hub view refuse a shortname that several hubs on this machine have; "+
+		"way forward: keep one of the hubs and delete or move the directory of each other", shortname, strings.Join(paths, ", "))
+}
+
 // AdoptRecordedAnchor refuses a requested subpath that disagrees with the anchor the weft records, nil when it does not.
 // source names where the marker was read, for the text.
 // An explicit request is never silently re-anchored, "." included.

@@ -16,9 +16,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // CloneAndWireFromLocalBares clones a hub named shortname under container from two local bare repositories and wires it.
@@ -215,6 +218,27 @@ func cloneDestination(cwd, into string) string {
 	return filepath.Join(cwd, into)
 }
 
+// recordedHubPaths returns the paths of the live hubs in the machine record of hubs.
+func recordedHubPaths() ([]string, error) {
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return nil, fmt.Errorf("find the machine record of hubs: %w", err)
+	}
+	records, err := hubregistry.Open(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	live, err := records.Live()
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, entry := range live {
+		paths = append(paths, entry.HubPath)
+	}
+	return paths, nil
+}
+
 // cloneFlags carries the clone subcommand's flag values.
 type cloneFlags struct {
 	reset          bool
@@ -251,6 +275,14 @@ func runCloneWithReset(ctx context.Context, out io.Writer, args []string, flags 
 	if len(args) == 2 {
 		warpURL = args[1]
 	}
+	machineHubs, err := recordedHubPaths()
+	if err != nil {
+		// With no supplied shortname the other hubs can only add a warning.
+		if flags.shortname != "" {
+			return output.Err(out, err.Error())
+		}
+		logger.Warn("fabriccli: clone: the machine record of hubs is not read, so its hubs' shortnames are not compared", "error", err)
+	}
 
 	res, err := CloneAndWire(cloneDestination(cwd, flags.into), fabriclayout.CloneOptions{
 		WeftURL:        weftURL,
@@ -260,6 +292,7 @@ func runCloneWithReset(ctx context.Context, out io.Writer, args []string, flags 
 		DiscardWork:    flags.discardWork,
 		ForceBootstrap: flags.forceBootstrap,
 		Shortname:      flags.shortname,
+		MachineHubs:    machineHubs,
 		SingleRepo:     flags.singleRepo,
 	})
 	if err != nil {

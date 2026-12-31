@@ -23,8 +23,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/fabrickit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -247,6 +249,45 @@ func TestCommand_CloneFlow(t *testing.T) {
 		}
 		if fabricYAML, err := os.ReadFile(configengine.ConfigFile(boardDir, "fabric")); err != nil || string(fabricYAML) != configengine.SparseBaseHeader {
 			t.Errorf("board fabric.yaml = %q, %v; want the header alone %q", fabricYAML, err, configengine.SparseBaseHeader)
+		}
+
+		// A shortname no hub may take is refused before the clone makes anything.
+		t.Setenv(standalonestate.StateHomeEnv, t.TempDir())
+		stateDir, err := standalonestate.UserStateDir()
+		if err != nil {
+			t.Fatalf("UserStateDir() error = %v", err)
+		}
+		const recordedShortname = "rec"
+		recordedHub := fabriclayout.HubPath(t.TempDir(), "recorded")
+		if err := os.MkdirAll(fabriclayout.BoltDir(recordedHub), 0o755); err != nil {
+			t.Fatalf("make the recorded hub: %v", err)
+		}
+		if err := fabricengine.WriteShortname(fabriclayout.BoltDir(recordedHub), recordedShortname); err != nil {
+			t.Fatalf("WriteShortname() error = %v", err)
+		}
+		records, err := hubregistry.Open(stateDir)
+		if err != nil {
+			t.Fatalf("hubregistry.Open() error = %v", err)
+		}
+		if err := records.Record(hubregistry.Entry{HubPath: recordedHub, Shortname: recordedShortname}); err != nil {
+			t.Fatalf("Record() error = %v", err)
+		}
+		otherBare := filepath.ToSlash(makeCLICloneWarpBare(t, fixtures, "clonecli-other"))
+		otherWeft := filepath.ToSlash(makeCLICloneWeftBare(t, fixtures, "clonecli-other-weft"))
+		for _, refused := range []struct {
+			shortname, into string
+			urls            []string
+			want            string
+		}{
+			{"NetShop", t.TempDir(), []string{"--single-repo", otherBare}, "[a-z][a-z0-9]{1,5}"},
+			{cloneFlowShortname, cloneParent, []string{otherWeft, otherBare}, hubPath},
+			{recordedShortname, t.TempDir(), []string{otherWeft, otherBare}, recordedHub},
+		} {
+			args := append([]string{"clone", "--shortname", refused.shortname, "--into", refused.into}, refused.urls...)
+			_, output := runFabric(t, callerCwd, args...)
+			if made, _ := envelope.RequireErr(t, output, refused.want).Raw["mutations"].([]any); len(made) != 0 {
+				t.Errorf("Execute(%q) mutations = %v; want none", args, made)
+			}
 		}
 	}) {
 		return

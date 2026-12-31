@@ -53,7 +53,7 @@ Example:
 
 clone creates a new hub directory, <warp-name>-LYMHUB, holding the warp
 prime (<warp-name>), the weft prime (<warp-name>` + weftname.Suffix + `) and the ` + fabriclayout.BoltDirName + ` worktree,
-and wires the junctions and configs; no follow-up step is needed.
+and wires the junctions and configs, with no follow-up step.
 
 --reset refuses a hub that holds a pair, an unfinished teardown, or work
 origin lacks, and names it: unpushed code, records or board commits, uncommitted changes, stashes, and
@@ -65,8 +65,9 @@ unfinished teardown still refuses.
 it, with --shortname, the first time a weft is bound; afterwards it is read
 from the binding recorded on the weft and may be left out.
 
---shortname is 2-6 characters matching [a-z][a-z0-9]{1,5}; a weft that
-already records one supplies it, and "lym fabric shortname" records one later.
+--shortname is 2-6 characters matching [a-z][a-z0-9]{1,5} and no other hub's
+on this machine; a weft that already records one supplies it, and
+"lym fabric shortname" records one later.
 --subpath anchors lym at a subdirectory of the warp repo, such as backend in a
 monorepo; a re-clone adopts the recorded subpath. --into names the directory
 the hub is created in. --force-bootstrap admits a brand-new weft remote that

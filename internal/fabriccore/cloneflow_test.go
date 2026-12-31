@@ -135,6 +135,10 @@ func TestCloneFlow(t *testing.T) {
 		{"DiscardWorkWithoutReset", after(discard, args, nil), "--discard-work only widens --reset"},
 		{"SingleRepoWithoutShortname", after(unnamed, args, nil), "needs the repo's shortname"},
 		{"UnusableSubpath", after(two, args, func(f *fabriccore.CloneFacts) { f.SubpathErr = failure }), "failed"},
+		{"InvalidShortname", after(seed, args, func(f *fabriccore.CloneFacts) { f.ShortnameErr = failure }), "failed"},
+		{"ShortnameOfAnotherHub", after(seed, append(layout[:2:2], fabriccore.FieldCloneHub), func(f *fabriccore.CloneFacts) {
+			f.OtherHubs = []fabriccore.NamedHub{{Path: "/other/hub", Shortname: "ot"}, {Path: "/into/taken", Shortname: "lx"}}
+		}), `the shortname "lx" is taken on this machine by /into/taken; way forward: pass another --shortname`},
 		{"LayoutRefused", after(one, layout, func(f *fabriccore.CloneFacts) { f.LayoutErr = failure }), "failed"},
 		{"UnderivableName", after(two, twoHub, func(f *fabriccore.CloneFacts) { f.Name = "" }), "could not derive repo name"},
 		{"WholeHubStands", after(two, twoHub, func(f *fabriccore.CloneFacts) {
@@ -151,7 +155,6 @@ func TestCloneFlow(t *testing.T) {
 		{"ResetTargetRefused", after(reset(two), twoHub, func(f *fabriccore.CloneFacts) { f.HubStands, f.HubErr = true, failure }), "failed"},
 		{"ProbeFailed", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.ProbeErr = failure }), "failed"},
 		{"BindingRefused", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.BindingErr = failure }), "failed"},
-		{"InvalidShortname", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.ShortnameErr = failure }), "failed"},
 		{"DifferingShortname", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.Options.Shortname = "other" }),
 			`recorded shortname is "lx", not "other"`},
 		{"BootstrapGuard", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.WriteBinding, f.LooksLikeRecords = true, false }),
@@ -193,7 +196,7 @@ func TestCloneFlow(t *testing.T) {
 		})
 	}
 
-	t.Run("VerdictOfASeedMarksIt", func(t *testing.T) {
+	t.Run("VerdictMarksASeedAndWarnsOfARecordedShortnameAnotherHubHas", func(t *testing.T) {
 		t.Parallel()
 		snapshot := after(seed, append(seedCode[:4:4], fabriccore.FieldCloneAnchor, fabriccore.FieldClonePrime), func(f *fabriccore.CloneFacts) {
 			f.ShortnameFound, f.RecordedShortname, f.Binding = false, "", ""
@@ -205,6 +208,13 @@ func TestCloneFlow(t *testing.T) {
 		}
 		if got := fabriccore.CloneVerdict(snapshot); got != want {
 			t.Errorf("CloneVerdict() = %+v; want %+v", got, want)
+		}
+
+		shared := fabriccore.CloneVerdict(after(two, primed, func(f *fabriccore.CloneFacts) {
+			f.OtherHubs = []fabriccore.NamedHub{{Path: "/other/hub", Shortname: "lx"}}
+		}, allDone...))
+		if shared.Err != nil || shared.Shortname != "lx" || !strings.Contains(shared.Warning, "/other/hub") {
+			t.Errorf("CloneVerdict() of a shared recorded shortname = %+v; want lx with a warning that names /other/hub", shared)
 		}
 	})
 }

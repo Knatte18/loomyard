@@ -13,11 +13,12 @@ import (
 
 // The parts of a snapshot that a clone asks for.
 const (
-	// FieldCloneArgs is whether the directory the hub is created in stands, and the validation of the subpath.
+	// FieldCloneArgs is whether the directory the hub is created in stands,
+	// and the validation of the subpath and the supplied shortname.
 	FieldCloneArgs Field = "clone_args"
 	// FieldCloneLayout is what origin's layout shows a one-URL clone.
 	FieldCloneLayout Field = "clone_layout"
-	// FieldCloneHub is the hub's name and path, and what stands there.
+	// FieldCloneHub is the hub's name and path, what stands there, and the shortnames of the machine's other hubs.
 	FieldCloneHub Field = "clone_hub"
 	// FieldCloneProbe is what the records candidate records before any hub exists.
 	FieldCloneProbe Field = "clone_probe"
@@ -64,6 +65,12 @@ const (
 // cloneAnchorSubject is the subject of the commit that records a new hub's anchor.
 const cloneAnchorSubject = "fabric clone: record anchor"
 
+// NamedHub is a hub that has recorded a shortname.
+type NamedHub struct {
+	Path      string
+	Shortname string
+}
+
 // CloneFacts is what a clone is handed and reads.
 // Each read keeps its own error, so the verdict returns it unchanged.
 type CloneFacts struct {
@@ -79,6 +86,8 @@ type CloneFacts struct {
 	// DirErr refuses a Cwd that is no directory, and SubpathErr an unusable subpath.
 	DirErr     error
 	SubpathErr error
+	// ShortnameErr refuses a supplied shortname that breaks the grammar.
+	ShortnameErr error
 	// Subpath is the validated anchor asked for, and SubpathExplicit whether the request named one.
 	Subpath         string
 	SubpathExplicit bool
@@ -100,8 +109,10 @@ type CloneFacts struct {
 	HubWork      HubWork
 	// MoveAside spells the move of a standing hub out of the clone's way.
 	MoveAside string
-	// HubErr is the refusal of a reset target, or a failure to read a standing hub.
+	// HubErr is the refusal of a reset target, or a failure to read a standing hub or the hubs beside it.
 	HubErr error
+	// OtherHubs are the hubs of the machine and of Cwd that have a shortname, without the one at HubPath.
+	OtherHubs []NamedHub
 
 	ProbeErr error
 	// Binding is the effective code URL, and WriteBinding whether the clone records it.
@@ -111,8 +122,6 @@ type CloneFacts struct {
 	// RecordedShortname and ShortnameFound are the recorded shortname.
 	RecordedShortname string
 	ShortnameFound    bool
-	// ShortnameErr refuses a supplied shortname that breaks the grammar.
-	ShortnameErr error
 	// FreshBind is whether lym has never touched the records.
 	FreshBind bool
 	// LooksLikeRecords is whether the records candidate passes the guard against a swapped argument order.
@@ -164,6 +173,17 @@ func (f CloneFacts) shortname() (effective string, write bool, warning string, r
 	return ResolveShortname(f.RecordedShortname, f.ShortnameFound, f.Options.Shortname, f.FreshBind || f.Options.SingleRepo)
 }
 
+// otherHubsNamed returns the paths of the other hubs that have recorded shortname.
+func (f CloneFacts) otherHubsNamed(shortname string) []string {
+	var paths []string
+	for _, hub := range f.OtherHubs {
+		if hub.Shortname == shortname {
+			paths = append(paths, hub.Path)
+		}
+	}
+	return paths
+}
+
 // anchor returns the anchor the hub takes: the recorded one when the marker stands, else the requested one.
 func (f CloneFacts) anchor() string {
 	if f.AnchorMarked {
@@ -202,6 +222,8 @@ func cloneArgumentStop(facts CloneFacts) error {
 		}
 	case facts.SubpathErr != nil:
 		return facts.SubpathErr
+	case facts.ShortnameErr != nil:
+		return facts.ShortnameErr
 	case opts.SingleRepo && opts.WarpURL != "":
 		return &Refusal{
 			Reason:     "--single-repo takes the code repository's URL alone",
@@ -213,11 +235,8 @@ func cloneArgumentStop(facts CloneFacts) error {
 	return facts.LayoutErr
 }
 
-// cloneShortnameStop returns the refusal of the supplied or recorded shortname.
+// cloneShortnameStop returns the refusal of the supplied shortname against the recorded one.
 func cloneShortnameStop(facts CloneFacts) error {
-	if facts.ShortnameErr != nil {
-		return facts.ShortnameErr
-	}
 	if _, _, _, refusal := facts.shortname(); refusal != nil {
 		return refusal
 	}
@@ -244,6 +263,9 @@ func cloneBeforeHubStop(facts CloneFacts) error {
 			return facts.HubErr
 		case !opts.Reset && facts.HubStands:
 			return ExistingHubRefusal(facts.Cwd, facts.HubPath, facts.MoveAside, opts, facts.HubCompleted, facts.HubWork)
+		}
+		if holders := facts.otherHubsNamed(opts.Shortname); len(holders) > 0 {
+			return takenShortnameRefusal(opts.Shortname, holders)
 		}
 		return nil
 	}
@@ -293,9 +315,7 @@ func cloneAfterHubStop(facts CloneFacts) error {
 	case facts.CodeBranchErr != nil:
 		return facts.CodeBranchErr
 	}
-	// A joined hub's records are read from its board, and a seeded hub's are settled ahead of the anchor.
-	resolved := facts.Read[FieldCloneBoardRecords] || facts.Options.SingleRepo && facts.Read[FieldCloneAnchor]
-	if facts.OneRepository() && resolved {
+	if facts.Read[FieldCloneBoardRecords] {
 		switch {
 		case facts.BoardRecordsErr != nil:
 			return facts.BoardRecordsErr
@@ -489,6 +509,9 @@ func CloneVerdict(snapshot Snapshot) CloneOutcome {
 		return CloneOutcome{Err: stop}
 	}
 	shortname, writeShortname, warning, _ := facts.shortname()
+	if holders := facts.otherHubsNamed(shortname); len(holders) > 0 {
+		warning = sharedShortnameWarning(shortname, holders)
+	}
 	_, writeBinding := facts.binding()
 	recordsBranch := fabriclayout.RecordsBranchName(facts.CodeBranch)
 	return CloneOutcome{
