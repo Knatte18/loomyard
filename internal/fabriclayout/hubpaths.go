@@ -119,6 +119,13 @@ func TentFilesDir(hub, worktree string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.TentDirName, lymdirs.TentGatesDirName, worktree)
 }
 
+// TentRunsDir returns the folder of the detached gate runs that calls from inside the tents of one worktree start.
+// worktree is that worktree's name.
+// It is `.lym/tent/runs/<worktree>` in the Bolt checkout.
+func TentRunsDir(hub, worktree string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.TentDirName, lymdirs.TentRunsDirName, worktree)
+}
+
 // ClaudeAccountsDir returns the directory that holds the Claude account file.
 // It is `.lym/claude` in the Bolt checkout, a cache a fresh machine starts without.
 func ClaudeAccountsDir(hub string) string {

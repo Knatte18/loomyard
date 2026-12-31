@@ -52,11 +52,13 @@ type Claim struct {
 // parentPID reads a process's parent.
 // On Linux a peer inside a live strand's pane process tree is that strand, whatever its environment says,
 // and a claim never raises a pane's privilege.
+// A peer in no pane that runs outside a tent for the agent in it is that agent's strand in the same way.
+// doorLabel reads that agent's name off the process that was started for it.
 // Elsewhere identity is the environment alone.
 // A refusal of a strand claim that names a listed strand from a process in no pane wraps ErrStrandClaimOutsidePane;
 // a refusal of a program claim from the pane of a strand that is not an orch wraps ErrProgramClaimInStrandPane;
 // no other refusal wraps a sentinel.
-func resolveSender(peerPID int, claim Claim, shortname string, strands []Strand, strandsErr error, parentPID func(int) (int, bool), goos string) (Sender, error) {
+func resolveSender(peerPID int, claim Claim, shortname string, strands []Strand, strandsErr error, parentPID func(int) (int, bool), doorLabel func(int) (string, bool), goos string) (Sender, error) {
 	program, err := checkProgramClaim(claim, shortname)
 	if err != nil {
 		return Sender{}, err
@@ -65,6 +67,9 @@ func resolveSender(peerPID int, claim Claim, shortname string, strands []Strand,
 		return resolveFromEnvironment(claim, shortname, program)
 	}
 	pane, unreadable := paneOfPeer(peerPID, strands, strandsErr, parentPID)
+	if pane == nil {
+		pane = strandBehindDoor(peerPID, strands, parentPID, doorLabel)
+	}
 	if pane != nil {
 		if claim.StrandName != "" && claim.StrandName != pane.Name {
 			return Sender{}, fmt.Errorf("creel: LYM_STRAND_NAME names %s but the calling process runs in the pane of %s", claim.StrandName, pane.Name)
@@ -93,6 +98,27 @@ func resolveSender(peerPID int, claim Claim, shortname string, strands []Strand,
 		return ProgramSender(program), nil
 	}
 	return externalFromClaim(claim, shortname)
+}
+
+// strandBehindDoor returns the live strand whose tent asked for peerPID or for the nearest of its ancestors.
+// It returns nil when there is none.
+// It never returns an orch, which runs in no tent.
+func strandBehindDoor(peerPID int, strands []Strand, parentPID func(int) (int, bool), doorLabel func(int) (string, bool)) *Strand {
+	var label string
+	_, found := firstAncestor(peerPID, parentPID, func(pid int) bool {
+		named, ok := doorLabel(pid)
+		label = named
+		return ok
+	})
+	if !found || isOrchName(label) {
+		return nil
+	}
+	for i := range strands {
+		if strands[i].Live && strands[i].Name == label {
+			return &strands[i]
+		}
+	}
+	return nil
 }
 
 // checkProgramClaim validates a program claim:

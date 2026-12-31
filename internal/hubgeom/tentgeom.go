@@ -4,9 +4,12 @@ package hubgeom
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -26,12 +29,34 @@ func TentGeometry(hubPath string) tentengine.Geometry {
 	}
 }
 
+// CheckDoorWorktree returns an error when this process runs outside a tent for an agent whose worktree is not l's.
+// A records worktree counts as the worktree it pairs with. The error names its way forward.
+func CheckDoorWorktree(l *lymcwd.Location) error {
+	own := os.Getenv(agentname.DoorEnv)
+	if own == "" {
+		return nil
+	}
+	code, err := fabricengine.CodeLocation(l)
+	if err != nil {
+		return err
+	}
+	if code.WorktreePath() != own {
+		return fmt.Errorf("a call from inside a tent runs what an agent wrote in its own worktree %s alone, not in %s; "+
+			"way forward: call the command in your own worktree and not in a repository inside it", own, code.WorktreePath())
+	}
+	return nil
+}
+
 // GateTent returns the tent for what lym runs of the code in l's worktree, and nil while the hub's gate switch is off.
 // A program in it can write l's code and records worktrees, the folder of the tent's Dir and the folders also names.
 // It can write what the policy's packs open too, but never the folder that holds Dir.
 // It gets the hub's environment variables, no pack that serves an agent and no command that runs outside a tent.
 // The switch and the variables are read at the call, and the policy at each start.
+// A call from inside a tent gets an error for any worktree but its agent's own.
 func GateTent(l *lymcwd.Location, also ...string) (*tentrun.Tent, error) {
+	if err := CheckDoorWorktree(l); err != nil {
+		return nil, err
+	}
 	dirs := fabricengine.ConfigDirs(l)
 	switches, err := tentconfig.LoadConfig(dirs)
 	if err != nil || !switches.Gates {

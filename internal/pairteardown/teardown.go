@@ -476,7 +476,7 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 // While a landing the pair carries or holds is still owed, it refuses with ErrLandingStands before anything is touched.
 // A successful removal also removes the pair's push ledger entry and its Claude account row;
 // a failed drop of the row is only logged.
-// It removes the temporary directories of the pair's ended agent sessions and the folder of its tents too,
+// It removes the temporary directories of the pair's ended agent sessions and the folders of its tents too,
 // and a failure of that is only logged.
 func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	if err := t.refuseWhileLandingStands(req.Slug, req.rerunCommand()); err != nil {

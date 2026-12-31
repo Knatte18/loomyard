@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -25,11 +27,14 @@ import (
 const (
 	// upTimeout bounds one `tenter up`, which tries a tent and the proxy before it starts the camp.
 	upTimeout = 3 * time.Minute
-	// upNeedsYes is the exit code of a `tenter up` that needs a yes to a login and has no terminal to ask in.
+	// upNeedsYes is the exit code of a `tenter up` that needs a yes and has no terminal to ask in.
+	// It asks for a login, and for a command that the tents may have run outside.
 	upNeedsYes = 3
 	// upLockName and upLogName are the files of a camp's start in the hub's scratch directory.
-	upLockName = "up.lock"
-	upLogName  = "up.log"
+	// upTenterName is the one that says which tenter the camp was last started with.
+	upLockName   = "up.lock"
+	upLogName    = "up.log"
+	upTenterName = "up.tenter"
 	// scopeUnitPrefix starts the name of the scope a camp runs in; the pid of its start and ".scope" end it.
 	scopeUnitPrefix = "lym-tent-camp-"
 	// tenterConfigEnv is the variable that names another policy folder to tenter.
@@ -44,7 +49,10 @@ var paneEnv = []string{"TMUX", "TMUX_PANE"}
 const upScript = `read -r go || exit 1; exec "$@"`
 
 // EnsureCamp returns nil once the hub's camp runs, and starts the camp when it is missing or has crashed.
-// It files the operator's step when tenter needs a yes, and closes that step once the camp runs.
+// It renews a running camp that serves its tents no longer, unless a command runs outside for one of them now.
+// It files the operator's step when tenter needs a yes.
+// It closes that step once the camp is started, is renewed or needs no renewal.
+// A renewal put off leaves the step as it is.
 // Every error names its way forward.
 func EnsureCamp(ctx context.Context, geometry Geometry) error {
 	tenter, err := tenterPath()
@@ -55,19 +63,112 @@ func EnsureCamp(ctx context.Context, geometry Geometry) error {
 	if err != nil {
 		return err
 	}
-	_, state, err := readCamp(ctx, tenter, geometry.HubPath, policy)
+	found, state, err := readCamp(ctx, tenter, geometry.HubPath, policy)
 	if err != nil {
 		return err
 	}
-	if state != campRunning {
-		if err := startCamp(ctx, geometry, tenter, policy); err != nil {
-			return err
-		}
+	putOff := false
+	switch {
+	case state != campRunning:
+		err = startCamp(ctx, geometry, tenter, policy)
+	case needsRenewal(geometry, tenter, found):
+		putOff, err = renewCamp(ctx, geometry, tenter, policy)
+	}
+	if err != nil || putOff {
+		return err
 	}
 	if err := closeYesStep(geometry); err != nil {
-		logger.Warn("tentengine: the operator's step for the tents' logins was not closed", "hub", geometry.HubPath, "error", err)
+		logger.Warn("tentengine: the operator's step for the tents' yes was not closed", "hub", geometry.HubPath, "error", err)
 	}
 	return nil
+}
+
+// needsRenewal reports whether the running camp found serves its tents only after another `tenter up`.
+// That holds once its door process is gone, and once tenter was replaced after the camp's last start.
+// A camp whose start left no record counts as started with the present tenter, which is recorded.
+func needsRenewal(geometry Geometry, tenter string, found camp) bool {
+	if found.Door != nil && *found.Door == string(campCrashed) {
+		return true
+	}
+	present, err := tenterIdentity(tenter)
+	if err != nil {
+		logger.Warn("tentengine: whether tenter was replaced cannot be told", "exe", tenter, "error", err)
+		return false
+	}
+	started, err := os.ReadFile(filepath.Join(geometry.ScratchDir, upTenterName))
+	if errors.Is(err, fs.ErrNotExist) {
+		recordTenter(geometry, tenter)
+		return false
+	}
+	if err != nil {
+		logger.Warn("tentengine: which tenter the camp was started with cannot be read", "error", err)
+		return false
+	}
+	return string(started) != present
+}
+
+// tenterIdentity returns a text that changes when the program at tenter is replaced.
+func tenterIdentity(tenter string) (string, error) {
+	path, err := filepath.EvalSymlinks(tenter)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s %d %d\n", path, info.Size(), info.ModTime().UnixNano()), nil
+}
+
+// recordTenter records that the camp was started with the program at tenter.
+func recordTenter(geometry Geometry, tenter string) {
+	identity, err := tenterIdentity(tenter)
+	if err == nil {
+		err = os.MkdirAll(geometry.ScratchDir, 0o755)
+	}
+	if err == nil {
+		err = fsx.AtomicWriteBytes(filepath.Join(geometry.ScratchDir, upTenterName), []byte(identity))
+	}
+	if err != nil {
+		logger.Warn("tentengine: which tenter the camp was started with was not recorded", "exe", tenter, "error", err)
+	}
+}
+
+// renewCamp runs `tenter up` on the running camp of the policy in the folder policy.
+// It puts the renewal off, doing nothing, in a tent.
+// It does so too while a command runs outside for one, since that command would be stopped.
+// putOff reports that it did, and such a renewal leaves the operator's step as it is.
+func renewCamp(ctx context.Context, geometry Geometry, tenter, policy string) (putOff bool, err error) {
+	if os.Getenv(agentname.TentEnv) != "" {
+		return true, nil
+	}
+	if err := os.MkdirAll(geometry.ScratchDir, 0o755); err != nil {
+		return false, fmt.Errorf("the camp's scratch directory cannot be made: %w; way forward: fix the cause it names, then try again", err)
+	}
+	door, free, err := lock.TryAcquireWriteLock(filepath.Join(geometry.ScratchDir, doorLockName))
+	if err != nil {
+		return false, fmt.Errorf("the lock on the tents' door was not taken: %w; way forward: try again", err)
+	}
+	if !free {
+		logger.Info("tentengine: the hub's camp is renewed later, since a command runs outside for one of its tents", "hub", geometry.HubPath)
+		return true, nil
+	}
+	defer door.Release()
+	held, err := lock.AcquireWriteLockContext(ctx, filepath.Join(geometry.ScratchDir, upLockName))
+	if err != nil {
+		return false, fmt.Errorf("the lock on the camp's start was not taken: %w; way forward: try again", err)
+	}
+	defer held.Release()
+	found, state, err := readCamp(ctx, tenter, geometry.HubPath, policy)
+	switch {
+	case err != nil:
+		return false, err
+	case state != campRunning:
+		return false, startFrom(ctx, geometry, tenter, policy, state)
+	case !needsRenewal(geometry, tenter, found):
+		return false, nil
+	}
+	return false, bringUp(ctx, geometry, tenter, policy)
 }
 
 // startCamp starts the camp of the policy in the folder policy, unless another start brought it up meanwhile.
@@ -87,27 +188,39 @@ func startCamp(ctx context.Context, geometry Geometry, tenter, policy string) er
 	if err != nil {
 		return err
 	}
-	hub := fabriclayout.CommandPath(geometry.HubPath)
+	return startFrom(ctx, geometry, tenter, policy, state)
+}
+
+// startFrom brings the camp found in state up, and does nothing for a running one.
+// The caller holds the lock on the camp's start.
+func startFrom(ctx context.Context, geometry Geometry, tenter, policy string, state campState) error {
 	switch state {
 	case campRunning:
 		return nil
 	case campNone, campCrashed:
+		return bringUp(ctx, geometry, tenter, policy)
 	case campStopping:
-		return fmt.Errorf("the hub's camp was being stopped and is not gone; way forward: the operator runs `tenter down` in %s, which finishes it", hub)
+		return fmt.Errorf("the hub's camp was being stopped and is not gone; way forward: the operator runs `tenter down` in %s, which finishes it", fabriclayout.CommandPath(geometry.HubPath))
 	default:
 		return fmt.Errorf("the hub's camp is %q, which this lym does not know; way forward: the operator updates lym", state)
 	}
+}
 
+// bringUp runs `tenter up` on the policy in the folder policy, and files the operator's step when it needs a yes.
+// The caller holds the lock on the camp's start.
+func bringUp(ctx context.Context, geometry Geometry, tenter, policy string) error {
+	hub := fabriclayout.CommandPath(geometry.HubPath)
 	logPath := filepath.Join(geometry.ScratchDir, upLogName)
 	switch code, err := runUp(ctx, geometry, tenter, policy, logPath); {
 	case err != nil:
 		return fmt.Errorf("`tenter up %s` did not run to its end: %w; way forward: read %s, then run that command yourself or try again", hub, err, logPath)
 	case code == 0:
+		recordTenter(geometry, tenter)
 		return nil
 	case code == upNeedsYes:
-		refusal := fmt.Errorf("the hub's camp does not start before the operator has agreed to a login its tents use; way forward: the operator runs `%s` in a terminal and answers it", upCommand(geometry))
+		refusal := fmt.Errorf("the hub's camp does not start before the operator has agreed to what its tents use, a login or a command outside them; way forward: the operator runs `%s` in a terminal and answers it", upCommand(geometry))
 		if err := fileYesStep(geometry); err != nil {
-			logger.Warn("tentengine: the operator's step for the tents' logins was not filed", "hub", geometry.HubPath, "error", err)
+			logger.Warn("tentengine: the operator's step for the tents' yes was not filed", "hub", geometry.HubPath, "error", err)
 		}
 		return refusal
 	default:

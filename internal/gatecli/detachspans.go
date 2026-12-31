@@ -10,9 +10,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
@@ -62,26 +64,31 @@ func writeCallWait(path string, wait callWait) error {
 	return fsx.AtomicWriteBytes(path, data)
 }
 
-// CallWaitsIn returns a reader of the spans in which one strand's capped gate calls waited in the worktree at anchorPath.
+// CallWaitsIn returns a reader of the spans in which one strand's capped gate calls waited in location's worktree.
 // The reader returns the spans of the strand's calls that overlap the window from to, sorted by start.
 // A span runs from the call's start to its return.
 // A call with no recorded return runs until to or until the call's own deadline, whichever comes first.
 // An empty strand yields no spans, and neither does a missing directory or a record that cannot be read.
 // A call that runs its tiers in its own process records no wait and adds no span.
-func CallWaitsIn(anchorPath string) func(strand string, from, to time.Time) []pauserecord.Interval {
-	root := filepath.Join(gateslot.WaitDir(anchorPath), detachDirName)
+func CallWaitsIn(location *lymcwd.Location) func(strand string, from, to time.Time) []pauserecord.Interval {
+	roots := []string{
+		filepath.Join(gateslot.WaitDir(location.AnchorPath()), detachDirName),
+		fabriclayout.TentRunsDir(location.HubPath, location.WorktreeName),
+	}
 	return func(strand string, from, to time.Time) []pauserecord.Interval {
 		if strand == "" {
 			return nil
 		}
-		paths, err := filepath.Glob(filepath.Join(root, "*", "*", waitsDirName, "*.json"))
-		if err != nil {
-			return nil
-		}
 		var spans []pauserecord.Interval
-		for _, path := range paths {
-			if span, ok := waitSpan(path, strand, from, to); ok {
-				spans = append(spans, span)
+		for _, root := range roots {
+			paths, err := filepath.Glob(filepath.Join(root, "*", "*", waitsDirName, "*.json"))
+			if err != nil {
+				return nil
+			}
+			for _, path := range paths {
+				if span, ok := waitSpan(path, strand, from, to); ok {
+					spans = append(spans, span)
+				}
 			}
 		}
 		slices.SortFunc(spans, func(a, b pauserecord.Interval) int { return a.Start.Compare(b.Start) })

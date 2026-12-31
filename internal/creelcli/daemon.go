@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/tentengine"
 )
 
 // pidLineWriter is an io.Writer that writes each complete line to dst,
@@ -102,6 +103,7 @@ func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot string) cree
 		},
 		Clock:         realClock{},
 		ParentPID:     proc.ParentPID,
+		DoorLabel:     tentengine.DoorLabel,
 		GOOS:          runtime.GOOS,
 		Replaced:      selfexec.New().Replaced,
 		LockWait:      creelengine.PlacementLockWait,

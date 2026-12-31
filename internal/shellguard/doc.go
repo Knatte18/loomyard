@@ -153,7 +153,8 @@
 // It refuses tenter approve also when that would only list what waits.
 // Only the operator agrees to what a tent opens.
 // A plain tenter up passes.
-// lym tent status lists what waits, but no login added to the policy of a running camp.
+// lym tent status lists what waits,
+// but no login or command outside the tents that was added to the policy of a running camp.
 //
 // The LLM credit row, a SwitchNone row, refuses a git commit whose command text holds an LLM credit line.
 // Such a line is a Co-Authored-By line naming Claude, Anthropic, Codex or OpenAI, or a Claude-Session line.

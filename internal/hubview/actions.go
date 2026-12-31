@@ -61,6 +61,7 @@ var sessionEnvNames = []string{
 	agentname.StrandNameEnv,
 	agentname.ParentEnv,
 	agentname.LymBinEnv,
+	agentname.DoorEnv,
 	logger.TraceIDEnv,
 	pauserecord.RunProcessEnv,
 	gateslot.InheritEnv,

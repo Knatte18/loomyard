@@ -97,6 +97,9 @@ The operator has accepted these.
   ([Running gates in tents](guides/gates-in-tents.md)).
   The tiers that `tent.outside_tiers` names still run with the user's rights.
   So does each start that `cmd/lym/tentstart_test.go` lists with its reason.
+  A program in a tent can have only the `lym` commands of `internal/tentdoor/table.go` run outside, for its own agent's work,
+  and only once the operator has said yes to the door
+  ([Let the tents have lym commands run outside](guides/gates-in-tents.md#let-the-tents-have-lym-commands-run-outside)).
 
 The source of each of the following is the operator's decision of 2026-12-26 on the board note
 `accept-open-security-risks`.
@@ -113,6 +116,7 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
 - **Acting as the operator.**
   A process of the user can use the hub view's token ([Trust boundary](guides/hub-view.md#trust-boundary)),
   or claim to be one of lym's programs in creel, mail from another machine included.
+  Outside every tent and pane, it can also pass in creel as an agent that is no orch.
   Off Linux, creel takes a sender's identity from the environment alone (Sender identity in `internal/creelengine/doc.go`).
 - **Action scripts.**
   A script runs with the operator's rights and passes as the operator.

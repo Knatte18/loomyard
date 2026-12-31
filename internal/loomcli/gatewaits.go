@@ -11,5 +11,5 @@ import (
 
 // excludeGateWaits makes runner's runs leave their sessions' own detached gate calls in location out of their deadlines.
 func excludeGateWaits(runner *shuttleengine.Runner, location *lymcwd.Location) {
-	runner.SetGateWaits(gatecli.CallWaitsIn(location.AnchorPath()))
+	runner.SetGateWaits(gatecli.CallWaitsIn(location))
 }

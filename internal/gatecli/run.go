@@ -206,6 +206,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
+	if refusal := request.tents.doorRefusal(plan); refusal != "" {
+		return output.Err(out, refusal)
+	}
 	plan, err = withOwnerTargets(preCtx, cfg, withRerootedTargets(plan, request), request)
 	if refusal := preTierExpiry(preCtx, runCtx, request, "finding what owns the targets"); refusal != "" {
 		return output.Err(out, refusal)

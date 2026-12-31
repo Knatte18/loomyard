@@ -65,7 +65,8 @@
 // `GoClient` is the Go client of creel, so build no creel request by hand.
 // `NewProgramClient` returns a client that signs as `<shortname>:<PROGRAM>` and claims no strand.
 // `NewStrandClient` returns a client that claims a strand and no program.
-// On Linux, a claim of a listed strand made outside any strand pane is refused;
+// On Linux, a claim of a listed strand made outside any strand pane is refused.
+// A command that tenter runs outside a tent for that strand is the exception;
 // the refusal is `creelengine.ErrStrandClaimOutsidePane` when every strand's pane is known.
 // `WaitInject` returns the outcome of an inject the client queued, a command inject included, once it is known.
 // `PendingCommand` returns the command inject to a strand that has no outcome yet.

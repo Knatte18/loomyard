@@ -1,9 +1,25 @@
 // Package tentcli builds the `lym tent` group, whose one verb shows how the tents of a hub stand.
+// It also holds both ends of the door by which an agent in a tent has some lym commands run outside it.
 //
 // `lym tent status` runs from any worktree of the hub and changes nothing.
 // Its envelope carries the hub's switches, the camp, what waits for the operator's yes and what stops a tent.
 // Only the operator sets the switches, with `lym config tent`, and only the operator says yes, to tenter itself,
 // so the group has no verb for either.
+//
+// # The door
+//
+// A process that `agentname.TentEnv` marks as inside a tent sends a call of `tentdoor.Rows` out with SendOut.
+// It runs every other command itself.
+//
+// `lym tent doorman <words>...` is what the policy names as the doorman, and tenter starts it outside for each call.
+// It is no verb of the group: it runs ahead of the command tree, and an agent's words are all that follow it.
+// Admit takes the caller from the label tenter gives, the agent's full name, and never from the call.
+// The label's hub and worktree must be those of the folder the tent was started in.
+// The process then goes on as the command itself, named as that agent and marked with `agentname.DoorEnv`,
+// so a call starts one lym outside and not two.
+//
+// Tenter stops the command when the call is cut off or its tent ends.
+// A gate run that has detached goes on all the same, and the next call joins it.
 package tentcli
 
 import (
@@ -46,8 +62,10 @@ machine, what waits for your yes with the command to run and where, and what
 stops a tent from starting, each with its way forward. The words under asked
 are those of the agents that ask. Writes nothing; any caller may run it.
 
-A login is listed once a start of the camp has failed for it. One added to the
-policy of a running camp is not listed.
+A login, or a command the tents may have run outside, is listed once a start or
+a renewal of the camp has failed for it. It stays listed after the yes until lym
+next starts a tent or keeps the camp. One added to the policy of a running camp
+is not.
 
 Example:
   lym tent status`,

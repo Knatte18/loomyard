@@ -1,13 +1,15 @@
 // gatetent.go decides which tier runs of a gate call run in a tent, and with what environment.
-// It also words the refusal of a run that got none.
+// It also words the refusal of a run that got none, and of one that may get none.
 
 package gatecli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -27,9 +29,13 @@ type gateTents struct {
 
 // loadGateTents reads where the commands of a call at location run.
 // plainRoot is the root of the plain git worktree the call runs in, empty for any other call.
+// A call from inside a tent gets an error when it is in no hub or in a worktree that is not its agent's own.
 func loadGateTents(location *lymcwd.Location, inHub bool, plainRoot string) (gateTents, error) {
+	if err := hubgeom.CheckDoorWorktree(location); err != nil {
+		return gateTents{}, err
+	}
 	if !inHub {
-		return gateTents{}, nil
+		return gateTents{}, doorOutsideHubRefusal()
 	}
 	var also []string
 	if plainRoot != "" {
@@ -43,12 +49,34 @@ func loadGateTents(location *lymcwd.Location, inHub bool, plainRoot string) (gat
 	return gateTents{tent: tent, outside: switches.OutsideTiers}, err
 }
 
+// doorOutsideHubRefusal returns the refusal of a call found to be in no hub, and nil unless it is from inside a tent.
+// Such a call would run with no tent, giving the code of the tent's agent all the rights of the user.
+func doorOutsideHubRefusal() error {
+	// The path alone does not tell: a repository moved away after the hub lookup leaves the agent's own worktree.
+	if os.Getenv(agentname.DoorEnv) == "" {
+		return nil
+	}
+	return errors.New("a call from inside a tent runs in its agent's own worktree of the hub, and this one was found to be in no hub; " +
+		"way forward: run the same command again in your own worktree and not in a repository inside it")
+}
+
 // of returns the tent of a run of tier number, its build included, and nil when the run is outside.
 func (t gateTents) of(number int) *tentrun.Tent {
 	if slices.Contains(t.outside, tierName(number)) {
 		return nil
 	}
 	return t.tent
+}
+
+// doorRefusal returns the refusal of a call from inside a tent whose plan runs a tier outside one, or "" for any other.
+// Such a run would give the code of the tent's agent all the rights of the user.
+func (t gateTents) doorRefusal(plan []tierRun) string {
+	at := slices.IndexFunc(plan, func(run tierRun) bool { return slices.Contains(t.outside, tierName(run.number)) })
+	if at < 0 || os.Getenv(agentname.DoorEnv) == "" {
+		return ""
+	}
+	return fmt.Sprintf("gate test: %s runs outside a tent, and no call from inside one may start it; "+
+		"way forward: name the call's other tiers with --tier, and leave this one to the landing, which runs it after the review, or ask your parent to run it", tierName(plan[at].number))
 }
 
 // environ returns the environment the call's runs in the tent start from, nil for a call without a tent.

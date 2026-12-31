@@ -55,6 +55,11 @@ const TentDirName = "tent"
 // No tent can write the directory itself, so no program replaces such a folder.
 const TentGatesDirName = "gates"
 
+// TentRunsDirName is the directory under TentDirName with one folder per worktree.
+// Each holds the detached gate runs that calls from that worktree's tents start.
+// No tent can write it, so no program in one changes what a run was asked or what it printed.
+const TentRunsDirName = "runs"
+
 // CreelDirName is the directory under the hub's board-level `.lym` that holds creel's journal and the daemon lock.
 const CreelDirName = "creel"
 

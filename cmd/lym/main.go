@@ -11,6 +11,10 @@
 // The farm modes run ahead of the root: the farm machine holds no hub, and the run mode is the init of a PID namespace.
 // They parse their own flags and mount no cobra tree, so the checks that walk the command tree do not see them.
 // That lym is the one program, with no second binary for the farm, is held by review; no test enforces it.
+//
+// `lym tent doorman` runs ahead of the root too.
+// It judges a call from a tent, and the root then runs the admitted command.
+// In a tent, a command that has to run outside goes out before the root is built.
 package main
 
 import (
@@ -63,6 +67,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinecli"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/peercli"
 	"github.com/Knatte18/loomyard/internal/quarrycli"
 	"github.com/Knatte18/loomyard/internal/reedcli"
@@ -103,9 +108,20 @@ func main() {
 	if args, ok := farmserve.ModeArgs(os.Args[1:]); ok {
 		runFarm(args)
 	}
+	args, endAdmission := os.Args[1:], func() {}
+	if words, ok := tentcli.DoormanWords(args); ok {
+		admission, err := tentcli.Admit(words)
+		if err != nil {
+			os.Exit(output.Err(os.Stdout, err.Error()))
+		}
+		args, endAdmission = admission.Args, admission.End
+	} else if code, sent := tentcli.SendOut(args, os.Stdin, os.Stdout, os.Stderr); sent {
+		os.Exit(code)
+	}
 	gitexec.SetKillReporter(logGitKill)
 	// The production binary's contract is stdout and stderr split.
-	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	code := run(args, os.Stdout, os.Stderr)
+	endAdmission()
 	// The process run directory exists only if this process created one;
 	// a removal error is left to the next start's sweep.
 	_ = lymtemp.Remove()

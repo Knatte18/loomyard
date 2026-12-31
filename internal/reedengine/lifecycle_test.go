@@ -240,10 +240,10 @@ func testServerBootEnvExcludesTraceID(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins the pane env dropping exactly LYM_STRAND_NAME, LYM_PARENT and LYM_RUN_PROCESS and keeping a longer key sharing the prefix; its covering tests run this code without asserting it
+//testtiming:keep pins the pane env dropping exactly LYM_STRAND_NAME, LYM_PARENT, LYM_RUN_PROCESS and LYM_TENT_DOOR and keeping a longer key sharing the prefix; its covering tests run this code without asserting it
 func TestStripSpawnIdentity_DropsNameParentAndRunMarkOnly(t *testing.T) {
 	tiergate.Require(t, 0)
-	env := []string{"LYM_STRAND_NAME=ly:task:driver", "LYM_PARENT=ly:orch", "LYM_RUN_PROCESS=1", "LYM_PARENTAL=keep", "PATH=/bin"}
+	env := []string{"LYM_STRAND_NAME=ly:task:driver", "LYM_PARENT=ly:orch", "LYM_RUN_PROCESS=1", "LYM_TENT_DOOR=/hub/task", "LYM_PARENTAL=keep", "PATH=/bin"}
 
 	got := StripSpawnIdentity(env)
 

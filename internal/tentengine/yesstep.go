@@ -1,4 +1,5 @@
-// yesstep.go keeps the operator's step for a login the tents may not use before a yes: one user note per machine.
+// yesstep.go keeps the operator's step for what the tents may not use before a yes: one user note per machine.
+// That is a login, or a command that runs outside them.
 
 package tentengine
 
@@ -57,12 +58,12 @@ func fileYesStep(geometry Geometry) error {
 	}
 	_, err = step.board.WithWhy("the hub's camp needs a yes that only the operator gives").UpsertTask(map[string]any{
 		"slug":   step.slug,
-		"title":  "Agree to the logins of the tents on " + step.machine,
+		"title":  "Agree to what the tents use on " + step.machine,
 		"kind":   boardengine.KindNote,
 		"labels": []string{boardengine.UserType},
-		"body": fmt.Sprintf("The tents of this hub do not start on the machine `%s` before you agree to a login they use.\n\n"+
-			"Run this in a terminal there, read the logins it shows and answer it:\n\n```\n%s\n```\n\n"+
-			"lym closes this note once the camp runs. When you turn the tent switches off instead, set this note done by hand.\n", step.machine, command),
+		"body": fmt.Sprintf("The tents of this hub do not start on the machine `%s` before you agree to what they use: a login, or a command that runs outside them.\n\n"+
+			"Run this in a terminal there, read what it shows and answer it:\n\n```\n%s\n```\n\n"+
+			"lym closes this note once the camp serves its tents. When you turn the tent switches off instead, set this note done by hand.\n", step.machine, command),
 	})
 	if err != nil || !step.found || step.open() {
 		return err

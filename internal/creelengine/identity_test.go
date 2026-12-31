@@ -20,7 +20,15 @@ func TestResolveSender(t *testing.T) {
 	live := func(name string, pid int) Strand { return Strand{Name: name, Live: true, PanePID: pid} }
 	strands := []Strand{live(alpha, 100), live(beta, 200), live(orch, 300)}
 	// ancestry maps a process to its parent: 1001 sits under alpha's pane, 3001 under the orch's, 5000 under no pane.
-	ancestry := map[int]int{1001: 1000, 1000: 100, 100: 10, 3001: 300, 300: 10, 5000: 4000, 4000: 1}
+	// 6000 is a door process, which started 6001 to 6003 for tents, and 6101 is a child of 6001.
+	// 1002 sits under beta's pane and was started for alpha's tent.
+	ancestry := map[int]int{1001: 1000, 1000: 100, 100: 10, 3001: 300, 300: 10, 5000: 4000, 4000: 1,
+		6000: 1, 6001: 6000, 6101: 6001, 6002: 6000, 6003: 6000, 1002: 200}
+	doorLabels := map[int]string{6001: alpha, 6002: orch, 6003: "ly:gone:darn", 1002: alpha}
+	doorLabel := func(pid int) (string, bool) {
+		label, ok := doorLabels[pid]
+		return label, ok
+	}
 	parentPID := func(pid int) (int, bool) {
 		parent, ok := ancestry[pid]
 		return parent, ok
@@ -61,6 +69,12 @@ func TestResolveSender(t *testing.T) {
 		{"Linux_PeerInAKnownPaneResolvesDespiteAnUnknownPanePID", linux, 1001, Claim{}, []Strand{live(alpha, 100), live(beta, 0)}, nil, StrandSender(alpha), ""},
 		{"Linux_DormantStrandPanePIDIsNotRequired", linux, 5000, envelope, []Strand{live(alpha, 100), {Name: beta}}, nil, external, ""},
 		{"Linux_PlainOutsidePeerIsExternalWithItsEnvelope", linux, 5000, envelope, strands, nil, external, ""},
+		{"Linux_CommandOutsideATentIsTheStrandInIt", linux, 6101, Claim{StrandName: alpha}, []Strand{live(alpha, 100), live(beta, 0)}, nil, StrandSender(alpha), ""},
+		{"Linux_CommandOutsideATentClaimingAnotherStrandIsRefused", linux, 6001, Claim{StrandName: beta}, strands, nil, Sender{}, "runs in the pane of " + alpha},
+		{"Linux_CommandOutsideATentMayClaimNoProgram", linux, 6001, withClaim(Claim{}, "", "ly:BATTEN"), strands, nil, Sender{}, "only an orch strand's pane"},
+		{"Linux_ATentLabeledAsTheOrchIsNotTheOrch", linux, 6002, Claim{StrandName: orch}, strands, nil, Sender{}, "runs in no strand pane"},
+		{"Linux_ATentOfNoLiveStrandIsNoStrand", linux, 6003, envelope, strands, nil, external, ""},
+		{"Linux_ThePaneCountsBeforeTheTent", linux, 1002, Claim{}, strands, nil, StrandSender(beta), ""},
 		{"Off_EnvironmentStrandNameOfThisHubIsTheSender", mac, 0, Claim{StrandName: alpha}, strands, nil, StrandSender(alpha), ""},
 		{"Off_StrandNameOfAnotherShortnameFallsThrough", mac, 0, withClaim(envelope, "other:x:driver", ""), strands, nil, external, ""},
 		{"Off_ProgramClaimIsAccepted", mac, 0, withClaim(Claim{}, "", "ly:BATTEN"), strands, nil, ProgramSender("ly:BATTEN"), ""},
@@ -70,7 +84,7 @@ func TestResolveSender(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := resolveSender(tt.peer, tt.claim, "ly", tt.strands, tt.strandsErr, parentPID, tt.goos)
+			got, err := resolveSender(tt.peer, tt.claim, "ly", tt.strands, tt.strandsErr, parentPID, doorLabel, tt.goos)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("resolveSender = %+v, %v; want an error containing %q", got, err, tt.wantErr)
@@ -97,7 +111,7 @@ func TestResolveSender(t *testing.T) {
 	t.Run("InvalidShortnameCannotNameAnExternalSender", func(t *testing.T) {
 		t.Parallel()
 		for _, goos := range []string{linux, mac} {
-			got, err := resolveSender(5000, envelope, "LY", strands, nil, parentPID, goos)
+			got, err := resolveSender(5000, envelope, "LY", strands, nil, parentPID, doorLabel, goos)
 			if err == nil || !strings.Contains(err.Error(), "shortname") {
 				t.Errorf("resolveSender(%s, shortname LY) = %+v, %v; want a shortname error", goos, got, err)
 			}

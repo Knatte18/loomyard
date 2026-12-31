@@ -12,7 +12,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -34,6 +36,8 @@ func TestCallWaitsIn(t *testing.T) {
 		end int
 		// until is the call's own deadline.
 		until int
+		// fromTent is whether the call came from inside a tent, which keeps its run outside the worktree.
+		fromTent bool
 	}
 	tests := []struct {
 		name     string
@@ -42,22 +46,27 @@ func TestCallWaitsIn(t *testing.T) {
 		from, to int
 		want     [][2]int
 	}{
-		{"ReturnedCall", []call{{0, strand, 10, 40, 45}}, strand, 0, 60, [][2]int{{10, 40}}},
-		{"WaitingCallEndsAtTheWindow", []call{{0, strand, 10, none, 90}}, strand, 0, 60, [][2]int{{10, 60}}},
-		{"CallWithNoReturnEndsAtItsDeadline", []call{{0, strand, 10, none, 25}}, strand, 0, 60, [][2]int{{10, 25}}},
-		{"CallThatJoinedAnotherStrandsRun", []call{{0, other, 10, 15, 20}, {0, strand, 12, 40, 45}}, strand, 0, 60, [][2]int{{12, 40}}},
-		{"StarterIsNotExtendedByAnotherStrandsCall", []call{{0, strand, 10, 20, 25}, {0, other, 21, none, 90}}, strand, 0, 60, [][2]int{{10, 20}}},
-		{"CallReturnedBeforeTheWindow", []call{{0, strand, 10, 20, 25}}, strand, 30, 60, nil},
-		{"CallStartedAfterTheWindow", []call{{0, strand, 70, 80, 85}}, strand, 0, 60, nil},
-		{"EmptyStrandMatchesNoWaitWithoutOne", []call{{0, "", 10, 40, 45}}, "", 0, 60, nil},
-		{"CallsSortedByStart", []call{{0, strand, 30, 35, 40}, {1, strand, 5, 12, 15}}, strand, 0, 60, [][2]int{{5, 12}, {30, 35}}},
+		{"ReturnedCall", []call{{0, strand, 10, 40, 45, false}}, strand, 0, 60, [][2]int{{10, 40}}},
+		{"WaitingCallEndsAtTheWindow", []call{{0, strand, 10, none, 90, false}}, strand, 0, 60, [][2]int{{10, 60}}},
+		{"CallWithNoReturnEndsAtItsDeadline", []call{{0, strand, 10, none, 25, false}}, strand, 0, 60, [][2]int{{10, 25}}},
+		{"CallThatJoinedAnotherStrandsRun", []call{{0, other, 10, 15, 20, false}, {0, strand, 12, 40, 45, false}}, strand, 0, 60, [][2]int{{12, 40}}},
+		{"StarterIsNotExtendedByAnotherStrandsCall", []call{{0, strand, 10, 20, 25, false}, {0, other, 21, none, 90, false}}, strand, 0, 60, [][2]int{{10, 20}}},
+		{"CallReturnedBeforeTheWindow", []call{{0, strand, 10, 20, 25, false}}, strand, 30, 60, nil},
+		{"CallStartedAfterTheWindow", []call{{0, strand, 70, 80, 85, false}}, strand, 0, 60, nil},
+		{"EmptyStrandMatchesNoWaitWithoutOne", []call{{0, "", 10, 40, 45, false}}, "", 0, 60, nil},
+		{"CallsSortedByStart", []call{{0, strand, 30, 35, 40, false}, {1, strand, 5, 12, 15, false}}, strand, 0, 60, [][2]int{{5, 12}, {30, 35}}},
+		{"CallFromATent", []call{{0, strand, 10, 40, 45, true}}, strand, 0, 60, [][2]int{{10, 40}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			anchor := t.TempDir()
+			location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "work", AnchorRel: "."}
 			for i, c := range tt.calls {
-				path := filepath.Join(gateslot.WaitDir(anchor), detachDirName, "key", fmt.Sprintf("run%d", c.run), waitsDirName, fmt.Sprintf("%d.json", i))
+				root := filepath.Join(gateslot.WaitDir(location.AnchorPath()), detachDirName)
+				if c.fromTent {
+					root = fabriclayout.TentRunsDir(location.HubPath, location.WorktreeName)
+				}
+				path := filepath.Join(root, "key", fmt.Sprintf("run%d", c.run), waitsDirName, fmt.Sprintf("%d.json", i))
 				wait := callWait{Strand: c.strand, Start: at(c.start), Until: at(c.until)}
 				written := c.start
 				if c.end != none {
@@ -74,7 +83,7 @@ func TestCallWaitsIn(t *testing.T) {
 			for _, span := range tt.want {
 				want = append(want, pauserecord.Interval{Start: at(span[0]), End: at(span[1])})
 			}
-			got := CallWaitsIn(anchor)(tt.strand, at(tt.from), at(tt.to))
+			got := CallWaitsIn(location)(tt.strand, at(tt.from), at(tt.to))
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("CallWaitsIn()(%q, %d, %d) mismatch (-want +got):\n%s", tt.strand, tt.from, tt.to, diff)
 			}
@@ -94,16 +103,16 @@ func TestFrontRun_RecordsTheCallersWait(t *testing.T) {
 		}
 		return os.Getpid(), run.writeExit(detachExit{})
 	}})
-	anchor := t.TempDir()
+	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "work", AnchorRel: "."}
 	f.call.strand = strand
-	f.keyDir = detachKeyDir(anchor, verbTest, "/work", f.call.words)
+	f.keyDir = detachKeyDir(location.AnchorPath(), verbTest, "/work", f.call.words)
 
 	if code := f.run(context.Background()); code != 0 {
 		t.Fatalf("run() = %d; want 0", code)
 	}
 	returned := time.Now()
 
-	spans := CallWaitsIn(anchor)(strand, f.start.Add(-time.Minute), returned.Add(time.Hour))
+	spans := CallWaitsIn(location)(strand, f.start.Add(-time.Minute), returned.Add(time.Hour))
 	if len(spans) != 1 || !spans[0].Start.Equal(f.start) || spans[0].End.After(returned) {
 		t.Errorf("CallWaitsIn() = %v; want one span from %v that ends by %v", spans, f.start, returned)
 	}

@@ -8,6 +8,7 @@
 // the tiers and builds of a gate, a plan's verify lines, a drift capture, the formatters and a plan check's Go type load.
 // `tent.outside_tiers` names the tiers that cannot run there, such as one that needs the user bus or tenter itself.
 // Such a tier runs as it does with the switch off, and so does a build that runs for it.
+// A call from inside a tent is refused such a tier.
 //
 // Every key is classified guard, so only the hub's own file holds them, and the hub view shows them and never sets them.
 // The config verbs refuse every agent session a write of the module.

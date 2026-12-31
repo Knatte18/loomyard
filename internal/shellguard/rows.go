@@ -772,10 +772,11 @@ func rowsAfterRawGo() []Row {
 		},
 		{
 			// Installed for every run, the orch included, with no config key.
-			// So no agent widens what a tent opens, or agrees to a login the tents use.
+			// So no agent widens what a tent opens, or agrees to a login or a command outside the tents.
 			// A guardrail, not a barrier.
 			// A written script, a variable-spelled word and a yes typed at the prompt of a terminal pass.
-			// So does a tenter approve that only lists what waits, which is refused with the rest: `lym tent status` lists it.
+			// A tenter approve that only lists what waits is refused with the rest.
+			// `lym tent status` lists that, bar a login or a command outside the tents added to a running camp's policy.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "tent-yes",
 			Patterns: []string{tentYesCommandPattern()},

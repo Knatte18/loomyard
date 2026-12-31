@@ -1,0 +1,49 @@
+// gatetent_test.go pins that a call from inside a tent starts no tier outside one.
+
+package gatecli
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+func TestACallFromATentStartsNoTierOutsideOne(t *testing.T) {
+	tiergate.Require(t, 0)
+	// Not parallel: the mark of such a call is an environment variable.
+	tents := gateTents{outside: []string{"tier7"}}
+	confined, open := []tierRun{{number: 0}, {number: 1}}, []tierRun{{number: 0}, {number: 7}}
+
+	t.Setenv(agentname.DoorEnv, "")
+	if got := tents.doorRefusal(open); got != "" {
+		t.Errorf("doorRefusal() of a call from outside = %q; want none", got)
+	}
+	hub := t.TempDir()
+	own := &lymcwd.Location{HubPath: hub, WorktreeName: "mine", AnchorRel: "."}
+	t.Setenv(agentname.DoorEnv, own.WorktreePath())
+	if got := tents.doorRefusal(confined); got != "" {
+		t.Errorf("doorRefusal() of tiers in a tent = %q; want none", got)
+	}
+	if got := tents.doorRefusal(open); !strings.Contains(got, "tier7") || !strings.Contains(got, "way forward: ") {
+		t.Errorf("doorRefusal() of tier7 = %q; want a refusal that names it and its way forward", got)
+	}
+
+	// A repository made inside the agent's worktree is in no hub, and gets no run of its own.
+	nested := &lymcwd.Location{HubPath: own.WorktreePath(), WorktreeName: "sub", AnchorRel: "."}
+	if _, err := loadGateTents(nested, false, ""); err == nil || !strings.Contains(err.Error(), "way forward: ") {
+		t.Errorf("loadGateTents() of a repository inside the worktree = %v; want a refusal and its way forward", err)
+	}
+	// Nor does a call found to be in no hub, though its path is the agent's own worktree.
+	if _, err := loadGateTents(own, false, ""); err == nil || !strings.Contains(err.Error(), "way forward: ") {
+		t.Errorf("loadGateTents() in no hub = %v; want a refusal and its way forward", err)
+	}
+
+	// The run files of such a call lie where no tent can write.
+	if key := callKeyDir(frontCall{location: own, verb: verbTest, dir: own.WorktreePath()}); strings.HasPrefix(key, own.WorktreePath()+string(os.PathSeparator)) {
+		t.Errorf("callKeyDir() of a call from a tent = %q; want a folder outside the worktree", key)
+	}
+}

@@ -71,6 +71,34 @@ func TestTheStartOfATentIsBuiltFromWhatTenterLists(t *testing.T) {
 		}
 	}
 
+	// A running camp is renewed when its door is gone, and when tenter was replaced after the camp's last start.
+	scratch, tenter := Geometry{ScratchDir: t.TempDir()}, filepath.Join(t.TempDir(), "tenter")
+	install := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(tenter, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doorState := func(state campState) *string { return (*string)(&state) }
+	install("one")
+	for _, step := range []struct {
+		name    string
+		before  func()
+		door    *string
+		renewed bool
+	}{
+		{name: "a camp whose start lym did not see", before: func() {}},
+		{name: "the same tenter", before: func() {}, door: doorState(campRunning)},
+		{name: "a door that is gone", before: func() {}, door: doorState(campCrashed), renewed: true},
+		{name: "another tenter", before: func() { install("second") }, renewed: true},
+		{name: "a camp started with that tenter", before: func() { recordTenter(scratch, tenter) }},
+	} {
+		step.before()
+		if got := needsRenewal(scratch, tenter, camp{Door: step.door}); got != step.renewed {
+			t.Errorf("%s: needsRenewal() = %v; want %v", step.name, got, step.renewed)
+		}
+	}
+
 	start := Start{Program: []string{"go", "test", "--write"}, Writable: []string{"/w/a", "/w/b"}, WithoutPacks: []string{"claude"}}
 	want := []string{"run", "--write", "/w/a", "--write", "/w/b", "--without", "claude", "go", "test", "--write"}
 	if got := runArguments(start); !slices.Equal(got, want) {

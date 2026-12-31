@@ -40,6 +40,10 @@ type Options struct {
 	// ParentPID reports the parent of process pid, and whether pid has one.
 	// When nil, no process has a parent.
 	ParentPID func(pid int) (parent int, ok bool)
+	// DoorLabel reports the name of the agent in a tent that process pid was started outside for.
+	// It reports false for a process started in any other way.
+	// When nil, no process was started so.
+	DoorLabel func(pid int) (label string, ok bool)
 	// GOOS is the platform the daemon runs on.
 	// Only "linux" resolves identity from process ancestry.
 	GOOS string
@@ -84,6 +88,9 @@ type Options struct {
 func Run(ctx context.Context, opts Options) error {
 	if opts.ParentPID == nil {
 		opts.ParentPID = func(int) (int, bool) { return 0, false }
+	}
+	if opts.DoorLabel == nil {
+		opts.DoorLabel = func(int) (string, bool) { return "", false }
 	}
 	if opts.GOOS == "" {
 		opts.GOOS = runtime.GOOS
@@ -307,7 +314,7 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 	}
 	defer peer.close()
 	strands, strandsErr := d.opts.Delivery.Strands()
-	sender, err := resolveSender(peer.pid, req.Claim, d.opts.Geometry.Shortname, strands, strandsErr, d.opts.ParentPID, d.opts.GOOS)
+	sender, err := resolveSender(peer.pid, req.Claim, d.opts.Geometry.Shortname, strands, strandsErr, d.opts.ParentPID, d.opts.DoorLabel, d.opts.GOOS)
 	if err != nil {
 		return Sender{}, err
 	}

@@ -19,16 +19,32 @@
 // # The camp
 //
 // A hub has one camp, the one of the policy in the `_tenter` folder of the hub's own folder.
-// EnsureCamp asks `tenter camps --json` and runs `tenter up` only when that camp is missing or has crashed.
-// On a running camp `tenter up` would start a new daemon and cut the requests in flight.
+// EnsureCamp asks `tenter camps --json` and runs `tenter up` when that camp is missing or has crashed.
+// On a running camp `tenter up` starts a new daemon, which cuts the requests in flight and every command outside.
+// EnsureCamp does that only when the camp no longer serves its tents:
+// its door process is gone, or tenter was replaced after the camp's last start, which `up.tenter` in ScratchDir tells.
+// It then waits for no command outside: while one runs, the camp stays as it is and a later look renews it.
+// So a gate called from a tent after an update of tenter can be refused until the next look of the dobby.
+// Bound: a camp the operator starts by hand after an update is renewed once more.
 // Starts at the same time wait for one another behind a lock, and only the first runs `tenter up`.
 // Nothing stores which camp is the hub's: it is found by the hub's present path each time.
 // After a move the camp of the old path is therefore never used, and the next start makes one for the new path.
 //
 // lym never writes the policy, touches no file and no socket of tenter's own, and never agrees to anything.
-// A `tenter up` that needs a yes to a login fails, since lym gives it no terminal and never passes `--yes`.
+// A `tenter up` needs a yes to a login and to a command outside the tents.
+// It then fails, since lym gives it no terminal and never passes `--yes`.
 // The operator's command is then named in the error and filed as a `user` note, one per machine.
 // The note is closed once the camp is up, and opened again when a yes is needed anew.
+// A renewal put off leaves it as it is.
+//
+// # The door
+//
+// A policy can list commands that tenter runs outside a tent for the program in it, with all the rights of the user.
+// lym's one such command is DoorCommand, whose doorman is `lym tent doorman`.
+// RunOutside makes the call from inside, and FolderEnv, WriteEnv and LabelEnv tell the doorman whose tent asks.
+// HoldDoor marks a call as running, so that no renewal of the camp cuts it.
+// DoorLabel tells which tent a process outside was started for.
+// It goes by the process's parent, the door process, and by the environment tenter started it with.
 //
 // # What a camp must not inherit
 //

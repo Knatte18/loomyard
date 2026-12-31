@@ -63,11 +63,16 @@
 // whatever its environment says.
 // A $LYM_STRAND_NAME that names another strand is refused,
 // and a claim never raises a pane's privilege: a program name is accepted from an orch strand's pane only.
+// A command that tenter runs outside a tent for the agent in it stands in no pane.
+// It is that agent's strand, by the label tenter gave the command's process, which no agent in a tent can reach.
+// An orch's name counts for nothing there, since an orch runs in no tent.
 // PaneOf and IsOrchStrand let a caller outside the daemon decide a pane as the daemon does.
+// They decide a pane alone, and know no command outside a tent.
 // A process in no known pane is EXTERNAL, and is refused when a live strand's pane process is unknown.
 // Off Linux identity is the environment alone.
 // Bound: any process of the operator's user that runs a verb outside a strand pane posts as EXTERNAL.
 // Through the Go client only, it can post as a program; the CLI has no program flag.
+// Such a process can also make itself look like a command outside a tent, and so post as a strand that is no orch.
 // The 0700 lymtemp root is the boundary.
 //
 // # Receivers
@@ -286,6 +291,7 @@
 //
 // A refusal carries a code in the response's `code` in two cases.
 // A strand claim on a listed strand from a process in no strand pane is refused with `strand-claim-outside-pane`.
+// A process that tenter runs outside a tent for that strand is the exception.
 // A program claim from the pane of a strand that is no orch's is refused with `program-claim-in-strand-pane`.
 // The Go client returns each as an error.
 // `errors.Is` matches them against `ErrStrandClaimOutsidePane` and `ErrProgramClaimInStrandPane` respectively.

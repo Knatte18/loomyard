@@ -704,7 +704,7 @@
 // The camp keep:
 //
 //   - Only the dobby wired with Deps.KeepCamp, the prime's, runs it, on every tick whatever hold stands.
-//   - A look starts the hub's tent camp when a tent switch is on and the camp is down.
+//   - A look starts the hub's tent camp when a tent switch is on and the camp is down or has to be renewed.
 //     It runs in the background, one at a time, and the re-exec waits for it, so it never cuts a camp's start short.
 //   - The next look is due campCheckEvery after the outcome of one that succeeded is read.
 //     A failed one doubles the last wait, to at least campCheckEvery and at most campRetryCeiling.

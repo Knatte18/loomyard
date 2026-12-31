@@ -61,6 +61,8 @@ type camp struct {
 	Started *string    `json:"started"`
 	// Policy is the path of the folder that holds the camp's policy, with its symlinks resolved.
 	Policy *string `json:"policy"`
+	// Door is how the process stands that runs commands outside the tents, nil for a camp that lists none.
+	Door *string `json:"door"`
 	// Fault is tenter's word on what it could not read of the camp, empty when it read all.
 	Fault string `json:"fault"`
 }

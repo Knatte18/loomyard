@@ -132,7 +132,15 @@ func (t cardTarget) line() string {
 // runner returns the card-verify runner over the card's worktree.
 // Inside a hub it holds the hub's pool, wait directory and gate tent.
 // It returns the refusal's text in its place when the hub's config does not say whether there is a tent.
+// It does so too when a call from inside a tent is in no hub or names a worktree that is not its agent's own.
 func (t cardTarget) runner() (runner cardverify.Runner, refusal string) {
+	err := hubgeom.CheckDoorWorktree(t.location)
+	if err == nil && !t.inHub {
+		err = doorOutsideHubRefusal()
+	}
+	if err != nil {
+		return cardverify.Runner{}, fmt.Sprintf("gate card-verify: %v", err)
+	}
 	runner.Worktree = t.location.WorktreePath()
 	if t.inHub {
 		tent, err := hubgeom.GateTent(t.location)

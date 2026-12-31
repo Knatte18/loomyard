@@ -40,6 +40,38 @@ The operator turns it on, from a shell outside any lym session.
 5. Run each tier once in a tent and once outside, and compare which tests ran.
    A test that is skipped in a tent leaves the exit code at 0.
 
+## Let the tents have lym commands run outside
+
+An agent in a tent writes the same `lym` commands as anywhere.
+Most run in the tent.
+Those that write the board, run a gate or land code cannot, and `lym` then has them run outside.
+Add this to let it:
+
+1. Write `_tenter/packs/lym-door.yaml`, and put `lym-door` under `packs` in the policy:
+
+   ```yaml
+   outside:
+     lym-outside: {doorman: lym tent doorman}
+   ```
+
+   Keep the name `lym-outside`: that is the one `lym` asks for.
+   The installed `lym` must lie where no tent can write, or `tenter` refuses the line.
+2. Run `tenter up` in the hub's folder and answer yes.
+   A yes lasts until `tenter down`.
+
+`lym tent doorman` judges each call: which command it is, which agent asks and whether what it names is that agent's own.
+The commands stand in `internal/tentdoor/table.go`, with the roles that may use each.
+Any other command is refused with its way forward.
+
+- A gate goes out only while `tent.gates` is on, so what it runs starts in a tent of its own.
+- A tier under `tent.outside_tiers` is refused.
+  It runs when the work lands, or when an orch or you run it.
+- A gate goes out for the agent's own worktree alone.
+  One for another worktree is refused, a repository inside the agent's own included.
+- A gate that runs on after its call has ended is not stopped by `tenter up` or by the end of the agent's tent.
+  The same command joins it again.
+- After an update of `tenter`, `lym` runs `tenter up` itself, once no command runs outside for a tent.
+
 ## What to expect
 
 - `lym gate test` ends with a refusal when no tent starts. No test passed or failed then.

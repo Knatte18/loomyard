@@ -146,9 +146,11 @@ func (s detachSeams) leaseRead() time.Duration {
 type runnerSpawn struct {
 	// runDir is the run directory the runner runs.
 	runDir string
+	// dir is the directory the runner starts in.
+	dir string
 }
 
-// launchRunner starts `<this binary> gate run-detached <run dir>` detached in the run directory and returns its pid.
+// launchRunner starts `<this binary> gate run-detached <run dir>` detached and returns its pid.
 // Its output goes to the run's runner log, and the strand name is dropped from its environment.
 // It must not run under a test binary, since a test never re-executes its own binary.
 func launchRunner(spawn runnerSpawn) (int, error) {
@@ -166,7 +168,7 @@ func launchRunner(spawn runnerSpawn) (int, error) {
 	defer logFile.Close()
 
 	cmd := exec.Command(exe, "gate", "run-detached", spawn.runDir)
-	cmd.Dir = spawn.runDir
+	cmd.Dir = spawn.dir
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -295,7 +297,8 @@ func frontDecision(dir string, entry gatecore.CapEntryFacts, seams detachSeams) 
 	}
 	strand := os.Getenv(agentname.StrandNameEnv)
 	location, plainRoot, pool, placement := placeCall(dir)
-	if placement.Bar != gatecore.CapBarNone {
+	// A call that is refused for its worktree stays in this process, so no run file is kept where an agent can write.
+	if placement.Bar != gatecore.CapBarNone || hubgeom.CheckDoorWorktree(location) != nil {
 		return frontCall{}, false
 	}
 	answer := seams.keepWarm(fabricengine.ConfigDirs(location), strand)
@@ -351,6 +354,10 @@ func callKeyDir(call frontCall) string {
 	words := call.words
 	if gatefixer.IsFixerRole(call.role) {
 		words = append(slices.Clone(words), call.strand)
+	}
+	// The runner trusts its run files, so those of a call from inside a tent lie where no tent can write.
+	if os.Getenv(agentname.DoorEnv) != "" {
+		return keyDirUnder(fabriclayout.TentRunsDir(call.location.HubPath, call.location.WorktreeName), call.verb, call.dir, words)
 	}
 	return detachKeyDir(call.location.AnchorPath(), call.verb, call.dir, words)
 }
@@ -410,16 +417,20 @@ func (r testRequest) words() []string {
 	return words
 }
 
-// detachKeyDir returns the key directory of a call:
-// a hash of the verb, the run directory and the words, under the detach directory of anchor's gate directory.
-// Calls with the same key share one current run.
+// detachKeyDir returns the key directory of a call under the detach directory of anchor's gate directory.
 func detachKeyDir(anchor, verb, runDir string, words []string) string {
+	return keyDirUnder(filepath.Join(gateslot.WaitDir(anchor), detachDirName), verb, runDir, words)
+}
+
+// keyDirUnder returns the key directory of a call under root: a hash of the verb, the run directory and the words.
+// Calls with the same key share one current run.
+func keyDirUnder(root, verb, runDir string, words []string) string {
 	hash := sha256.New()
 	for _, part := range append([]string{verb, runDir}, words...) {
 		hash.Write([]byte(part))
 		hash.Write([]byte{0})
 	}
-	return filepath.Join(gateslot.WaitDir(anchor), detachDirName, hex.EncodeToString(hash.Sum(nil))[:16])
+	return filepath.Join(root, hex.EncodeToString(hash.Sum(nil))[:16])
 }
 
 // joinable reports whether a front can join the run state describes.
@@ -785,7 +796,7 @@ func (f *front) startRun(ctx context.Context, identity treeRecord) (run detachRu
 	if err != nil {
 		return detachRun{}, output.Err(f.out, fmt.Sprintf("%s: cannot prepare a run under %s: %v; way forward: run the same command again, or run it with --wait, which runs the tiers in this process", gateVerbName(f.call.verb), f.keyDir, err)), true
 	}
-	pid, err := f.seams.launch(runnerSpawn{runDir: run.dir})
+	pid, err := f.seams.launch(runnerSpawn{runDir: run.dir, dir: f.call.location.AnchorPath()})
 	if err != nil {
 		logger.Warn("gate test: could not start the detached runner", "run", run.dir, "cause", err)
 		if claimErr := claimByFront(run); claimErr != nil {

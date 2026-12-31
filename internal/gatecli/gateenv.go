@@ -17,7 +17,8 @@ import (
 // gateEnv returns the environment a gate call's children start from.
 // It is base without the strand name, this process's trace id and an inherited prebuilt `lym`,
 // followed by the variables of hubEnv.
-// It lacks the mark of a call lym starts itself, so a gate that a test starts is not taken for one.
+// It lacks the mark of a call lym starts itself and that of a call from a tent,
+// so a gate that a test starts is taken for neither.
 // Its PATH lacks the entries an agent session put there for itself.
 // Without the strand name a test driving `lym fabric` never meets a role guard that reads it.
 // The trace id is new at every run, and it would change the test cache key of every package that reads it.
@@ -26,7 +27,7 @@ import (
 func gateEnv(base []string, hubEnv envconfig.Config) []string {
 	env := slices.DeleteFunc(shuttleengines.WithoutSessionPath(base), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return name == agentname.StrandNameEnv || name == logger.TraceIDEnv || name == gateslot.OwnCallEnv
+		return name == agentname.StrandNameEnv || name == agentname.DoorEnv || name == logger.TraceIDEnv || name == gateslot.OwnCallEnv
 	})
 	env = append(gateslot.StripPrebuilt(env), hubEnv.Entries()...)
 	return withDotnetSwitches(env)

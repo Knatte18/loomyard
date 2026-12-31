@@ -94,7 +94,7 @@ type Deps struct {
 	CreelAnswers func() (bool, error)
 	// StartCreel starts the hub's creel daemon without waiting for it.
 	StartCreel func() error
-	// KeepCamp starts the hub's tent camp when a tent switch is on and the camp is down.
+	// KeepCamp, while a tent switch is on, starts the hub's tent camp when it is down and renews it when it has to be.
 	// It may take minutes, so it runs beside the ticks.
 	// A nil KeepCamp looks after no camp.
 	KeepCamp func(ctx context.Context) error

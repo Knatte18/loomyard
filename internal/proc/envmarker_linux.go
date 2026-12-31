@@ -1,4 +1,5 @@
 // envmarker_linux.go finds processes by an entry of their environment, read from /proc.
+// It also reads what one process was started with: a variable of its environment and its command line.
 
 package proc
 
@@ -71,6 +72,28 @@ func PIDsWithEnv(entry string) ([]int, error) {
 		})
 	}
 	return pids, nil
+}
+
+// StartedWithEnv returns the value of the variable name in the environment the process pid started with.
+// It reports false when that holds no such variable or cannot be read.
+func StartedWithEnv(pid int, name string) (string, bool) {
+	environ, _ := readEnviron(pid)
+	for field := range bytes.SplitSeq(environ, []byte{0}) {
+		if value, found := bytes.CutPrefix(field, []byte(name+"=")); found {
+			return string(value), true
+		}
+	}
+	return "", false
+}
+
+// Arguments returns the command line of the process pid, its program name first.
+// It is empty for a process that is gone or that has none.
+func Arguments(pid int) []string {
+	line, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	if err != nil || len(line) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(line), "\x00"), "\x00")
 }
 
 // readEnviron returns the environment of the process identified by pid, as NUL-terminated entries.

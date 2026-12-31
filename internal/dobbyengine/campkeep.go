@@ -28,7 +28,7 @@ type campKeep struct {
 	delay time.Duration
 }
 
-// keepCamp has the hub's camp looked at, and started when it is down, without waiting for either.
+// keepCamp has the hub's camp looked at, and started or renewed when it has to be, without waiting for either.
 // One look runs at a time, and the wait after a failed one grows.
 func (d *daemon) keepCamp(ctx context.Context, now time.Time) {
 	if d.deps.KeepCamp == nil {

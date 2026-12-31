@@ -20,8 +20,8 @@ const (
 	// GoalApprovalPhrase is what the operator types to approve the goal, as a message of its own.
 	GoalApprovalPhrase = "approve goal"
 
-	// goalApprovalRole is the agent-name role of the Goal-Approval session.
-	goalApprovalRole = "goal-approval"
+	// GoalApprovalRole is the agent-name role of the Goal-Approval session.
+	GoalApprovalRole = "goal-approval"
 	// goalApprovalStencil is the stencil that opens the Goal-Approval session.
 	goalApprovalStencil = "loom-template-goal-approval"
 )
@@ -45,7 +45,7 @@ func GoalApprovalTable(layout *lymcwd.Location, stencilsDir, specsDir string, cf
 		return seatengine.Table{}, fmt.Errorf("loom: GoalApprovalTable: discussion role model-spec: %w", err)
 	}
 	return seatengine.Table{
-		RolePrefix:  goalApprovalRole,
+		RolePrefix:  GoalApprovalRole,
 		Segment:     segmentcolor.Discussion,
 		Timeout:     time.Duration(cfg.Discussion.TimeoutMin) * time.Minute,
 		Interactive: true,

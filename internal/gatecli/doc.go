@@ -709,7 +709,12 @@
 //
 // While `tent.gates` is on, every run of a hub's call on this machine starts its commands in a tent, its build included.
 // A tier that `tent.outside_tiers` names runs outside, and so does its build.
-// A scope reader that runs a program over a project's build config, such as cargo or dotnet, runs in the call's tent too.
+// A call from inside a tent, which `agentname.DoorEnv` marks, may start no such tier, by whatever flag, key or card.
+// It is refused before anything runs, and so is a detached run or a verify line that such a call starts.
+// Such a call is also refused every worktree but its agent's own, a repository inside that one included.
+// It is refused as well when it is found to be in no hub, whatever its path.
+// The scope reader that runs cargo over a project's build config runs in the call's tent too.
+// The one of dotnet runs no program: it reads the project files.
 // The `go list` runs stay outside, since they build and run nothing of the project.
 // A run in a tent gets the hub's `env` module, the tier's `env` and the gate's own variables.
 // It gets nothing else of the call's environment, and no provider account.
@@ -791,6 +796,9 @@
 // `lym gate run-detached <run-dir>` is a hidden internal-audience verb: it runs a gate call that outlasts its caller.
 // A run lives in `gateslot.WaitDir(anchor)/detach/<key>/<run id>`, under the never-tracked gate directory,
 // and its directory holds the request, lease, process claim, tree identity, phase, line, exit and output files.
+// A run that a call from inside a tent starts lives in `fabriclayout.TentRunsDir(hub, worktree)/<key>/<run id>` instead.
+// No tent can write there, so no program in one changes what the runner reads or what a front prints.
+// Such a tent reads a run's long output there.
 // The lease is the latest deadline any call wrote, and only an explicit expiry moves it earlier.
 //
 // Before it runs anything, the runner refuses a directory with no live lease or a missing or malformed request.
@@ -821,6 +829,7 @@
 // A call is not capped when it gives `--wait` or when `agentname.StrandNameEnv` is empty.
 // A call is also not capped in no git worktree, at a resolver cap of zero or inside a slot an enclosing gate run holds.
 // Nor is a run agent's `--tier` or `--upto` call that is refused, or made while the gate config does not load.
+// Nor is a call from inside a tent for another worktree than its agent's.
 // An uncapped call runs in this process; `RunGate` and every call a verify or card-verify line makes are among them.
 // Bound: the strand is read from the caller's environment,
 // so a forged or absent strand chooses only how long a call blocks, never what runs or its verdict.

@@ -373,6 +373,7 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheDotnetS
 		"KEEP=1",
 		"PATH=" + strings.Join([]string{"/home/user/.claude-account1/rm-guard/0123abcd", "/usr/bin", "/opt/rm-guard-tools/bin", "/src/rm-guard/bin"}, string(os.PathListSeparator)),
 		agentname.StrandNameEnv + "=a-strand",
+		agentname.DoorEnv + "=1",
 		logger.TraceIDEnv + "=0123456789abcdef",
 		gateslot.PrebuiltLymEnv + "=/stale/lym",
 		gateslot.OwnCallEntry,

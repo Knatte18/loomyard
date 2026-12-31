@@ -73,7 +73,7 @@ The comments at the top of a package's files tell the rest.
 - `heddle`: the standing instructions each agent gets
 - `stencil`: the prompts
 - `claude`: the Claude accounts on this machine
-- `tent`: the tents that confine gates, and are to confine agents
+- `tent`: the tents that confine gates, and are to confine agents, with the door through which an agent's `lym` commands leave
 
 ### Code and tests
 

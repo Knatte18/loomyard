@@ -11,7 +11,9 @@ import (
 type Status struct {
 	Camp CampStatus `json:"camp"`
 	// Waiting holds what waits for the operator's yes.
-	// A login is listed once a start of the camp has failed for it, and one added to the policy of a running camp is not.
+	// A login or a command outside the tents is listed once a start or a renewal of the camp has failed for it.
+	// It stays listed after the yes until lym next starts a tent or keeps the camp, which reading the status does not.
+	// One added to the policy of a running camp is not.
 	Waiting []WaitingYes `json:"waiting"`
 	// Problems says why a tent could not start now, or what could not be read, each with its way forward.
 	Problems []string `json:"problems"`
@@ -25,6 +27,9 @@ type CampStatus struct {
 	Tents *int `json:"tents,omitempty"`
 	// Started is when the camp was started, nil when that is unknown.
 	Started *string `json:"started,omitempty"`
+	// Door is running or crashed, for the process that runs commands outside the tents.
+	// It is nil for a camp whose policy lists no such command.
+	Door *string `json:"door,omitempty"`
 }
 
 // WaitingYes is one thing that waits for the operator's yes.
@@ -33,7 +38,8 @@ type WaitingYes struct {
 	// Run is the command the operator runs, and In the directory to run it in.
 	Run string `json:"run"`
 	In  string `json:"in"`
-	// Asked holds tenter's own words on what is asked for, agents' reasons included; it is empty for a login.
+	// Asked holds tenter's own words on what is asked for, agents' reasons included.
+	// It is empty for a login and for a command outside the tents.
 	Asked string `json:"asked,omitempty"`
 }
 
@@ -56,16 +62,17 @@ func ReadStatus(ctx context.Context, geometry Geometry) Status {
 		problem(err)
 		return status
 	}
-	status.Camp = CampStatus{State: string(state), Tents: found.Tents, Started: found.Started}
+	status.Camp = CampStatus{State: string(state), Tents: found.Tents, Started: found.Started, Door: found.Door}
 
+	// A renewal that needs a yes leaves the old camp running, so the step counts in every state.
+	step, err := readYesStep(geometry)
+	if err != nil {
+		problem(err)
+	}
+	if step.open() {
+		status.Waiting = append(status.Waiting, WaitingYes{What: "a login the tents use, or a command they may have run outside", Run: upCommand(geometry), In: geometry.HubPath})
+	}
 	if state != campRunning {
-		step, err := readYesStep(geometry)
-		if err != nil {
-			problem(err)
-		}
-		if step.open() {
-			status.Waiting = append(status.Waiting, WaitingYes{What: "a login the tents use", Run: upCommand(geometry), In: geometry.HubPath})
-		}
 		return status
 	}
 	// With no number and no terminal, this command prints what waits and changes nothing.
