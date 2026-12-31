@@ -49,6 +49,8 @@ type deliverOutcome struct {
 	// reason is why a refused or retried delivery did not go through:
 	// one of this package's codes, or the other hub's text, quoted.
 	reason string
+	// waits is why an accepted message waits undelivered on the receiving hub, empty when that hub named nothing.
+	waits WaitReason
 }
 
 // quoteAnswer returns the text of another hub's answer as one double-quoted string, so that it reads only as data.
@@ -124,18 +126,28 @@ func (s *Store) outboundHubs() []string {
 }
 
 // settleDelivered journals that the receiving hub accepted the outbound message id and gave it remoteID.
+// waits is why the message waits undelivered there, and its sender is told when it is not empty.
 // It does nothing for a message that is no longer pending.
-func (s *Store) settleDelivered(id, remoteID int64) error {
+func (s *Store) settleDelivered(id, remoteID int64, waits WaitReason) error {
+	var listing strandListing
+	if waits != "" {
+		listing = s.listStrands()
+	}
 	return s.do(func() error {
-		if sent := s.state.outbound[id]; sent == nil || sent.State != outboundPending {
+		sent := s.state.outbound[id]
+		if sent == nil || sent.State != outboundPending {
 			return nil
 		}
-		return s.writer.append(record{Event: eventRemoteDelivered, ID: id, RemoteID: remoteID})
+		if err := s.writer.append(record{Event: eventRemoteDelivered, ID: id, RemoteID: remoteID, Reason: string(waits)}); err != nil {
+			return err
+		}
+		s.tellWaitingLocked(sent, waits, listing)
+		return nil
 	})
 }
 
 // settleReturned journals that the outbound message id came back undelivered for reason.
-// It also answers the wait on the message's reply and posts its sender a notice.
+// It also answers the waits on the message's reply and delivery and posts its sender a notice.
 // A sender that is no longer a strand gets no notice.
 // A notice that cannot be posted is only logged.
 // The return is not undone.
@@ -150,7 +162,9 @@ func (s *Store) settleReturned(id int64, reason string) error {
 		if err := s.writer.append(record{Event: eventOutboundReturned, ID: id, Reason: reason}); err != nil {
 			return err
 		}
-		s.answerLocked(waitKey{kind: waitReply, id: id}, Outcome{Kind: OutcomeReturned, Message: sent.message()})
+		for _, kind := range []waitKind{waitReply, waitDelivery} {
+			s.answerLocked(waitKey{kind: kind, id: id}, Outcome{Kind: OutcomeReturned, Message: sent.message()})
+		}
 		if err := s.noticeReturnedLocked(sent.ID, sent.From, sent.To, "", reason, listing); err != nil {
 			logger.Warn("creel outbound: could not post the notice of a returned message", "id", id, "sender", sent.From, "error", err)
 		}
@@ -167,28 +181,29 @@ func (s *Store) noticeReturnedLocked(id int64, from, to, receivingMachine, reaso
 		body = fmt.Sprintf("Message #%d to %s came back undelivered, reason: %s; way forward: %s, then post it again or decide without the answer; lym creel log --id %d shows its path",
 			id, to, reason, machineHoldWayForward(reason, receivingMachine), id)
 	}
-	return s.postNoticeLocked(from, body, listing)
+	return s.postNoticeLocked(record{To: from, Body: body}, listing)
 }
 
-// postNoticeLocked posts body as a notice to receiver, if the listing shows receiver as a strand.
+// postNoticeLocked posts notice, which carries a receiver and a body, if the listing shows the receiver as a strand.
 // A listing that failed is returned as its error.
 // A receiver that is no longer a strand gets no notice.
-func (s *Store) postNoticeLocked(receiver, body string, listing strandListing) error {
+func (s *Store) postNoticeLocked(notice record, listing strandListing) error {
 	if listing.err != nil {
 		return listing.err
 	}
-	if _, listed := findStrand(listing.strands, receiver); !listed {
+	if _, listed := findStrand(listing.strands, notice.To); !listed {
 		return nil
 	}
 	sender, err := s.chaserSender()
 	if err != nil {
 		return err
 	}
-	id, err := s.appendPostedLocked(sender, record{To: receiver, Kind: kindMail, Body: body})
+	notice.Kind = kindMail
+	id, err := s.appendPostedLocked(sender, notice)
 	if err != nil {
 		return err
 	}
-	return s.deliverMailLocked(id, receiver)
+	return s.deliverMailLocked(id, notice.To)
 }
 
 // wakeOutbound starts the worker of the hub at hubPath when the hub has a pending outbound message and no worker runs.
@@ -315,7 +330,7 @@ func (w *outboundWorker) conclude(entry outboundEntry, answer deliverOutcome) bo
 	var err error
 	switch {
 	case answer.delivery == deliveryAccepted:
-		err = store.settleDelivered(entry.ID, answer.remoteID)
+		err = store.settleDelivered(entry.ID, answer.remoteID, answer.waits)
 	case answer.delivery == deliveryRefused, !w.scheduler.clock.Now().Before(entry.Posted.Add(outboundDeadline)):
 		err = store.settleReturned(entry.ID, answer.reason)
 	default:
@@ -386,7 +401,7 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	scheduler.hubAnswered(w.hubPath)
 	switch resp.Delivery {
 	case deliveryAccepted:
-		return deliverOutcome{delivery: deliveryAccepted, remoteID: resp.ID}
+		return deliverOutcome{delivery: deliveryAccepted, remoteID: resp.ID, waits: parseWaitReason(string(resp.WaitReason))}
 	case deliveryRefused:
 		return deliverOutcome{delivery: deliveryRefused, reason: quoteAnswer(resp.Reason)}
 	}

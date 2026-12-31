@@ -1,4 +1,5 @@
 // `receive.go` implements the receiving half of mail across hubs: the deliver and confirm verbs.
+// It serves the overdue verb too.
 // It also asks the sending hub to confirm mail, stamps trust, and drops unconfirmed mail.
 
 package creelengine
@@ -26,7 +27,7 @@ const (
 	VerbConfirm = "confirm"
 )
 
-// The answers a deliver gives, and the words a confirm answers with.
+// The answers a deliver gives, and the words a confirm or an overdue answers with.
 const (
 	deliveryAccepted = "accepted"
 	deliveryRefused  = "refused"
@@ -35,7 +36,7 @@ const (
 )
 
 const (
-	// confirmTimeout bounds one confirm to the sending hub, on the store's clock.
+	// confirmTimeout bounds one confirm or overdue call to the sending hub, on the store's clock.
 	confirmTimeout = 10 * time.Second
 	// dropWindowLength is how long a hub's drops share one window of notices.
 	dropWindowLength = time.Hour
@@ -45,8 +46,8 @@ const (
 	dropReason = "the sending hub's daemon did not confirm that its strand posted it"
 )
 
-// HubMail is the mail of one deliver or confirm request.
-// A confirm carries no body, only the body hash.
+// HubMail is the mail of one deliver, confirm or overdue request.
+// Only a deliver carries the body, and the others only the body hash.
 type HubMail struct {
 	// SendingID is the id the sending hub gave the message.
 	SendingID int64 `json:"sending_id"`
@@ -73,6 +74,8 @@ type DeliverAnswer struct {
 	Delivery string
 	Reason   string
 	ID       int64
+	// WaitReason is why an accepted message waits undelivered, empty when nothing known keeps it back.
+	WaitReason WaitReason
 }
 
 // bodyHash returns the SHA-256 of body in hex.
@@ -90,7 +93,7 @@ type dropWindow struct {
 	undisclosed int
 }
 
-// serveHubCall answers a deliver or confirm before any sender is resolved.
+// serveHubCall answers a deliver, confirm or overdue before any sender is resolved.
 // A request with no mail, and a daemon told no HubDirectory, are refused.
 func (d *daemon) serveHubCall(conn net.Conn, req Request) error {
 	if req.Mail == nil {
@@ -99,18 +102,34 @@ func (d *daemon) serveHubCall(conn net.Conn, req Request) error {
 	if d.opts.Hubs == nil {
 		return fmt.Errorf("creel: this daemon serves no other hub, so it cannot take a %s", req.Verb)
 	}
-	if req.Verb == VerbConfirm {
-		answer := confirmedNo
-		if d.store.Confirm(*req.Mail) {
-			answer = confirmedYes
+	if req.Verb == VerbDeliver {
+		answer, err := d.store.Deliver(*req.Mail)
+		if err != nil {
+			return err
 		}
-		return d.write(conn, Response{OK: true, Confirmed: answer})
+		return d.write(conn, Response{OK: true, Delivery: answer.Delivery, Reason: answer.Reason, ID: answer.ID, WaitReason: answer.WaitReason})
 	}
-	answer, err := d.store.Deliver(*req.Mail)
-	if err != nil {
-		return err
+	confirmed := false
+	if req.Verb == VerbConfirm {
+		confirmed = d.store.Confirm(*req.Mail)
+	} else {
+		var err error
+		if confirmed, err = d.store.NoticeOverdue(*req.Mail, parseWaitReason(req.Reason)); err != nil {
+			return err
+		}
 	}
-	return d.write(conn, Response{OK: true, Delivery: answer.Delivery, Reason: answer.Reason, ID: answer.ID})
+	answer := confirmedNo
+	if confirmed {
+		answer = confirmedYes
+	}
+	return d.write(conn, Response{OK: true, Confirmed: answer})
+}
+
+// matches reports whether mail names this message to another hub.
+// It compares every field of the tuple but the strand an answered message was delivered to.
+func (o *outboundEntry) matches(mail HubMail) bool {
+	return o.ReceivingHub != "" && o.From == mail.Sender && o.To == mail.Receiver && o.ReplyTo == mail.ReplyTo &&
+		o.ExpectReply == mail.ExpectReply && o.Posted.Equal(mail.Posted) && bodyHash(o.Body) == mail.BodyHash
 }
 
 // Confirm reports whether this hub's journal holds a pending message to another hub that the whole tuple of mail names.
@@ -118,9 +137,7 @@ func (s *Store) Confirm(mail HubMail) bool {
 	confirmed := false
 	_ = s.do(func() error {
 		sent := s.state.outbound[mail.SendingID]
-		confirmed = sent != nil && sent.ReceivingHub != "" && sent.State == outboundPending && sent.From == mail.Sender && sent.To == mail.Receiver &&
-			sent.ReplyTo == mail.ReplyTo && sent.DeliveredTo == mail.DeliveredTo && sent.ExpectReply == mail.ExpectReply &&
-			sent.Posted.Equal(mail.Posted) && bodyHash(sent.Body) == mail.BodyHash
+		confirmed = sent != nil && sent.State == outboundPending && sent.matches(mail) && sent.DeliveredTo == mail.DeliveredTo
 		return nil
 	})
 	return confirmed
@@ -134,7 +151,19 @@ func (s *Store) Confirm(mail HubMail) bool {
 // So a strand the replying hub forwarded the message to may answer it,
 // and the sending hub checks the holder against its journal.
 // A refusal is an answer, not an error.
+// An accepted answer also names what keeps the message from its receiver now, when that is known.
 func (s *Store) Deliver(mail HubMail) (DeliverAnswer, error) {
+	answer, err := s.takeInbound(mail)
+	if err == nil && answer.Delivery == deliveryAccepted {
+		// A failed read leaves the reason empty, so the post carries no warning.
+		answer.WaitReason, _, _ = s.waitReason(answer.ID)
+	}
+	return answer, err
+}
+
+// takeInbound judges and stores one message from a strand of another hub, and returns the answer for it.
+// The answer names no reason an accepted message waits.
+func (s *Store) takeInbound(mail HubMail) (DeliverAnswer, error) {
 	mail.BodyHash = bodyHash(mail.Body)
 	senderName, reason := s.refuseDeliveredNames(mail)
 	if reason != "" {

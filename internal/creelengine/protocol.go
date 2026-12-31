@@ -105,6 +105,10 @@ type Request struct {
 	Interrupt bool `json:"interrupt,omitempty"`
 	// ExpectReply marks a post as expecting a reply, which Wait implies.
 	ExpectReply bool `json:"expect_reply,omitempty"`
+	// AwaitDelivery holds the answer of a post to another hub until that hub answered, for a few seconds at most.
+	// The answer's Warning then says why the message waits there undelivered.
+	// Without it, or when that hub answers later, the sender gets a notice instead.
+	AwaitDelivery bool `json:"await_delivery,omitempty"`
 	// Topic, Run and Fallback are the tags of a post;
 	// Run is also the run drop-run names.
 	Topic    string `json:"topic,omitempty"`
@@ -126,13 +130,14 @@ type Request struct {
 	// TakesMail marks a hook-wait request's waiter as taking mail: its ring carries the claimed messages.
 	// The client acknowledges them.
 	TakesMail bool `json:"takes_mail,omitempty"`
-	// Mail is the message a deliver offers and the tuple a confirm asks about;
+	// Mail is the message a deliver offers and the tuple a confirm asks about or an overdue names;
 	// no other verb reads it.
 	Mail *HubMail `json:"mail,omitempty"`
 	// Machine is the mail a machine-deliver offers;
 	// no other verb reads it.
 	Machine *MachineMail `json:"machine,omitempty"`
 	// Reason is the hold reason a machine-report names and the return reason a machine-settle gives.
+	// For an overdue it is the WaitReason.
 	Reason string `json:"reason,omitempty"`
 	// Delivered makes a machine-settle a delivery, with SlackTS the Slack timestamp of the post.
 	// Absent, the settle returns the message.
@@ -193,7 +198,8 @@ type Response struct {
 	// It is absent for every other receiver.
 	Delivered *bool `json:"delivered,omitempty"`
 	// Warning names the receiver of a post or reply that is not live or running and the command that starts it.
-	// A waiting post carries it in a progress response right after its pending one.
+	// For a post to another hub it says why the message waits undelivered there.
+	// A waiting post carries it in a progress response.
 	Warning string `json:"warning,omitempty"`
 	// Released says a release ended a hold.
 	Released bool `json:"released,omitempty"`
@@ -205,7 +211,9 @@ type Response struct {
 	// Reason is the refusal's cause, ID the receiver's id.
 	Delivery string `json:"delivery,omitempty"`
 	Reason   string `json:"reason,omitempty"`
-	// Confirmed is a confirm's answer, yes or no.
+	// WaitReason is why a message an accepted deliver stored waits undelivered, empty when nothing known keeps it back.
+	WaitReason WaitReason `json:"wait_reason,omitempty"`
+	// Confirmed is the answer of a confirm or an overdue, yes or no.
 	Confirmed string `json:"confirmed,omitempty"`
 	// MachineOutbound is what a machine-take answers: the pending messages to other machines, oldest first.
 	MachineOutbound []MachineOutbound `json:"machine_outbound,omitempty"`

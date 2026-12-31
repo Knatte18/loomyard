@@ -32,11 +32,14 @@ type sweeper struct {
 	names      string
 	haveNames  bool
 	lastError  string
+	// overdueErrors holds, per sending hub, the error of the last sweep that could not tell it of its waiting mail.
+	overdueErrors map[string]string
 }
 
 // sweepLoop sweeps while a strand holds unread mail, a read message still awaiting a reply, a queued inject,
 // or a strand of this hub has sent a question still open.
-// Unread program mail waiting for a hub orch's strand does not count.
+// It also sweeps while mail from another hub waits unread and its sending hub is not yet told.
+// Unread mail waiting for a hub orch's strand, from a program or another hub, does not count as a strand's unread mail.
 // The wait starts at sweepBackoffBase and doubles up to sweepBackoffCeiling while the strand-name set holds;
 // it returns to the base on a change of that set or a failed sweep.
 // A sweep that misses a holder for the first time is followed by a confirming sweep after sweepConfirmInterval.
@@ -115,11 +118,12 @@ func (s *Scheduler) sweepLoop() {
 }
 
 // sweepOnce moves the mail a program left untended to its fallback strand.
-// It also moves what the gone holders hold.
+// It also tells other hubs of their mail that waits here past the limit, and moves what the gone holders hold.
 // It reports whether the listing succeeded and whether the strand-name set changed since the last successful sweep.
 // It also reports whether some holder was missed for the first time.
 func (s *Scheduler) sweepOnce(state *sweeper) (ok, changed, firstMiss bool) {
 	s.store.fallBack(s.clock.Now())
+	s.tellOverdue(state)
 	strands, err := s.delivery.Strands()
 	if err != nil {
 		if state.lastError != err.Error() {
@@ -183,14 +187,19 @@ func isStrandName(full string) bool {
 // sweepNeeded reports whether a strand holds unread mail, a read message still awaiting a reply, a queued inject,
 // or a strand of this hub has sent a question still open.
 // It also reports true while mail a program holds waits for its fallback move.
+// It does the same while mail from another hub waits unread with its sending hub not yet told.
 func (s *Store) sweepNeeded() bool {
-	return len(s.sweepSubjects()) > 0 || s.fallbackPending()
+	return len(s.sweepSubjects()) > 0 || s.fallbackPending() || s.overduePending()
 }
 
-// waitsForHubOrch reports whether msg is unread mail from a program to an orch of this hub that no strand forwarded.
-// A program has no mailbox to take a returned message, so such mail stays under the orch's name until a strand of that name is listed.
+// waitsForHubOrch reports whether msg is unforwarded unread mail to an orch of this hub from a program or another hub.
+// Neither sender has a mailbox here to take a returned message.
+// Such mail therefore stays under the orch's name until a strand of that name is listed.
 func (s *Store) waitsForHubOrch(msg *Message) bool {
-	return msg.Status == StatusUnread && len(msg.Path) == 0 && s.isHubOrchName(msg.Holder) && agentname.IsProgram(msg.From) && !isExternalName(msg.From)
+	if msg.Status != StatusUnread || len(msg.Path) != 0 || !s.isHubOrchName(msg.Holder) {
+		return false
+	}
+	return msg.SendingHub != "" || (agentname.IsProgram(msg.From) && !isExternalName(msg.From))
 }
 
 // isOpenQuestionOfThisHub reports whether msg is an open question sent by a strand of this hub.
@@ -201,7 +210,8 @@ func isOpenQuestionOfThisHub(msg *Message) bool {
 
 // sweepSubjects returns the strands that hold unread mail, a chaseable message or have an inject queued, in name order.
 // It also returns each strand that sent a question still open.
-// Unread mail from a program to an orch of this hub that no strand forwarded counts for no strand, since it waits for the orch's strand and is never returned.
+// Unforwarded unread mail to an orch of this hub from a program or another hub counts for no strand.
+// It waits for the orch's strand and is never returned.
 func (s *Store) sweepSubjects() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -232,7 +242,7 @@ func (s *Store) sweepSubjects() []string {
 // It is marked with the receiver that ended unread.
 // A message whose step is not a strand, or that another hub sent and no strand here forwarded, is recorded as undelivered.
 // A reply wait on it is answered as returned.
-// Unread program mail to a hub orch that no strand forwarded is not returned;
+// Unread mail from a program or another hub to a hub orch that no strand forwarded is not returned;
 // it stays for the orch's strand.
 // Each message the strand read and left unanswered while it expected a reply is settled unanswered, with no chase sent.
 // Each open question the strand itself sent is settled unanswered too, so a later strand of the same name inherits none.

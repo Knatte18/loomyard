@@ -1118,9 +1118,9 @@ func TestRetention_KeepsEveryFieldOfACarriedEntry(t *testing.T) {
 
 	var sent outboundEntry
 	fillFields(t, reflect.ValueOf(&sent).Elem(), &number)
-	// Only a settled message has these three, and only a pending one is carried.
+	// Only a settled message has these four, and only a pending one is carried.
 	sent.State = outboundPending
-	sent.RemoteID, sent.Reason, sent.SlackTS = 0, "", ""
+	sent.RemoteID, sent.Reason, sent.SlackTS, sent.WaitNoticed = 0, "", "", false
 
 	var inject injectEntry
 	fillFields(t, reflect.ValueOf(&inject).Elem(), &number)

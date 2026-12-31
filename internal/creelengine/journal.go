@@ -142,7 +142,7 @@ type record struct {
 	Head bool `json:"head,omitempty"`
 	// ExpiresAt is a hold's expiry.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
-	// Reason is the stall a stalled record names.
+	// Reason is the stall a stalled record names, and the WaitReason of a remote-delivered or overdue-told record.
 	Reason string `json:"reason,omitempty"`
 	// Step is the reminder backoff step of a reminded record.
 	Step int `json:"step,omitempty"`
@@ -176,6 +176,10 @@ type record struct {
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	// Answers is the id of the local message an outbound reply answers.
 	Answers int64 `json:"answers,omitempty"`
+	// NoticeOf is the id of the outbound message whose wait on another hub a posted notice tells of.
+	NoticeOf int64 `json:"notice_of,omitempty"`
+	// OverdueTold says that the sending hub of a carried snapshot's message was told of its wait.
+	OverdueTold bool `json:"overdue_told,omitempty"`
 	// Topic, Run and Fallback are the tags of a posted record, and of a carried snapshot of its message.
 	Topic    string `json:"topic,omitempty"`
 	Run      string `json:"run,omitempty"`

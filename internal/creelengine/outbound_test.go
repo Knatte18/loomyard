@@ -5,6 +5,7 @@
 package creelengine_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -116,6 +117,33 @@ func (p *hubPair) noticeLines(n int) []string {
 	return lines
 }
 
+// noticesPosted returns how many notices the sending hub's CREEL program has posted.
+func (p *hubPair) noticesPosted() int {
+	p.t.Helper()
+	posted := 0
+	for _, entry := range p.logOf(p.sending, sendingChaser) {
+		if entry.Event == "posted" {
+			posted++
+		}
+	}
+	return posted
+}
+
+// sweepPastTheLimit moves the receiving daemon's clock past the limit an undelivered message may wait.
+// It returns once that sweep and the next have ended.
+// The daemon must hold one unread message and have made no sweep before.
+func (p *hubPair) sweepPastTheLimit() {
+	p.t.Helper()
+	sweepWaits := func(d time.Duration) bool { return d == 30*time.Second || d == 50*time.Second }
+	for i, step := range []time.Duration{11 * time.Minute, 50 * time.Second} {
+		p.receiving.clock.AwaitWaitsWhere(i+1, sweepWaits)
+		p.receiving.clock.Advance(step)
+	}
+	if waits := p.receiving.clock.AwaitWaitsWhere(3, sweepWaits); len(waits) < 3 {
+		p.t.Fatalf("the receiving daemon armed the sweep waits %v; want three", waits)
+	}
+}
+
 // hubAnswer is the script of a fake hub: the response, or a raw line written in its place.
 type hubAnswer = func(creelengine.Request) (creelengine.Response, string)
 
@@ -224,14 +252,82 @@ func TestScheduler_Outbound(t *testing.T) {
 			if len(lines) != 1 || !strings.Contains(lines[0], "lyt:nobody:driver") || !strings.Contains(lines[0], "lym creel log --id") || !strings.Contains(lines[0], "unknown receiver") {
 				t.Errorf("notice lines = %q; want one naming the receiver, the reason and the log command", lines)
 			}
-			posted := 0
-			for _, entry := range p.logOf(p.sending, sendingChaser) {
-				if entry.Event == "posted" {
-					posted++
-				}
-			}
-			if posted != 1 {
+			if posted := p.noticesPosted(); posted != 1 {
 				t.Errorf("%d notices posted; want one", posted)
+			}
+		}},
+		{"APostToAStalledReceiverSaysSoAndIsNoticedOncePastTheLimitAndIsStillDelivered", func(t *testing.T, p *hubPair) {
+			p.unpark()
+			p.receiving.del.SetStall(rcvAlpha, creelengine.StallDraft)
+			p.startSending()
+			p.startReceiving()
+			claim, err := json.Marshal(strandClaim(alpha))
+			if err != nil {
+				t.Fatalf("marshal the claim: %v", err)
+			}
+			resp := p.sending.rawExchange(fmt.Sprintf(`{"verb":"post","claim":%s,"receiver":%q,"text":"the order","await_delivery":true}`, claim, rcvAlpha))
+			if !resp.OK || !strings.Contains(resp.Warning, rcvAlpha) || !strings.Contains(resp.Warning, "holds a draft") {
+				t.Errorf("the post answered %+v; want OK with a warning naming %s and the draft", resp, rcvAlpha)
+			}
+			p.awaitEvents(p.receiving, "inbound", 1)
+			if got := p.noticesPosted(); got != 0 {
+				t.Errorf("%d notices posted beside the warning; want none", got)
+			}
+			p.sweepPastTheLimit()
+			if got := p.noticesPosted(); got != 1 {
+				t.Fatalf("%d notices posted after two sweeps past the limit; want one", got)
+			}
+			if lines := p.noticeLines(1); !strings.Contains(lines[0], rcvAlpha) || !strings.Contains(lines[0], "holds a draft") {
+				t.Errorf("notice lines = %q; want one naming the receiver and the draft", lines)
+			}
+			p.receiving.del.SetStall(rcvAlpha, "")
+			if mail := mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbRead}).Messages; len(mail) != 1 || mail[0].Body != "the order" {
+				t.Errorf("the receiver read %+v; want the stored order", mail)
+			}
+		}},
+		{"APostThatAwaitsNoDeliveryToAReceiverThatIsNotLiveIsNoticedAtOnceAndNotAgainPastTheLimit", func(t *testing.T, p *hubPair) {
+			p.unpark()
+			p.receiving.del.SetStrands(creelfake.DormantStrand(rcvAlpha), creelfake.LiveStrand(rcvOrch))
+			p.startSending()
+			p.startReceiving()
+			p.pending("the order")
+			if lines := p.noticeLines(1); !strings.Contains(lines[0], rcvAlpha) || !strings.Contains(lines[0], "not live") {
+				t.Errorf("notice lines = %q; want one naming the receiver as not live", lines)
+			}
+			p.sweepPastTheLimit()
+			if got := p.noticesPosted(); got != 1 {
+				t.Errorf("%d notices posted past the limit; want only the first", got)
+			}
+		}},
+		{"MailToAnUnlistedOrchIsKeptForItsStrandAndItsSenderIsToldOnce", func(t *testing.T, p *hubPair) {
+			p.unpark()
+			listedAlpha := creelfake.LiveStrand(rcvAlpha)
+			listedAlpha.PanePID = os.Getpid()
+			p.receiving.del.SetStrands(listedAlpha)
+			p.startSending()
+			p.startReceiving()
+			mustCall(t, p.client(p.sending), creelengine.Request{Verb: creelengine.VerbPost, Receiver: rcvOrch, Text: "the order"})
+			if lines := p.noticeLines(1); !strings.Contains(lines[0], rcvOrch) || !strings.Contains(lines[0], "not live") {
+				t.Errorf("notice lines = %q; want one naming the orch as not live", lines)
+			}
+			// One sweep before the limit and one past it: a sweep that counted the orch as gone would arm a shorter wait.
+			sweepWaits := func(d time.Duration) bool { return d == 30*time.Second || d == 50*time.Second }
+			for i, step := range []time.Duration{30 * time.Second, 11 * time.Minute} {
+				if waits := p.receiving.clock.AwaitWaitsWhere(i+1, sweepWaits); len(waits) < i+1 {
+					t.Fatalf("the receiving daemon armed the sweep waits %v; want %d", waits, i+1)
+				}
+				p.receiving.clock.Advance(step)
+			}
+			p.awaitEvents(p.receiving, "overdue-told", 1)
+			if got, dropped := p.noticesPosted(), p.count(p.receiving, "undelivered"); got != 1 || dropped != 0 {
+				t.Errorf("%d notices posted and %d messages undelivered; want one notice and none undelivered", got, dropped)
+			}
+			listedOrch := creelfake.LiveStrand(rcvOrch)
+			listedOrch.PanePID = os.Getpid()
+			p.receiving.del.SetStrands(listedOrch)
+			orchClient := p.receiving.client(strandClaim(rcvOrch), nil, creelfake.NewClock(epoch))
+			if mail := mustCall(t, orchClient, creelengine.Request{Verb: creelengine.VerbRead}).Messages; len(mail) != 1 || mail[0].Body != "the order" {
+				t.Errorf("the orch read %+v; want the stored order", mail)
 			}
 		}},
 		{"ARefusalToASenderNoLongerListedSendsNoNotice", func(t *testing.T, p *hubPair) {

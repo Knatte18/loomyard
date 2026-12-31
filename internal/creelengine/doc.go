@@ -40,8 +40,9 @@
 //
 // # Peers
 //
-// A peer that exited before the daemon read it, or whose process cannot be checked, is served deliver and confirm alone,
-// so a pid reused after the sender exits never stands for it.
+// The verbs between hubs are all that is served to a peer that exited before the daemon read it,
+// or whose process cannot be checked.
+// So a pid reused after the sender exits never stands for it.
 // A kernel that hands out no pidfd gets no such check.
 // The protocol is JSON lines: a request line, and one or more response lines.
 // Every response carries the hub path, and the client refuses a socket that answers for another hub.
@@ -83,7 +84,8 @@
 // Any other name is refused with the names that exist, and EXTERNAL is never a receiver.
 // A dormant strand keeps its mail and its queue, and delivery resumes when its strand is live again.
 // A stored post answers whether its receiver had a live pane, with a warning naming the command that starts it.
-// A post to a program or to a strand of another hub answers no liveness.
+// A post to a program or to a strand of another hub answers no liveness;
+// what keeps mail back on another hub is told as "Mail across hubs" says.
 // A terminal is never typed into;
 // a caller that wants an answer waits on the socket with `post --wait-reply` or `read --wait`.
 // The hub's Slack relay program, `<shortname>:SLACK`, is asked through the told MachineBridge first:
@@ -326,7 +328,8 @@
 // Each unread message of a gone holder goes one step back along its path.
 // It goes to the last forwarder or else the sender, marked with the receiver that ended without reading it.
 // When that step is no strand, the message is journaled undelivered and a waiting sender is told so.
-// Unread program mail waiting for a hub orch's strand is the exception: it stays under the orch's name.
+// Unread mail from a program or another hub waiting for a hub orch's strand is the exception:
+// it stays under the orch's name.
 // A read message that expects a reply and has none is settled unanswered with the reason `holder-gone`.
 // A question a gone strand of this hub sent and nobody has answered is settled unanswered with the reason `asker-gone`,
 // so a later strand of the same name inherits none.
@@ -420,8 +423,8 @@
 // Each refusal carries its own way forward.
 // `inject`, `interrupt`, `hold`, `release` and `post --interrupt` refuse such a name, naming `lym creel post`.
 //
-// The daemons of two hubs call the verbs `deliver` and `confirm` on each other.
-// Both skip the sender resolution every other verb passes, so any process of the user may call them.
+// The daemons of two hubs call the verbs `deliver`, `confirm` and `overdue` on each other.
+// They skip the sender resolution every other verb passes, so any process of the user may call them.
 // The bound is that a `deliver` stores nothing until the sending daemon's own journal confirms the whole tuple,
 // and a `confirm` answers only yes or no and never sends text.
 // A confirmed message is stored as unread inbound mail.
@@ -442,6 +445,19 @@
 // At or past the hour, one more call is made.
 // It journals `outbound-returned` only when the call answers something other than `accepted`.
 // A return answers a wait on the message's reply as returned and posts a `CREEL` notice to the sender.
+//
+// The answer to a `deliver` also names what keeps the stored message from its receiver:
+// the receiver is not live, or a stall holds typed input back.
+// The message stays stored and is delivered later.
+// A post that sets `await_delivery` is held up to five seconds for that answer and carries it as its warning.
+// A waiting post hears it as progress, and any other sender gets a `CREEL` notice.
+// Once a message from another hub has waited unread for ten minutes, the sweep tells its sending hub with `overdue`.
+// That verb resolves no sender either: the sending hub acts only on a tuple its own journal holds as delivered.
+// It posts the sender a `CREEL` notice, unless a notice already told of the wait or a reply came,
+// so a message gets at most one such notice, and a warning does not count as one.
+// The receiving hub journals `overdue-told` once the sending hub took the word, starts no daemon for it,
+// and tries again at each sweep while that hub does not answer, as one of an older build does not.
+// A reason crosses as a code and never as text, so nothing of an input box or of another hub's text reaches the notice.
 //
 // A reply (`post --reply`) to a message from another hub posts nothing here:
 // it is journaled as an outbound message to the sending strand and delivered like any outbound message.

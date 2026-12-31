@@ -44,38 +44,6 @@ func (s *Store) deliverMailLocked(id int64, receiver string) error {
 	return nil
 }
 
-// PostOptions are the choices of a post beyond its receiver and body.
-type PostOptions struct {
-	// Wait registers a wait for the reply to the new message, before any reply can arrive; it implies ExpectReply.
-	Wait bool
-	// Interrupt stops the receiver's running turn first.
-	Interrupt bool
-	// ExpectReply marks the message as expecting a reply from its holder.
-	ExpectReply bool
-	// Tags are the topic and run the message carries.
-	Tags PostTags
-}
-
-// PostResult is what a post did and what it learned of its receiver.
-type PostResult struct {
-	// ID is the new message's id.
-	ID int64
-	// Interrupted reports whether the post stopped the receiver's running turn.
-	Interrupted bool
-	// Waiter is the wait for the reply the options registered, nil without Wait.
-	Waiter *Waiter
-	// ReceiverLive reports whether the receiver had a live pane when the post or reply was stored.
-	// For one to this hub's Slack relay program whose state could be checked, it reports whether the relay runs.
-	// It is nil when creel cannot tell: for any other post to a program and for a strand of another hub or machine.
-	ReceiverLive *bool
-	// Warning names a receiver that is not live and the command that starts it, and is empty for every other post or reply.
-	Warning string
-	// Delivered reports whether the Slack relay was running to take the mail, at the time it was stored.
-	// False means the mail waits for the relay to start.
-	// It is nil for every post or reply but one to this hub's relay program.
-	Delivered *bool
-}
-
 // PostWith stores a message for receiver as opts say and answers what the post did.
 // A receiver that is not live still gets the message, which waits in its mail, and the result warns of it.
 // With Interrupt, the receiver must run creel's hook delivery and be one the sender may interrupt;
@@ -119,8 +87,7 @@ func (s *Store) post(sender Sender, receiver, body string, opts PostOptions) (Po
 		return PostResult{ID: id, Waiter: waiter}, err
 	}
 	if shortname, other := s.otherHub(receiver); other && s.hubs != nil {
-		id, waiter, err := s.postOtherHub(sender, receiver, shortname, body, opts)
-		return PostResult{ID: id, Waiter: waiter}, err
+		return s.postOtherHub(sender, receiver, shortname, body, opts)
 	}
 	if err := validateLine(sender.Name, body); err != nil {
 		return PostResult{}, err

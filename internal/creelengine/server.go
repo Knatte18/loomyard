@@ -287,7 +287,7 @@ func (d *daemon) serve(conn *net.UnixConn) {
 		d.fail(conn, fmt.Errorf("creel: the request line is not valid JSON: %w", err))
 		return
 	}
-	if req.Verb == VerbDeliver || req.Verb == VerbConfirm {
+	if req.Verb == VerbDeliver || req.Verb == VerbConfirm || req.Verb == VerbOverdue {
 		if err := d.serveHubCall(conn, req); err != nil {
 			d.fail(conn, err)
 		}
@@ -320,10 +320,10 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 	}
 	gone, err := peer.gone()
 	if err != nil {
-		return Sender{}, fmt.Errorf("creel: the calling process %d cannot be told alive (%w), so only %s and %s are served to it; nothing was done", peer.pid, err, VerbDeliver, VerbConfirm)
+		return Sender{}, fmt.Errorf("creel: the calling process %d cannot be told alive (%w), so only %s, %s and %s are served to it; nothing was done", peer.pid, err, VerbDeliver, VerbConfirm, VerbOverdue)
 	}
 	if gone {
-		return Sender{}, fmt.Errorf("creel: the calling process %d exited before its %s was read, so only %s and %s are served to it; nothing was done", peer.pid, req.Verb, VerbDeliver, VerbConfirm)
+		return Sender{}, fmt.Errorf("creel: the calling process %d exited before its %s was read, so only %s, %s and %s are served to it; nothing was done", peer.pid, req.Verb, VerbDeliver, VerbConfirm, VerbOverdue)
 	}
 	return sender, nil
 }
@@ -384,7 +384,7 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 	switch req.Verb {
 	case VerbPost:
 		posted, err := store.PostWith(sender, req.Receiver, req.Text, PostOptions{
-			Wait: req.Wait, Interrupt: req.Interrupt, ExpectReply: req.ExpectReply,
+			Wait: req.Wait, AwaitDelivery: req.AwaitDelivery, Interrupt: req.Interrupt, ExpectReply: req.ExpectReply,
 			Tags: PostTags{Topic: req.Topic, Run: req.Run, Fallback: req.Fallback, TurnReply: req.TurnReply},
 		})
 		if err != nil {
@@ -396,6 +396,9 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 		}
 		ok.ID, ok.Interrupted = posted.ID, posted.Interrupted
 		ok.ReceiverLive, ok.Delivered, ok.Warning = posted.ReceiverLive, posted.Delivered, posted.Warning
+		if posted.Waiter != nil {
+			ok.Warning = d.awaitDelivery(posted.Waiter)
+		}
 	case VerbWaitReply:
 		waiter, err := store.WaitReply(sender, req.ID)
 		if err != nil {
@@ -563,7 +566,7 @@ type postStamp struct {
 
 // awaitOutcome answers a waiting verb with an interim response that carries the id at once.
 // A warning from the post follows at once as a progress response.
-// Each stall note of a waiting inject follows as a progress response.
+// Each stall note of a waiting inject, and each warning of a waiting post, follows as a progress response.
 // The outcome follows when the waiter is answered.
 // The interim and final responses carry the resolved sender's name.
 // They also carry whether the verb stopped the receiver's turn and whether the receiver was live.
@@ -625,9 +628,9 @@ func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waite
 	}
 }
 
-// progressResponse returns the interim response that carries a stall note of the inject id.
+// progressResponse returns the interim response that carries a note about the inject or message id.
 func progressResponse(id int64, note StallNote) Response {
-	return Response{OK: true, Progress: true, ID: id, Stall: note.Stall, StallAt: note.At}
+	return Response{OK: true, Progress: true, ID: id, Stall: note.Stall, StallAt: note.At, Warning: note.Warning}
 }
 
 // read answers a read: the caller's messages, reserved until the client acknowledges them on the same connection.

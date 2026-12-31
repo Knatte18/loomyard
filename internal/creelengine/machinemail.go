@@ -208,7 +208,7 @@ func (s *Store) SettleMachineDelivered(sender Sender, id int64, slackTS string) 
 		}
 		if wasReturned {
 			body := fmt.Sprintf("Message #%d to %s, which came back at its hour, did reach the other machine; see: lym creel log --id %d", id, entry.To, id)
-			if err := s.postNoticeLocked(entry.From, body, listing); err != nil {
+			if err := s.postNoticeLocked(record{To: entry.From, Body: body}, listing); err != nil {
 				logger.Warn("creel machine mail: could not post the notice of a late delivery", "id", id, "sender", entry.From, "error", err)
 			}
 		}

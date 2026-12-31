@@ -769,6 +769,23 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 				t.Error("a transient failure stored or dropped the message; want neither")
 			}
 		}},
+		{"ASendingDaemonThatDoesNotKnowTheOverdueVerbIsAskedAgainAndTheMessageStaysReadable", func(t *testing.T, p *hubPair) {
+			p.startReceiving()
+			fake := listenHubFake(t, p.sending, func(req creelengine.Request) (creelengine.Response, string) {
+				if req.Verb == creelengine.VerbConfirm {
+					return confirmYes(req)
+				}
+				return creelengine.Response{Error: fmt.Sprintf("creel: unknown verb %q", req.Verb)}, ""
+			})
+			wantAccepted(t, p.deliver(held))
+			p.sweepPastTheLimit()
+			if got := fake.requests("overdue"); got != 2 {
+				t.Errorf("the sending hub was told %d times in two sweeps; want once in each while it takes no word", got)
+			}
+			if mail := mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbRead}).Messages; len(mail) != 1 || mail[0].Body != held.Body {
+				t.Errorf("the receiver read %+v; want the stored message", mail)
+			}
+		}},
 		{"ADaemonToldNoHubDirectoryRefusesBothVerbs", func(t *testing.T, p *hubPair) {
 			bare := newRig(t, false)
 			bare.start()

@@ -24,7 +24,7 @@ type LogEntry struct {
 	Argument string
 	// Kind is the kind of the message or inject a posted or carried entry records, empty on every other entry.
 	Kind string
-	// Reason is the stall a stalled event names.
+	// Reason is the reason the event's record names, empty when it names none.
 	Reason string
 	// Unread is the message ids a reminded event listed, oldest first.
 	Unread []int64

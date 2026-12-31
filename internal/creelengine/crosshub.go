@@ -61,45 +61,44 @@ func validateStampedLine(from, body string) error {
 }
 
 // postOtherHub journals a strand's post to a strand of the hub shortname as an outbound message in this hub's journal.
-// It answers the id of that message.
+// It answers the id of that message and the wait opts ask for.
 // The sender and the receiver must be strands, shortname must resolve to one hub,
 // the body must not be blank, and its stamped line must fit the cap.
 // Nothing is delivered here.
-func (s *Store) postOtherHub(sender Sender, receiver, shortname, body string, opts PostOptions) (int64, *Waiter, error) {
+func (s *Store) postOtherHub(sender Sender, receiver, shortname, body string, opts PostOptions) (PostResult, error) {
 	if sender.Kind != KindStrand {
-		return 0, nil, fmt.Errorf("creel: only a strand posts to another hub, and %s is none; way forward: post from a strand pane, or run lym creel post from the receiving hub's directory", sender.Name)
+		return PostResult{}, fmt.Errorf("creel: only a strand posts to another hub, and %s is none; way forward: post from a strand pane, or run lym creel post from the receiving hub's directory", sender.Name)
 	}
 	if _, err := agentname.Parse(receiver); err != nil {
-		return 0, nil, fmt.Errorf("creel: %s is a program or EXTERNAL name of another hub, and only a strand of another hub takes mail; way forward: post to a strand of that hub, such as %s:orch", receiver, shortname)
+		return PostResult{}, fmt.Errorf("creel: %s is a program or EXTERNAL name of another hub, and only a strand of another hub takes mail; way forward: post to a strand of that hub, such as %s:orch", receiver, shortname)
 	}
 	hubPath, err := s.hubs.Lookup(shortname)
 	if err != nil {
-		return 0, nil, err
+		return PostResult{}, err
 	}
 	if err := validateStampedLine(sender.Name, body); err != nil {
-		return 0, nil, err
+		return PostResult{}, err
 	}
-	var (
-		id     int64
-		waiter *Waiter
-	)
+	var posted PostResult
 	err = s.do(func() error {
-		id = s.state.newID()
+		posted.ID = s.state.newID()
 		if err := s.writer.append(record{
-			Event: eventOutbound, ID: id, From: sender.Name, To: receiver, ReceivingHub: hubPath,
+			Event: eventOutbound, ID: posted.ID, From: sender.Name, To: receiver, ReceivingHub: hubPath,
 			Kind: kindMail, Body: body, ExpectReply: opts.ExpectReply || opts.Wait,
 		}); err != nil {
 			return err
 		}
 		s.wakeOutboundLocked(hubPath)
-		if opts.Wait {
-			var err error
-			waiter, err = s.addWaiterLocked(waitKey{kind: waitReply, id: id})
-			return err
+		var err error
+		switch {
+		case opts.Wait:
+			posted.Waiter, err = s.addWaiterLocked(waitKey{kind: waitReply, id: posted.ID})
+		case opts.AwaitDelivery:
+			posted.Waiter, err = s.addWaiterLocked(waitKey{kind: waitDelivery, id: posted.ID})
 		}
-		return nil
+		return err
 	})
-	return id, waiter, err
+	return posted, err
 }
 
 // replyOtherHubLocked journals sender's reply to original as an outbound message to the strand that sent it.

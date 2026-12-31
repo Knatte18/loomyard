@@ -82,6 +82,8 @@ type Message struct {
 	RemotePosted time.Time
 	// DeliveredTo is the receiver the delivery named, which never changes, since Holder moves on a forward.
 	DeliveredTo string
+	// OverdueTold says that the sending hub was told that the message waits here undelivered.
+	OverdueTold bool
 	// SendingMachine is the machine that sent the message, empty for every message that is not machine-inbound.
 	SendingMachine string
 	// Topic, Run and Fallback are the tags the post carried, empty on untagged mail.
@@ -170,6 +172,8 @@ type outboundEntry struct {
 	SlackTS string
 	// Replied says a reply to the message came back.
 	Replied bool
+	// WaitNoticed says a notice told the sender that the message waits undelivered on the receiving hub.
+	WaitNoticed bool
 
 	origin string
 }
@@ -363,6 +367,10 @@ func (p *pool) apply(rec record, day string) {
 		}
 	case eventInbound, eventMachineInbound:
 		p.applyInbound(rec, day)
+	case eventOverdueTold:
+		if msg := p.messages[rec.ID]; msg != nil {
+			msg.OverdueTold = true
+		}
 	case eventMachineOutbound:
 		p.addOutbound(outboundFromRecord(rec, rec.At, day))
 	case eventMachineHeld:
@@ -459,6 +467,7 @@ func (p *pool) apply(rec record, day string) {
 // A mail or reply from a program with a mailbox makes that mailbox known.
 // A reply sets Replied on the message it answers when that message expects a reply.
 // A chase raises the chase count and chase times of the message it concerns.
+// A notice of an outbound message's wait marks that message as noticed.
 func (p *pool) applyPosted(rec record, day string) {
 	if rec.Kind == kindInject {
 		if p.injects[rec.ID] == nil {
@@ -472,6 +481,9 @@ func (p *pool) applyPosted(rec record, day string) {
 	}
 	msg := messageFromRecord(rec, rec.At, day)
 	p.messages[rec.ID] = msg
+	if sent := p.outbound[rec.NoticeOf]; sent != nil {
+		sent.WaitNoticed = true
+	}
 	if chased := p.messages[rec.Chased]; chased != nil {
 		chased.Chases = max(chased.Chases, rec.Chase)
 		chased.ChaseMark = max(chased.ChaseMark, time.Duration(rec.ConsumedSeconds)*time.Second)
@@ -516,7 +528,7 @@ func carryMessage(msg *Message, now time.Time) record {
 		Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt,
 		Topic: msg.Topic, Run: msg.Run, Fallback: msg.Fallback, TurnReply: msg.TurnReply, MarkedAt: msg.Marked,
 		SendingHub: msg.SendingHub, SendingRepository: msg.SendingRepository, SendingMachine: msg.SendingMachine, SendingID: msg.SendingID,
-		Trusted: msg.Trusted, RemotePosted: msg.RemotePosted, DeliveredTo: msg.DeliveredTo,
+		Trusted: msg.Trusted, RemotePosted: msg.RemotePosted, DeliveredTo: msg.DeliveredTo, OverdueTold: msg.OverdueTold,
 	}
 }
 
@@ -526,6 +538,7 @@ func restoreMessage(rec record, day string) *Message {
 	msg := messageFromRecord(rec, rec.OrigAt, day)
 	msg.Path, msg.Replied, msg.Unanswered, msg.Marked = rec.Path, rec.Replied, rec.Unanswered, rec.MarkedAt
 	msg.EndedUnreadBy, msg.EndedUnreadAt = rec.Receiver, rec.ReceiverAt
+	msg.OverdueTold = rec.OverdueTold
 	if !rec.ReadAt.IsZero() {
 		msg.Status, msg.ReadAt = StatusRead, rec.ReadAt
 		msg.ChaseConsumed = time.Duration(rec.ConsumedSeconds) * time.Second

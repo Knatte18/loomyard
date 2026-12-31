@@ -330,6 +330,8 @@ const (
 	OutcomeRing OutcomeKind = "ring"
 	// OutcomeSuperseded means a newer waiter of the same strand replaced this one.
 	OutcomeSuperseded OutcomeKind = "superseded"
+	// OutcomeStored means the receiving hub stored a message to another hub.
+	OutcomeStored OutcomeKind = "stored"
 )
 
 // Outcome is the answer to a wait.
@@ -339,18 +341,23 @@ const (
 // Reading is the claim a ring to a marked waiter carries,
 // and it stays reserved until it is acknowledged or released.
 // Reading is nil for every other outcome.
+// Warning says why a message another hub stored waits there undelivered, and is empty when nothing known keeps it back.
 type Outcome struct {
 	Kind    OutcomeKind
 	Message Message
 	Stall   Stall
 	StallAt time.Time
 	Reading *Reading
+	Warning string
 }
 
-// StallNote is a stall a probe read for a receiver and the time the stall began.
+// StallNote is what a waiter hears before its outcome.
+// For a wait on an inject it is a stall a probe read for the receiver and the time the stall began.
+// For a wait on a reply it is a Warning that the message waits undelivered on another hub.
 type StallNote struct {
-	Stall Stall
-	At    time.Time
+	Stall   Stall
+	At      time.Time
+	Warning string
 }
 
 // waitKind is the kind of wait a waitKey names.
@@ -360,11 +367,13 @@ const (
 	waitReply waitKind = iota
 	waitInject
 	waitHolder
-	waitHook waitKind = 3
+	waitHook     waitKind = 3
+	waitDelivery waitKind = 4
 )
 
 // waitKey names what a waiter waits on:
-// the reply to a message id, an inject id, mail for a holder, or the ring of a strand's idle waiter.
+// the reply to a message id, an inject id, mail for a holder, the ring of a strand's idle waiter,
+// or the receiving hub's answer to a message id.
 type waitKey struct {
 	kind   waitKind
 	id     int64
@@ -377,8 +386,9 @@ type waitKey struct {
 type Waiter struct {
 	// C receives the outcome.
 	C <-chan Outcome
-	// Progress receives the stall of the inject's receiver each time it changes.
-	// Only a wait on an inject has one.
+	// Progress receives the stall of the inject's receiver each time it changes,
+	// and each warning that a message whose reply is waited on waits undelivered on another hub.
+	// Only a wait on an inject or a reply has one.
 	// A newer note replaces an unread older one.
 	Progress <-chan StallNote
 	ch       chan Outcome
@@ -450,7 +460,7 @@ func (w *Waiter) Cancel() {
 func (s *Store) addWaiterLocked(key waitKey) (*Waiter, error) {
 	ch := make(chan Outcome, 1)
 	waiter := &Waiter{C: ch, ch: ch, store: s, key: key}
-	if key.kind == waitInject {
+	if key.kind == waitInject || key.kind == waitReply {
 		waiter.progress = make(chan StallNote, 1)
 		waiter.Progress = waiter.progress
 	}
