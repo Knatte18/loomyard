@@ -950,7 +950,10 @@ func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-c
 	}
 	go func() {
 		// The request names no base tree, so the whole worktree is sent.
-		sendWhole := func(w io.Writer) error { return worktreeTree{root: r.prime}.Write(w, treeDelta{}) }
+		sendWhole := func(w io.Writer) error {
+			_, err := worktreeTree{root: r.prime}.Write(w, treeDelta{})
+			return err
+		}
 		result, finished, err := lease.Run(ctx, request, sendWhole, output)
 		// A run that ended with a result leaves the lease held.
 		if releaseErr := lease.Release(); err == nil {
@@ -1614,7 +1617,7 @@ func TestSeesTheWorktree(t *testing.T) {
 	}
 	// A worktree whose pack cannot travel is sent whole, by a stream of its own.
 	var whole bytes.Buffer
-	if err := (worktreeTree{root: r.prime}).Write(&whole, treeDelta{}); err != nil {
+	if _, err := (worktreeTree{root: r.prime}).Write(&whole, treeDelta{}); err != nil {
 		t.Fatalf("Write() of the whole worktree = %v", err)
 	}
 	names := tarNames(t, whole.Bytes())

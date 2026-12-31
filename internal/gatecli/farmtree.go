@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -248,23 +249,40 @@ func (t worktreeTree) Delta(held []string) (treeDelta, error) {
 	if err != nil {
 		return treeDelta{}, err
 	}
-	return treeDelta{base: base, pack: pack, changed: sent, removed: removed}, nil
+	entries, err := repo.TreeFiles(base)
+	if err != nil {
+		return treeDelta{}, err
+	}
+	files := make(sentFiles, len(entries))
+	for _, entry := range entries {
+		files[entry.Path] = entry.Object
+	}
+	for _, path := range removed {
+		delete(files, path)
+	}
+	return treeDelta{base: base, pack: pack, files: files, changed: sent, removed: removed}, nil
 }
 
 // Write implements farmTree.
-func (t worktreeTree) Write(w io.Writer, delta treeDelta) error {
+func (t worktreeTree) Write(w io.Writer, delta treeDelta) (sentFiles, error) {
 	repo := gitrepo.New(t.root)
 	if delta.base == "" {
 		sent, _, err := t.files()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		return repo.WriteFilesTar(w, sent)
 	}
 	if _, err := w.Write(delta.pack); err != nil {
-		return err
+		return nil, err
 	}
-	return repo.WriteFilesTar(w, delta.changed)
+	changed, err := repo.WriteFilesTar(w, delta.changed)
+	if err != nil {
+		return nil, err
+	}
+	files := maps.Clone(delta.files)
+	maps.Copy(files, changed)
+	return files, nil
 }
 
 // Data implements farmTree.

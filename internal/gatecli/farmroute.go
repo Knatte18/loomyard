@@ -399,7 +399,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 			judgeRepeatedCrash(&result, e.request.stderr, run, after.machine, machine)
 		}
 		switch {
-		case e.ctx.Err() == nil && !e.noLocalCandidate(run) && (result.noVerdict != "" || faultedOnFarm(result)):
+		case e.ctx.Err() == nil && !e.noLocalCandidate(run) && result.editedLine == "" && (result.noVerdict != "" || faultedOnFarm(result)):
 			cause += fmt.Sprintf(" in its rerun too, after a wait of %s for a peer", e.peerWait().Round(time.Second))
 		case result.noVerdict != "" || e.ctx.Err() != nil:
 			release()
@@ -561,7 +561,8 @@ func markRerun(result *tierResult, line, crash string, pressured bool) {
 // lease answers as the attempt left the farm.
 // machine, threads and throttled size the re-run as they sized the attempt.
 // A re-run the farm could not start, such as one whose lease a draining listener withdrew, runs on this machine instead.
-// So does one that ends with no verdict on the farm, unless the call was cancelled.
+// So does one that ends with no verdict on the farm.
+// It does not when the call was cancelled, or when the re-run kept an edited file, which another run could overwrite.
 // It runs there once release has given the lease up.
 // So a farm time over its budget never stands unmeasured for want of a farm.
 // A row this machine keeps off never runs there: its re-run returns the cause that opens with farmUnconfirmedCause.
@@ -574,7 +575,7 @@ func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, 
 		if why == "" && e.ctx.Err() == nil {
 			why = strings.TrimPrefix(again.noVerdict, "gate test: ")
 		}
-		if why == "" {
+		if why == "" || again.editedLine != "" {
 			return again, ""
 		}
 		release()
@@ -646,10 +647,14 @@ func (e *execution) farmBuild(run tierRun) farmBuildStep {
 
 // farmRerunCause returns why a farm attempt that ended as result is run once more on this machine.
 // The cause is empty when the result stands.
+// A result that kept an edited file stands, with a verdict or without, since another run could overwrite it.
 // toolSkipsStand keeps a passing result whose tests skipped for a program or host capability the farm lacks:
 // the tier does not run again whole on this machine.
 // crash names the runner crash of the attempt, and pressured says the attempt was a slice-pressure stop.
 func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, crash string, pressured bool) {
+	if result.editedLine != "" {
+		return "", "", false
+	}
 	if result.noVerdict != "" {
 		return "had no verdict on the farm", "", false
 	}

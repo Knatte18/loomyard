@@ -385,6 +385,9 @@ type testRequest struct {
 	memoryQuit int64
 	// memoryGuarding is whether the memory guard applies to this run.
 	memoryGuarding bool
+	// farmSendings holds what the call's farm runs were sent.
+	// Nil gives each run one of its own.
+	farmSendings *farmSendings
 	// goNotices is set when the row of one of the hub's languages takes Go's extras.
 	// Only then does a run of a tier of that language log and print its `-trimpath` line, and print its started line.
 	goNotices bool

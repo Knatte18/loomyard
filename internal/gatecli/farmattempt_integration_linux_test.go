@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -159,14 +160,15 @@ type hookedTree struct {
 }
 
 // Write implements farmTree.
-func (h hookedTree) Write(w io.Writer, delta treeDelta) error {
-	if err := h.worktreeTree.Write(w, delta); err != nil {
-		return err
+func (h hookedTree) Write(w io.Writer, delta treeDelta) (sentFiles, error) {
+	files, err := h.worktreeTree.Write(w, delta)
+	if err != nil {
+		return nil, err
 	}
 	if h.after != nil {
 		h.after()
 	}
-	return nil
+	return files, nil
 }
 
 // attemptCase is what one farm attempt runs with.
@@ -352,6 +354,74 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 				}
 				if !strings.Contains(stderr, `copied back to the worktree: "golden.txt"`) {
 					t.Errorf("stderr %q; want the line naming the file copied back", stderr)
+				}
+			},
+		},
+		{
+			name: "a file edited after the tree was sent keeps the edit and fails a passing run",
+			prepare: func(t *testing.T, c *attemptCase) {
+				for _, name := range []string{"tracked.txt", "rewritten.txt"} {
+					gitkit.CommitFile(t, c.rig.prime, name, "old\n", "add "+name)
+				}
+				c.rig.write(t, "golden.txt", "old\n")
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(c.rig.prime, "golden.txt")); err != nil {
+						t.Error(err)
+					}
+				})
+				c.tree.after = func() {
+					for _, name := range []string{"golden.txt", "tracked.txt"} {
+						if err := os.WriteFile(filepath.Join(c.rig.prime, name), []byte("mine\n"), 0o644); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+				c.command("for f in golden.txt tracked.txt rewritten.txt; do echo farm > $f; done")
+			},
+			check: func(t *testing.T, c *attemptCase, got tierResult, stderr string) {
+				for name, want := range map[string]string{"golden.txt": "mine\n", "tracked.txt": "mine\n", "rewritten.txt": "farm\n"} {
+					if content, err := os.ReadFile(filepath.Join(c.rig.prime, name)); err != nil || string(content) != want {
+						t.Errorf("%s = %q, %v; want %q", name, content, err, want)
+					}
+				}
+				named := slices.ContainsFunc(got.causes, func(cause string) bool {
+					return strings.Contains(cause, `not copied back: "golden.txt", "tracked.txt"; way forward: re-run the same command`)
+				})
+				if !named || got.record.ExitCode != 1 || got.record.Outcome != "failed" {
+					t.Errorf("causes %q, exit %d, %q; want a failed run naming the two edited files; stderr:\n%s",
+						got.causes, got.record.ExitCode, got.record.Outcome, stderr)
+				}
+			},
+		},
+		{
+			name: "a run from a kept build keeps an edit made since the build's tree was sent",
+			prepare: func(t *testing.T, c *attemptCase) {
+				for _, name := range []string{"golden.txt", "report.txt"} {
+					c.rig.write(t, name, "old\n")
+					t.Cleanup(func() {
+						if err := os.Remove(filepath.Join(c.rig.prime, name)); err != nil {
+							t.Error(err)
+						}
+					})
+				}
+				c.request.farmSendings = &farmSendings{}
+				c.build = farmBuildStep{step: gateslot.BuildStep{Command: "true", TimeoutMin: 1}, key: "edited-call"}
+				c.command("echo first > report.txt")
+				if first := c.attempt(t, io.Discard); first.record.Outcome != "passed" {
+					t.Fatalf("first run = %+v; want a pass", first.record)
+				}
+				c.rig.write(t, "golden.txt", "mine\n")
+				c.command("echo second > report.txt; echo farm > golden.txt")
+			},
+			check: func(t *testing.T, c *attemptCase, got tierResult, _ string) {
+				if !strings.Contains(string(got.log), "tier6 on the farm reused the build") {
+					t.Errorf("log %q; want a run from the kept build", got.log)
+				}
+				// The first run's report is a farm run's own, so the second run's replaces it.
+				for name, want := range map[string]string{"golden.txt": "mine\n", "report.txt": "second\n"} {
+					if content, err := os.ReadFile(filepath.Join(c.rig.prime, name)); err != nil || string(content) != want {
+						t.Errorf("%s = %q, %v; want %q", name, content, err, want)
+					}
 				}
 			},
 		},

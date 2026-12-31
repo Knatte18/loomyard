@@ -284,6 +284,13 @@ func TestFarmRerunCauseAndFault(t *testing.T) {
 		},
 		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, false, "resource shortage", "", false, false},
 		{
+			"a run that kept an edited file stands whatever its log holds",
+			tierResult{record: onFarm, log: []byte("fork: Resource temporarily unavailable\n"), editedLine: "kept"},
+			false, "", "", false, false,
+		},
+		{"an attempt with no verdict that kept an edited file is not rerun", tierResult{noVerdict: "no result", editedLine: "kept"}, false, "", "", false, true},
+		{"a slice-pressure stop that kept an edited file stands", tierResult{record: onFarm, slicePressure: true, editedLine: "kept"}, false, "", "", false, false},
+		{
 			"a failing run holding a NuGet restore error with a shortage marker's words is rerun for the package the farm lacks",
 			tierResult{record: onFarm, log: []byte("/w/A.csproj : error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json. [/w/A.sln]\n  Resource temporarily unavailable (api.nuget.org:443)\n")},
 			false, "lacks dependencies of the run (NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.)", "", false, true,

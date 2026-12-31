@@ -19,6 +19,7 @@ import (
 // or it hit a resource shortage there with no failed test and no failed build the shortage leaves unexplained,
 // or the farm lacked a dependency of the run, no test failed and no build failed of the code itself.
 // A command that failed of its own on the farm and sent back no whole results file judged the code.
+// So does a run with a verdict that kept an edited file, since another run could overwrite it.
 func faultedOnFarm(result tierResult) bool {
 	if result.failedWithoutResults {
 		return false
@@ -26,7 +27,7 @@ func faultedOnFarm(result tierResult) bool {
 	if result.noVerdict != "" {
 		return true
 	}
-	if result.record.Host == "" {
+	if result.record.Host == "" || result.editedLine != "" {
 		return false
 	}
 	shortageAlone := result.shortage != "" && result.record.Failed == 0 && !slices.ContainsFunc(result.failures, failedBesideShortage)

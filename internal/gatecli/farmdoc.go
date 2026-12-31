@@ -77,6 +77,8 @@
 // A farm of an earlier build that knows no such directories gets no run of the tier.
 // Files that a farm run writes in its tree, new or changed and not git-ignored, come back to the worktree.
 // One written under the name of a file that stayed here is not copied back, and a line names it.
+// Neither is one that was edited, made or deleted in the worktree after the run's tree was sent:
+// the worktree's stays, and the run fails with a line naming it, unless both hold the same content.
 // Writes to git-ignored paths, tracked files an ignore pattern matches included, neither come back nor get named.
 // A local run leaves such writes in the worktree.
 // A tier with `gate.tiers.<tier>.farm` false stays here, unless `--host` names the farm

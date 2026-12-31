@@ -256,9 +256,10 @@ type budgetRerunner func(run tierRun) (tierResult, string)
 // It judges the test counts against the merge base's.
 // It runs the touched packages past either once more through rerunner, both kinds in one run.
 // A result that judged no code, a vet run and a run that measured no package are left as they are.
+// So is a result that kept an edited file, which a re-run could overwrite.
 func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetRerunner) tierResult {
 	if run.vetStep || result.packageTimes == nil || result.refusal != "" || result.buildFailed || result.noVerdict != "" || len(result.record.FarmLacks) > 0 ||
-		result.shortage != "" || result.crash != "" || result.pressureStop || e.ctx.Err() != nil {
+		result.shortage != "" || result.crash != "" || result.pressureStop || result.editedLine != "" || e.ctx.Err() != nil {
 		return result
 	}
 	var first measurement
@@ -330,7 +331,7 @@ func (e *execution) checkTimes(run tierRun, result tierResult, first measurement
 // It also carries the load other work put on the re-run's machine, read just after the re-run.
 // The load is read just before the re-run too, unless the re-run came to this machine from a farm run.
 // The re-run's log and launches join result's.
-// A re-run that failed, or any re-run that left a file, fails result as a failure of its own.
+// A re-run that failed, or any re-run that left a file or kept an edited one, fails result as a failure of its own.
 // So does a failed build the re-run needed, with the build's exit code.
 func (e *execution) budgetRerun(run tierRun, packages []string, past string, rerunner budgetRerunner, result *tierResult) measurement {
 	narrowed, ok := narrowToPackages(run, e.request.root, packages)
@@ -365,8 +366,11 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 		result.record.AccountLetter = accountLetter(e.accounts, slices.Concat(e.env, renderTierEnv(run.tier)))
 	}
 	if void := budgetRerunVoid(e, again); void != "" {
-		if again.strayLine != "" {
-			result.causes = append(result.causes, again.strayLine)
+		for _, line := range []string{again.strayLine, again.editedLine} {
+			if line == "" {
+				continue
+			}
+			result.causes = append(result.causes, line)
 			if result.record.ExitCode == 0 {
 				result.record.ExitCode, result.record.Outcome = 1, "failed"
 			}

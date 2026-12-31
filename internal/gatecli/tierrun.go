@@ -75,6 +75,8 @@ type tierResult struct {
 	notes []string
 	// strayLine is the stray-file line the run failed on, empty when it left no new untracked file.
 	strayLine string
+	// editedLine is the line naming the files a farm run wrote that were edited in the worktree meanwhile, empty for none.
+	editedLine string
 	// copies holds the result of each copy when the tier ran as --copies copies; empty for a tier run that ran once.
 	copies []tierResult
 	// noVerdict is the line saying why a farm attempt judged no code, empty for any other result.
@@ -620,14 +622,14 @@ func resourceShortage(log []byte) string {
 }
 
 // failedOnShortage returns the shortage marker of a tier run that failed with no failing test.
-// It returns "" for a run that timed out or hit a NuGet restore error.
+// It returns "" for a run that timed out or hit a NuGet restore error, and for one that kept an edited file.
 // An error counts whether or not its line calls it one, and any other result gives "" too.
 // A run the process cap or a memory guard stopped is among those:
 // its shortage is the runaway's own, or its restore's missing package.
 // A rerun on the same machine would only repeat either.
 // A failing test says something about the code under test, whatever else the log names.
 func failedOnShortage(result tierResult) string {
-	if result.refusal != "" || result.buildFailed || result.record.ExitCode == 0 || result.record.TimedOut || result.processCapped || result.memoryStopped || holdsRestoreError(result.log) {
+	if result.refusal != "" || result.buildFailed || result.record.ExitCode == 0 || result.record.TimedOut || result.processCapped || result.memoryStopped || result.editedLine != "" || holdsRestoreError(result.log) {
 		return ""
 	}
 	if result.record.Failed > 0 || len(result.record.Failures) > 0 {

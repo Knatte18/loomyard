@@ -50,10 +50,10 @@ func (s sourcedTree) KeptHome() ([]string, error) { return s.keptHome, nil }
 
 func (sourcedTree) Delta([]string) (treeDelta, error) { return treeDelta{}, nil }
 
-// Write writes `tree` to w, whatever the delta.
-func (sourcedTree) Write(w io.Writer, _ treeDelta) error {
+// Write writes `tree` to w, whatever the delta, and names no file as sent.
+func (sourcedTree) Write(w io.Writer, _ treeDelta) (sentFiles, error) {
 	_, err := io.WriteString(w, "tree")
-	return err
+	return nil, err
 }
 
 // Dependencies returns the archive of the source for `language`, for the missing dependencies.
@@ -188,7 +188,11 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		quiet string
 		// earlierMB, when set, is what each package held in earlier runs, and they are the run's targets, two at a time.
 		earlierMB map[string]int64
-		check     func(t *testing.T, got tierResult, stderr string)
+		// held are files the worktree holds, by path.
+		held map[string]string
+		// budgetRerun runs the attempt as the re-run of a budget check, which must neither fail nor give the farm up.
+		budgetRerun bool
+		check       func(t *testing.T, got tierResult, stderr string)
 	}{
 		{
 			name: "packages that would pass the farm's memory together run apart there, and the record keeps what each held",
@@ -511,6 +515,21 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			},
 		},
 		{
+			name: "a budget re-run with no verdict that kept an edited file stays the farm's",
+			lease: endedLease{
+				result:  farmwire.RunResult{LowFreeSpace: true, Written: []string{"notes.txt"}},
+				written: []farmwire.WrittenChunk{{Path: "notes.txt", Mode: 0o644, Data: []byte("the farm's"), Last: true}},
+			},
+			held:        map[string]string{"notes.txt": "mine"},
+			budgetRerun: true,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "the farm ran short of free space during the run")
+				if !strings.Contains(got.editedLine, `"notes.txt"`) || !slices.Contains(got.causes, got.editedLine) {
+					t.Errorf("editedLine = %q, causes %q; want a cause naming notes.txt", got.editedLine, got.causes)
+				}
+			},
+		},
+		{
 			name: "a written file under a kept-home name is held back, and the kept-home line is a note and no cause",
 			lease: endedLease{
 				result:  farmwire.RunResult{Started: true, Written: []string{"credentials.json"}},
@@ -627,7 +646,18 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				}
 			}
 
-			got := runFarmAttempt(ctx, &out, run, tt.env, request, farmBuildStep{}, lease, tree)
+			plankit.WriteTree(t, root, tt.held)
+			var got tierResult
+			if tt.budgetRerun {
+				e := &execution{ctx: ctx, out: &out, env: tt.env, request: request}
+				var cause string
+				got, cause = e.rerunOnFarm(lease, tree, "septim", 1, false, func() { t.Error("the re-run gave the farm up") })(run)
+				if cause != "" {
+					t.Fatalf("the re-run could not run: %s", cause)
+				}
+			} else {
+				got = runFarmAttempt(ctx, &out, run, tt.env, request, farmBuildStep{}, lease, tree)
+			}
 
 			if tt.quiet != "" {
 				named := slices.ContainsFunc(got.causes, func(cause string) bool { return strings.HasSuffix(cause, tt.quiet) })

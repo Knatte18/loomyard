@@ -151,8 +151,13 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 		"assumed.txt", "edited.txt", "moved/old.txt", "nested/untracked.txt", "replaced", "staged.txt")
 	requireList(t, "WorktreeChanges() removed", removed, err, "deleted.txt", "replaced/old.txt", "skipped.txt")
 	var stream bytes.Buffer
-	if err := repo.WriteFilesTar(&stream, append(changed, removed...)); err != nil {
+	blobs, err := repo.WriteFilesTar(&stream, append(changed, removed...))
+	if err != nil {
 		t.Fatalf("WriteFilesTar(): %v", err)
+	}
+	hashed, err := repo.HashFile("edited.txt")
+	if err != nil || blobs["edited.txt"] != hashed || len(blobs) != 6 {
+		t.Errorf("WriteFilesTar() blobs = %q; want the five regular files and the symlink, with edited.txt as git's %q, %v", blobs, hashed, err)
 	}
 	_, contents := readTar(t, &stream)
 	want := map[string]string{
@@ -168,7 +173,7 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Files() error = %v", err)
 	}
-	if err := repo.WriteFilesTar(&stream, all); err != nil {
+	if _, err := repo.WriteFilesTar(&stream, all); err != nil {
 		t.Fatalf("WriteFilesTar() of every file: %v", err)
 	}
 	headers, contents := readTar(t, &stream)

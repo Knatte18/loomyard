@@ -10,10 +10,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmwire"
 )
@@ -72,7 +74,9 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 	tests := []struct {
 		name string
 		// held are the worktree's files before the copy, by slash path.
-		held   map[string]string
+		held map[string]string
+		// sent are the files the run was sent, by slash path; nil means those of held.
+		sent   map[string]string
 		chunks []farmwire.WrittenChunk
 		// names are the files the run's result names as written.
 		names []string
@@ -81,6 +85,7 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 		wantCopied  []string
 		wantRefused []string
 		wantSecret  []string
+		wantEdited  []string
 		wantDropped []string
 		// want are the worktree's files after the copy, by slash path.
 		want map[string]string
@@ -116,6 +121,25 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 			chunks: []farmwire.WrittenChunk{whole("credentials.json", "the farm's\n")},
 			names:  []string{"credentials.json"}, keptHome: []string{"credentials.json"}, wantSecret: []string{"credentials.json"},
 			want: map[string]string{"credentials.json": "mine\n"},
+		},
+		{
+			name: "AFileEditedMadeOrDeletedSinceTheTreeWasSentIsLeftAsItIs",
+			held: map[string]string{"edited.txt": "mine\n", "made.txt": "mine\n"},
+			sent: map[string]string{"edited.txt": "old\n", "deleted.txt": "old\n"},
+			chunks: []farmwire.WrittenChunk{
+				whole("edited.txt", "the farm's\n"), whole("made.txt", "the farm's\n"), whole("deleted.txt", "the farm's\n"),
+			},
+			names:      []string{"edited.txt", "made.txt", "deleted.txt"},
+			wantEdited: []string{"edited.txt", "made.txt", "deleted.txt"},
+			want:       map[string]string{"edited.txt": "mine\n", "made.txt": "mine\n"},
+		},
+		{
+			name:   "AnEditToWhatTheFarmWroteIsNamedNowhere",
+			held:   map[string]string{"golden.txt": "new\n"},
+			sent:   map[string]string{"golden.txt": "old\n"},
+			chunks: []farmwire.WrittenChunk{whole("golden.txt", "new\n")},
+			names:  []string{"golden.txt"},
+			want:   map[string]string{"golden.txt": "new\n"},
 		},
 		{
 			name: "AFileWithAGapIsDropped",
@@ -219,12 +243,22 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 				}
 			}
 
-			copied, refused, secret, dropped := written.copyBack(root, tt.names, tt.keptHome)
+			sentContents := tt.sent
+			if sentContents == nil {
+				sentContents = tt.held
+			}
+			sent := sentFiles{}
+			for name, content := range sentContents {
+				sent[name] = gitrepo.BlobName([]byte(content))
+			}
 
-			if !slices.Equal(copied, tt.wantCopied) || !slices.Equal(refused, tt.wantRefused) ||
-				!slices.Equal(secret, tt.wantSecret) || !slices.Equal(dropped, tt.wantDropped) {
-				t.Errorf("copyBack(%q, %q) = copied %q, refused %q, secret %q, dropped %q; want %q, %q, %q, %q",
-					tt.names, tt.keptHome, copied, refused, secret, dropped, tt.wantCopied, tt.wantRefused, tt.wantSecret, tt.wantDropped)
+			back := written.copyBack(root, tt.names, tt.keptHome, farmBase{files: []sentFiles{sent}, sendings: &farmSendings{}})
+
+			wantBack := writtenBack{
+				copied: tt.wantCopied, refused: tt.wantRefused, secret: tt.wantSecret, edited: tt.wantEdited, dropped: tt.wantDropped,
+			}
+			if !reflect.DeepEqual(back, wantBack) {
+				t.Errorf("copyBack(%q, %q) = %+v; want %+v", tt.names, tt.keptHome, back, wantBack)
 			}
 			got := map[string]string{}
 			err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -318,7 +352,7 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 			farm.record.Outcome = "passed"
 			var stderr bytes.Buffer
 
-			copyBackWritten(&farm, &stderr, t.TempDir(), "tier0", "box", &written, tt.result, nil)
+			copyBackWritten(&farm, &stderr, t.TempDir(), "tier0", "box", &written, tt.result, nil, farmBase{sendings: &farmSendings{}})
 
 			want := strings.Join(tt.wantLines, "\n") + "\n"
 			if stderr.String() != want || string(farm.log) != want {

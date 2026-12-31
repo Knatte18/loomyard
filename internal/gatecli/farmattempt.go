@@ -74,7 +74,8 @@ type farmTree interface {
 	Delta(held []string) (treeDelta, error)
 	// Write writes delta to w: its pack and then a tar stream of its changed files.
 	// For a delta that names no base tree, it writes the worktree's every file as a tar stream, bar those kept home.
-	Write(w io.Writer, delta treeDelta) error
+	// It returns the regular files and symlinks the farm's tree then holds, each as it was sent.
+	Write(w io.Writer, delta treeDelta) (sentFiles, error)
 	// Dependencies returns the stream of the dependency cache files of missing, which are of language;
 	// an empty language is the run's own.
 	// This machine's dependency cache of that language holds them, or for Go `go mod download` fetches them into it.
@@ -93,6 +94,8 @@ type treeDelta struct {
 	base string
 	// pack holds the objects of base that none of the farm's held trees reaches; nil when they reach every one.
 	pack []byte
+	// files holds the files of base, bar those of removed.
+	files sentFiles
 	// changed holds the slash paths of the files to send that differ from base or that base lacks.
 	// removed holds the slash paths of base's files that the worktree lacks.
 	changed, removed []string
@@ -443,6 +446,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A line names those the farm dropped.
 // Another names the files kept home, which the run's tests do not find on the farm.
 // A file the run wrote under one of those names is not copied back.
+// Neither is one edited in the worktree since the run's tree was sent, which fails a passing run.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
 	answer := lease.Answer()
@@ -611,6 +615,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	defer cancel(nil)
 	var transfer time.Duration
 	dependenciesSent, dataSent := false, false
+	sendings := cmp.Or(request.farmSendings, &farmSendings{})
+	var sent sentFiles
 	sendTree := func(w io.Writer) error {
 		sending := time.Now()
 		for _, archive := range slices.Concat([]*farmcaller.DependencyArchive{dependencies}, extraArchives) {
@@ -623,9 +629,12 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			return fmt.Errorf("send the tier's data files to the farm: %w", err)
 		}
 		dataSent = true
-		if err := tree.Write(w, delta); err != nil {
+		files, err := tree.Write(w, delta)
+		if err != nil {
 			return fmt.Errorf("send the worktree to the farm: %w", err)
 		}
+		sent = files
+		sendings.add(farmRequest.BuildKey, files)
 		transfer = time.Since(sending)
 		// The deadline starts here, so the time the tree takes to send never eats into the run's.
 		bounded, stopBound := withTimeoutMin(runCtx, allowance, elapsedSinceNow(), time.After)
@@ -773,7 +782,12 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		farm.notes = append(farm.notes, keptHomeNote)
 	}
 	if finished {
-		copyBackWritten(&farm, request.stderr, request.root, tierName(run.number), answer.Machine, written, result, keptHome)
+		base := farmBase{files: []sentFiles{sent}, sendings: sendings}
+		if reused {
+			// The kept build's tree is one an earlier run was sent, and the farm does not say which.
+			base.files = sendings.ofBuild(farmRequest.BuildKey)
+		}
+		copyBackWritten(&farm, request.stderr, request.root, tierName(run.number), answer.Machine, written, result, keptHome, base)
 	}
 	farm.record.Host, farm.record.FarmCPUs = answer.Machine, result.CPUs
 	farm.record.TransferSec = transfer.Seconds()

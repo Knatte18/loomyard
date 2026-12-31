@@ -41,10 +41,11 @@ var restoreErrorProject = regexp.MustCompile(`\s*\[[^\[\]]*\]$`)
 // An npm package reads as its tarball's URL, and a crate or a Python package as its name or requirement.
 // It returns none for any other result.
 // Such an error of a run with a failing test, a timeout or a stop does not explain that run's failure.
+// Neither does one of a run with a verdict that kept an edited file.
 func farmLacks(result tierResult) []string {
 	record := result.record
 	if result.refusal != "" || result.buildFailed || record.ExitCode == 0 || record.TimedOut ||
-		record.Failed > 0 || len(record.Failures) > 0 || result.processCapped || result.memoryStopped ||
+		record.Failed > 0 || len(record.Failures) > 0 || result.processCapped || result.memoryStopped || result.editedLine != "" && result.noVerdict == "" ||
 		slices.ContainsFunc(result.failures, failedBesideLack) {
 		return nil
 	}

@@ -8,6 +8,8 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
@@ -26,27 +30,50 @@ import (
 // and a symlink is written as a symlink.
 // It leaves out an empty path, a directory and a path the worktree does not hold.
 // It also leaves out a path below a directory the worktree replaced with a symlink.
-func (r *Repo) WriteFilesTar(w io.Writer, paths []string) error {
+// It returns the SHA-1 blob name of each written entry by path: of a regular file's bytes, or of a symlink's target.
+func (r *Repo) WriteFilesTar(w io.Writer, paths []string) (map[string]string, error) {
 	tw := tar.NewWriter(w)
+	blobs := map[string]string{}
 	for _, path := range paths {
 		if path == "" {
 			continue
 		}
 		carried, err := r.TarCarries(path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !carried {
 			continue
 		}
-		if err := writeTarEntry(tw, filepath.Join(r.path, filepath.FromSlash(path)), path); err != nil {
-			return fmt.Errorf("gitrepo: tar %s: %w", path, err)
+		blob, err := writeTarEntry(tw, filepath.Join(r.path, filepath.FromSlash(path)), path)
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: tar %s: %w", path, err)
+		}
+		if blob != "" {
+			blobs[path] = blob
 		}
 	}
 	if err := tw.Close(); err != nil {
-		return fmt.Errorf("gitrepo: close tar stream: %w", err)
+		return nil, fmt.Errorf("gitrepo: close tar stream: %w", err)
 	}
-	return nil
+	return blobs, nil
+}
+
+// BlobName returns the name of the blob of content in a repository whose object names are SHA-1.
+// No filter or line-ending conversion applies.
+func BlobName(content []byte) string {
+	return plumbing.ComputeHash(plumbing.BlobObject, content).String()
+}
+
+// IsBlob reports whether name, a full hex object name in SHA-1 or SHA-256, is that of the blob of content.
+func IsBlob(content []byte, name string) bool {
+	if len(name) != hex.EncodedLen(sha256.Size) {
+		return BlobName(content) == name
+	}
+	sum := sha256.New()
+	fmt.Fprintf(sum, "blob %d\x00", len(content))
+	sum.Write(content)
+	return hex.EncodeToString(sum.Sum(nil)) == name
 }
 
 // TarCarries reports whether WriteFilesTar writes an entry for the file at path, a non-empty repo-relative slash path.
@@ -101,40 +128,46 @@ func (r *Repo) HasUncommittedChanges() (bool, error) {
 
 // writeTarEntry writes the file or symlink at file to tw under name.
 // It writes nothing for a path that is absent, a directory or any other kind of file.
-func writeTarEntry(tw *tar.Writer, file, name string) error {
+// It returns the blob name of a regular file's written bytes or of a symlink's target, and "" when it wrote nothing.
+func writeTarEntry(tw *tar.Writer, file, name string) (string, error) {
 	info, err := os.Lstat(file)
 	// ENOTDIR is a tracked path whose parent directory is now a file.
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	switch {
 	case info.Mode()&fs.ModeSymlink != 0:
 		target, err := os.Readlink(file)
 		if err != nil {
-			return err
+			return "", err
 		}
-		return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777})
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777}); err != nil {
+			return "", err
+		}
+		return BlobName([]byte(target)), nil
 	case info.Mode().IsRegular():
 		// Read whole, so the header's size matches the content even when the file changes meanwhile.
 		content, err := os.ReadFile(file)
 		if err != nil {
-			return err
+			return "", err
 		}
 		mode := int64(0o644)
 		if info.Mode()&0o111 != 0 {
 			mode = 0o755
 		}
 		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Size: int64(len(content)), Mode: mode}); err != nil {
-			return err
+			return "", err
 		}
-		_, err = tw.Write(content)
-		return err
+		if _, err := tw.Write(content); err != nil {
+			return "", err
+		}
+		return BlobName(content), nil
 	}
-	return nil
+	return "", nil
 }
 
 // ExcludePatterns returns the checkout's own ignore patterns, without comment and blank lines.

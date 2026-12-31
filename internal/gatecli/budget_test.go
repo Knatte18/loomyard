@@ -165,6 +165,8 @@ func TestBudgetJudgment(t *testing.T) {
 		wantUnconfirmed bool
 		// firstExit is the tier run's exit code before the budget check.
 		firstExit int
+		// firstEdited is the tier run's line naming the edited files it kept.
+		firstEdited string
 		// wantLost is whether the run reads as one that lost its prebuilt binary.
 		wantLost bool
 		// firstHost is the machine the tier run ran on, empty for this machine.
@@ -290,6 +292,23 @@ func TestBudgetJudgment(t *testing.T) {
 			wantFindings: []gateslot.BudgetFinding{{
 				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it outlived the tier's timeout", SlowestTests: slowestA(2.9),
 			}},
+			wantExit: 1, wantOthersStand: true,
+		},
+		{
+			name: "a stopped re-run that kept an edited file fails the call beside the first time's finding", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				record := gateslot.RunRecord{ExitCode: 1, TimedOut: true}
+				times := measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0))
+				return tierResult{record: record, packageTimes: times, editedLine: "gate test: tier0 kept an edited file"}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it outlived the tier's timeout", SlowestTests: slowestA(2.9),
+			}},
+			wantExit: 1, wantOthersStand: true,
+		},
+		{
+			name: "a slow first run that kept an edited file gets no re-run", first: slowA(3, 2.9), firstExit: 1, firstEdited: "kept",
 			wantExit: 1, wantOthersStand: true,
 		},
 		{
@@ -573,7 +592,7 @@ func TestBudgetJudgment(t *testing.T) {
 
 			first := tierResult{
 				record:       gateslot.RunRecord{ExitCode: tt.firstExit, Host: tt.firstHost, FarmCPUs: tt.firstCPUs},
-				packageTimes: measuredTimes(t, tt.first...), toolSkips: tt.toolSkips,
+				packageTimes: measuredTimes(t, tt.first...), toolSkips: tt.toolSkips, editedLine: tt.firstEdited,
 			}
 			got := e.checkBudget(run, first, rerunner)
 			// What the call keeps becomes the baseline once its tree lands.

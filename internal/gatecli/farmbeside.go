@@ -100,12 +100,13 @@ type announcedTree struct {
 }
 
 // Write writes the tree to w for delta, and calls `sent` once the write has succeeded.
-func (t announcedTree) Write(w io.Writer, delta treeDelta) error {
-	if err := t.farmTree.Write(w, delta); err != nil {
-		return err
+func (t announcedTree) Write(w io.Writer, delta treeDelta) (sentFiles, error) {
+	files, err := t.farmTree.Write(w, delta)
+	if err != nil {
+		return nil, err
 	}
 	t.sent()
-	return nil
+	return files, nil
 }
 
 // besideFarm returns the run, not yet started, of the tests the farm machine is expected to skip of run.

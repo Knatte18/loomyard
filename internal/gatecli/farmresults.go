@@ -6,6 +6,7 @@ package gatecli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,8 +16,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -161,48 +164,79 @@ func (w *farmWrittenFiles) ReceiveWritten(chunk farmwire.WrittenChunk) error {
 	return nil
 }
 
+// writtenBack sorts the files a farm run wrote by what became of them, each by its slash path.
+type writtenBack struct {
+	// copied are those whose content or executable bits changed in the worktree.
+	copied []string
+	// refused could run code on this machine, secret were kept home, and edited changed in the worktree since it was sent.
+	refused, secret, edited []string
+	// dropped did not arrive whole or could not be written.
+	dropped []string
+}
+
 // copyBack writes each file of names, slash paths below root, that the chunks made whole into the worktree at root.
-// A file the worktree already holds with the same content and executable bits is left as it is.
-// It returns the names it changed in content or executable bits, those refused, those kept as secret and those dropped.
+// A file the worktree already holds with the same content and executable bits is left as it is, and named nowhere.
 // A file named in keptHome is never written and is held back as secret, since the worktree's own has no other copy.
 // Any other file whose name could run code on this machine is refused.
-// A file is dropped when the chunks did not make it whole, or when it cannot be written:
-// for example a path holding something other than a regular file.
+// A file whose content in the worktree is not the one base holds is left as edited, one made or deleted since included.
+// Each content written replaces the one it overwrote in base's sendings.
+// A path holding something other than a regular file is never written.
+// It is left as edited when it took the place of what base sent there, and as dropped otherwise.
+// A file is dropped when the chunks did not make it whole, or when it cannot be written.
 // Refused paths and failed writes are logged.
 // No write leaves root, whatever links the worktree holds.
-func (w *farmWrittenFiles) copyBack(root string, names, keptHome []string) (copied, refused, secret, dropped []string) {
+func (w *farmWrittenFiles) copyBack(root string, names, keptHome []string, base farmBase) writtenBack {
 	worktree, err := os.OpenRoot(root)
 	if err != nil {
 		logger.Warn("gate test: could not open the worktree to copy back the files a farm run wrote", "root", root, "cause", err)
-		return nil, nil, nil, names
+		return writtenBack{dropped: names}
 	}
 	defer worktree.Close()
+	var back writtenBack
 	for _, name := range names {
 		if slices.Contains(keptHome, name) {
-			secret = append(secret, name)
+			back.secret = append(back.secret, name)
 			continue
 		}
 		if mayRunHere(name) {
 			logger.Warn("gate test: a farm run names a file that could run code here, which is not copied back", "root", root, "path", name)
-			refused = append(refused, name)
+			back.refused = append(back.refused, name)
 			continue
 		}
 		file := w.files[name]
 		if file == nil || !file.ended || file.broken {
-			dropped = append(dropped, name)
+			back.dropped = append(back.dropped, name)
 			continue
 		}
-		changed, err := writeBackFile(worktree, filepath.FromSlash(name), file)
+		local := filepath.FromSlash(name)
+		held, err := readHeldFile(worktree, local)
+		if err == nil && held.irregular {
+			if base.displaced(name, held) {
+				back.edited = append(back.edited, name)
+				continue
+			}
+			err = fmt.Errorf("%s is no regular file", local)
+		}
+		same := held.present && bytes.Equal(held.content, file.data)
+		if err == nil && !same && !base.hold(name, held) {
+			back.edited = append(back.edited, name)
+			continue
+		}
+		changed := false
+		if err == nil {
+			changed, err = writeBackFile(worktree, local, file, same)
+		}
 		if err != nil {
 			logger.Warn("gate test: could not copy back a file a farm run wrote", "root", root, "path", name, "cause", err)
-			dropped = append(dropped, name)
+			back.dropped = append(back.dropped, name)
 			continue
 		}
 		if changed {
-			copied = append(copied, name)
+			base.sendings.replace(name, held, file.data)
+			back.copied = append(back.copied, name)
 		}
 	}
-	return copied, refused, secret, dropped
+	return back
 }
 
 // mayRunHere reports whether a file named name, a slash path below the worktree, could run code on this machine.
@@ -231,20 +265,39 @@ func mayRunHere(name string) bool {
 	})
 }
 
-// writeBackFile brings the file at path in worktree to the content and executable bits of file.
-// It reports whether either changed.
-// A path holding something other than a regular file is not written.
+// readHeldFile returns what worktree holds at path.
+// A path holding something other than a regular file is returned as irregular, a symlink with its target as content.
 // It does not open such a path, since opening a FIFO would wait for its other end.
-func writeBackFile(worktree *os.Root, path string, file *farmWrittenFile) (bool, error) {
-	changed := true
-	if held, err := worktree.Lstat(path); err == nil {
-		if !held.Mode().IsRegular() {
-			return false, fmt.Errorf("%s is no regular file", path)
-		}
-		if content, err := worktree.ReadFile(path); err == nil && bytes.Equal(content, file.data) {
-			changed = false
-		}
+func readHeldFile(worktree *os.Root, path string) (heldFile, error) {
+	info, err := worktree.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return heldFile{}, nil
 	}
+	if err != nil {
+		return heldFile{}, err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		target, err := worktree.Readlink(path)
+		if err != nil {
+			return heldFile{}, err
+		}
+		return heldFile{content: []byte(target), present: true, irregular: true}, nil
+	}
+	if !info.Mode().IsRegular() {
+		return heldFile{present: true, irregular: true}, nil
+	}
+	content, err := worktree.ReadFile(path)
+	if err != nil {
+		return heldFile{}, err
+	}
+	return heldFile{content: content, present: true}, nil
+}
+
+// writeBackFile brings the file at path in worktree to the content and executable bits of file.
+// same says that the worktree holds that content already.
+// It reports whether the content or the bits changed.
+func writeBackFile(worktree *os.Root, path string, file *farmWrittenFile, same bool) (bool, error) {
+	changed := !same
 	if changed {
 		if err := worktree.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return false, err
@@ -272,15 +325,19 @@ func writeBackFile(worktree *os.Root, path string, file *farmWrittenFile) (bool,
 // The line naming those goes to stderr, farm's log and its causes.
 // A file named in keptHome, the uncommitted secret files this machine did not send, is not copied back.
 // A line of its own naming those goes to the same three, with a run on this machine as its way forward.
+// A file edited in the worktree since the tree of base was sent is not copied back either.
+// A line naming those goes to the same three and is kept in farm, and a passing run fails.
+// Its way forward is the same command again.
+// When a run of the call on this machine wrote those files, it is writing outside the tree.
 // A file is dropped when the farm did not send it whole, when it could not be written, or when result leaves it unnamed.
 // The line naming those, with the changes result says it cannot carry, goes to stderr, farm's log and its causes.
 // So does a line of its own when result says the run's written files are unknown.
 // Each of the other lines gives the ways to do without files a farm run writes as its way forward.
-func copyBackWritten(farm *tierResult, stderr io.Writer, root, tier, machine string, written *farmWrittenFiles, result farmwire.RunResult, keptHome []string) {
-	copied, refused, secret, dropped := written.copyBack(root, result.Written, keptHome)
-	if len(copied) > 0 {
+func copyBackWritten(farm *tierResult, stderr io.Writer, root, tier, machine string, written *farmWrittenFiles, result farmwire.RunResult, keptHome []string, base farmBase) {
+	back := written.copyBack(root, result.Written, keptHome, base)
+	if len(back.copied) > 0 {
 		line := fmt.Sprintf("gate test: %s on the farm machine %s wrote files in its tree, copied back to the worktree: %s",
-			tier, machine, quotedPaths(copied))
+			tier, machine, quotedPaths(back.copied))
 		printLine(stderr, line)
 		farm.log = append(farm.log, line+"\n"...)
 	}
@@ -290,16 +347,26 @@ func copyBackWritten(farm *tierResult, stderr io.Writer, root, tier, machine str
 		farm.log = append(farm.log, line+"\n"...)
 		farm.causes = append(farm.causes, line)
 	}
-	if len(refused) > 0 {
+	if len(back.refused) > 0 {
 		fail(fmt.Sprintf("gate test: %s on the farm machine %s wrote files that could run code on this machine, "+
-			"which are not copied back to the worktree: %s; %s", tier, machine, quotedPaths(refused), wayForward))
+			"which are not copied back to the worktree: %s; %s", tier, machine, quotedPaths(back.refused), wayForward))
 	}
-	if len(secret) > 0 {
+	if len(back.edited) > 0 {
+		farm.editedLine = fmt.Sprintf("gate test: %s on the farm machine %s wrote files that changed in the worktree after it was sent, "+
+			"so yours stay as they are and the farm's are not copied back: %s; way forward: re-run the same command, "+
+			"or, when a run of this call on this machine wrote them, have the tests write outside the tree",
+			tier, machine, quotedPaths(back.edited))
+		fail(farm.editedLine)
+		if farm.record.ExitCode == 0 {
+			farm.record.ExitCode, farm.record.Outcome = gatecore.FailedExit, "failed"
+		}
+	}
+	if len(back.secret) > 0 {
 		fail(fmt.Sprintf("gate test: %s on the farm machine %s wrote files that this machine kept home as uncommitted secret files, "+
 			"so yours stay as they are and the farm's are not copied back: %s; way forward: run the tier here with --%s %s",
-			tier, machine, quotedPaths(secret), hostFlag, beamsetting.GateHostLocal))
+			tier, machine, quotedPaths(back.secret), hostFlag, beamsetting.GateHostLocal))
 	}
-	if lost := lostWrites(dropped, result); lost != "" {
+	if lost := lostWrites(back.dropped, result); lost != "" {
 		fail(fmt.Sprintf("gate test: %s on the farm machine %s wrote files in its tree that the farm dropped, "+
 			"so the worktree lacks what the run wrote there: %s; %s", tier, machine, lost, wayForward))
 	}

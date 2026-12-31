@@ -151,7 +151,8 @@
 // # Tree stream
 //
 // A copy of a checkout is made elsewhere without its history.
-// WriteFilesTar writes the worktree's files at the paths it is given as one tar stream.
+// WriteFilesTar writes the worktree's files at the paths it is given as one tar stream, and names the blob of each.
+// IsBlob tells whether a file still has the bytes of such a blob, or of a tree's.
 // ExcludePatterns returns the ignore patterns that live outside those files.
 // HasUncommittedChanges reports whether the checkout differs from its commit, untracked files included.
 // Neither it nor Status lets the user's `status.showUntrackedFiles` setting hide an untracked file.

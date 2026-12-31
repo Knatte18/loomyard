@@ -271,6 +271,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if gatecore.UsesGreen(request.copies) {
 		exe.green = green
 	}
+	exe.request.farmSendings = &farmSendings{}
 	exe.request.runsLive = gatecore.RunsLive(gatecore.LiveFacts{NoCarry: request.noCarry, Copies: request.copies, GateKeySet: request.gate != "", KeyReuses: cfg.Gates[request.gate].Reuses()})
 
 	exe.paired = inHub && FarmPaired(location)

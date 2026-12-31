@@ -356,6 +356,9 @@ and [a run that cannot write them](../languages/dotnet-hub.md#tiers) names its s
 Files that tests write in the tree come back to your worktree, apart from hidden, source, build and config files.
 Git-ignored writes do not come back, and a stderr line names other files that were dropped.
 Other files a tool may run, such as shell scripts and makefiles, are copied back.
+A file you changed after the worktree was sent stays as you left it, and the run fails and names it:
+run the same command again.
+When a run of that call on your machine wrote the file, have the tests write outside the tree instead.
 
 [dotnet-hub.md](../languages/dotnet-hub.md#the-farm), [rust-hub.md](../languages/rust-hub.md),
 [typescript-hub.md](../languages/typescript-hub.md) and [python-hub.md](../languages/python-hub.md)
