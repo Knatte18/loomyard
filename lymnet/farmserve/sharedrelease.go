@@ -118,7 +118,7 @@ func (u *updater) busy() bool {
 // and its serial must be above the stored one's.
 // It must also pass the checks of a caller's push.
 // Its serial is then above the running and pending ones,
-// and neither its build nor its serial is refused.
+// and the update record does not refuse it.
 func (u *updater) sharedOffer() (lymrelease.Signed, lymrelease.Manifest, bool) {
 	share := u.opts.ReleaseShare
 	none := func(err error) (lymrelease.Signed, lymrelease.Manifest, bool) {

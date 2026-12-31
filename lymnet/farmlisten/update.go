@@ -190,8 +190,9 @@ func buildCause(farm, own, lacking string) string {
 // The farm's machine refused that release for cause.
 func farmRefusedCause(machine string, serial uint64, cause string) string {
 	return fmt.Sprintf("the farm's machine %s refused release %d: %s; "+
-		"way forward: a newer signed deploy whose `lym` passes the farm's probe, "+
-		"after which it takes the hub's gate runs", machine, serial, cause)
+		"way forward: fix what that cause names, then make a newer signed deploy, "+
+		"of another build when the `lym` itself was at fault; "+
+		"the farm takes the hub's gate runs once that `lym` passes its probe", machine, serial, cause)
 }
 
 // markDown records cause as why held's farm takes no run of this hub.

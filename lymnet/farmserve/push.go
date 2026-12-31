@@ -114,10 +114,8 @@ func (u *updater) pushRefusal(signed lymrelease.Signed, manifest lymrelease.Mani
 	if u.opts.OwnUser != nil {
 		return refusedHere(u.opts.OwnUser.Release, signed)
 	}
-	for _, refused := range readUpdateRecord(u.opts.InstallDir).Refused {
-		if refused.Build == manifest.LymSHA256 || refused.Serial == manifest.Serial {
-			return "the farm refused it before: " + refused.Cause
-		}
+	if cause := readUpdateRecord(u.opts.InstallDir).releaseRefusal(manifest.LymSHA256, manifest.Serial); cause != "" {
+		return "the farm refused it before: " + cause
 	}
 	return ""
 }

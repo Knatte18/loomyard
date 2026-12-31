@@ -476,6 +476,12 @@ func (s *releaseStore) dropPrevious() error {
 // With no stored release, promote makes a recorded earlier release the stored one and records nothing.
 // This completes a promotion that was cut short.
 func RefuseStoredRelease(installDir, cause string, promote bool) error {
+	return refuseStoredRelease(installDir, false, cause, promote)
+}
+
+// refuseStoredRelease gives up the stored release of installDir as RefuseStoredRelease does.
+// With machineFault it records, in the same write as the refusal, that the farm machine was at fault.
+func refuseStoredRelease(installDir string, machineFault bool, cause string, promote bool) error {
 	releases, err := lockReleases(installDir)
 	if err != nil {
 		return err
@@ -495,6 +501,9 @@ func RefuseStoredRelease(installDir, cause string, promote bool) error {
 	if found {
 		err := writeUpdateRecord(installDir, func(record *updateRecord) {
 			record.refuseRelease(stored.LymSHA256, stored.Serial, cause)
+			if machineFault {
+				record.markMachineFault(stored.LymSHA256)
+			}
 		})
 		if err != nil {
 			return err

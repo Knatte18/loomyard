@@ -49,9 +49,13 @@ const probeBusyDelayCeiling = time.Second
 // shortBuildDigits is how many hex digits of a build id a message names.
 const shortBuildDigits = 12
 
-// refusedWayForward is the way forward of a refused build.
+// refusedWayForward is the way forward of a build refused for a fault of its own.
 const refusedWayForward = "the farm takes this build again only once the caller's build changes: " +
 	"fix each cause it names, then deploy a new lym"
+
+// newerReleaseWayForward is the way forward of a refusal that a newer release lifts, also one of the same build.
+const newerReleaseWayForward = "fix each cause it names, then make a new signed deploy: " +
+	"the farm probes this build again once a newer release brings it"
 
 // maxRefusedBuilds bounds how many refused builds the update record keeps; a further refusal drops the oldest.
 const maxRefusedBuilds = 8
@@ -63,11 +67,12 @@ const updateRetryAfter = 5 * time.Minute
 
 // updateRecord is what the install directory keeps of the farm's updates across restarts.
 type updateRecord struct {
-	// Refused are the builds the farm refused for good, oldest first, at most a fixed number of them.
+	// Refused are the builds the farm refused, oldest first, at most a fixed number of them.
 	Refused []refusedBuild `json:"refused_builds,omitempty"`
 }
 
-// refusedBuild is one build the farm refused for good.
+// refusedBuild is one build the farm refused.
+// It is refused for good, unless the fault was the farm machine's: a newer release may then bring it again.
 type refusedBuild struct {
 	// Build is the build id of the refused update.
 	Build string `json:"build"`
@@ -75,26 +80,51 @@ type refusedBuild struct {
 	Cause string `json:"cause"`
 	// Serial is the serial of the release the build is the lym of, 0 for a build that came with no release.
 	Serial uint64 `json:"serial,omitempty"`
+	// MachineFault says the farm machine was at fault, not the build.
+	MachineFault bool `json:"machine_fault,omitempty"`
 }
 
-// refusal returns why the record refuses build for good, "" when it does not.
+// refusal returns why the record refuses build for good, whatever release brings it, "" when it does not.
 func (r updateRecord) refusal(build string) string {
 	for _, refused := range r.Refused {
-		if refused.Build == build {
+		if refused.Build == build && !refused.MachineFault {
 			return refused.Cause
 		}
 	}
 	return ""
 }
 
-// refuse records build as refused for good, for cause.
+// releaseRefusal returns why the record refuses the release with serial whose lym is build, "" when it does not.
+// A build refused for a fault of the farm machine is refused no longer in a release newer than the refused one.
+func (r updateRecord) releaseRefusal(build string, serial uint64) string {
+	for _, refused := range r.Refused {
+		mayBeMended := refused.MachineFault && serial > refused.Serial
+		if refused.Serial == serial || refused.Build == build && !mayBeMended {
+			return refused.Cause
+		}
+	}
+	return ""
+}
+
+// markMachineFault records that build, refused before, was refused for a fault of the farm machine.
+func (r *updateRecord) markMachineFault(build string) {
+	for i := range r.Refused {
+		if r.Refused[i].Build == build {
+			r.Refused[i].MachineFault = true
+		}
+	}
+}
+
+// refuse records build, with no release's serial, as refused for cause.
+// The refusal is for good unless the entry is marked as a fault of the farm machine.
 // A build refused before takes the new cause and becomes the newest;
 // past the bound on refused builds the oldest are dropped.
 func (r *updateRecord) refuse(build, cause string) {
 	r.refuseRelease(build, 0, cause)
 }
 
-// refuseRelease records build, the lym of the release with serial, as refused for good, for cause.
+// refuseRelease records build, the lym of the release with serial, as refused for cause.
+// The refusal is for good unless the entry is marked as a fault of the farm machine.
 // A build refused before takes the new cause and serial and becomes the newest;
 // past the bound on refused builds the oldest are dropped.
 func (r *updateRecord) refuseRelease(build string, serial uint64, cause string) {
@@ -466,7 +496,7 @@ func (u *updater) connected() {
 // An installed server stays at its path until p's binary replaces it, so that path is never empty.
 // A farm that ran no release keeps neither, except a previous binary the server runs as.
 // It returns the binary to restart as, or else why the farm refused the update, with the way forward.
-// A failed probe's refusal is recorded for good.
+// A failed probe's refusal is recorded, with whether the farm machine was at fault.
 // A release below the stored one's serial is refused too, and not recorded.
 // A failed rename or store is not recorded either.
 // A failed rename leaves the binaries and both releases' records as they were.
@@ -474,13 +504,16 @@ func (u *updater) connected() {
 // Then retryAt is when the caller's connection is to close for a retry.
 // A server that ends during the probe returns neither.
 func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.Time) {
-	if cause := u.probe(p.path); cause != "" {
+	if cause, machineFault := u.probe(p.path); cause != "" {
 		if u.ctx.Err() != nil {
 			return "", "", time.Time{}
 		}
 		refusal = "the farm refused lym build " + shortBuild(p.build) + ": " + cause
 		changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) {
 			record.refuseRelease(p.build, p.release.manifest.Serial, refusal)
+			if machineFault {
+				record.markMachineFault(p.build)
+			}
 		})
 		netlog.Warn("farmserve: refused an update", "build", p.build, "cause", cause)
 		return "", refusal, time.Time{}
@@ -588,9 +621,10 @@ func copyBinary(source, target string) error {
 // probe runs the binary at path in its probe mode with the server's own flags.
 // It returns "" once the probe passes and prints this server's handshake version.
 // Otherwise it returns why the binary may not serve, with the way forward.
-func (u *updater) probe(path string) string {
+// machineFault then says the machine failed a start probe, or the probe did not end in time.
+func (u *updater) probe(path string) (cause string, machineFault bool) {
 	if err := os.Chmod(path, 0o700); err != nil {
-		return fmt.Sprintf("it cannot be made executable: %v; way forward: %s", err, refusedWayForward)
+		return fmt.Sprintf("it cannot be made executable: %v; way forward: %s", err, refusedWayForward), false
 	}
 	ctx, cancel := context.WithTimeout(u.ctx, updateProbeBound)
 	defer cancel()
@@ -598,16 +632,19 @@ func (u *updater) probe(path string) string {
 	var exited *exec.ExitError
 	switch {
 	case err == nil && printed == strconv.Itoa(u.opts.HandshakeVersion):
-		return ""
+		return "", false
 	case err == nil:
 		return fmt.Sprintf("its probe prints handshake version %q, and this farm speaks %d; way forward: %s",
-			printed, u.opts.HandshakeVersion, refusedWayForward)
+			printed, u.opts.HandshakeVersion, refusedWayForward), false
 	case errors.As(err, &exited) && exited.ExitCode() == farmwire.ProbeMachineExit:
-		return fmt.Sprintf("its start probes fail on this machine: %s; way forward: %s", output, refusedWayForward)
+		return fmt.Sprintf("its start probes fail on this machine: %s; way forward: %s", output, newerReleaseWayForward), true
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Sprintf("its probe did not end within %s: %v: %s; way forward: %s",
+			updateProbeBound, err, output, newerReleaseWayForward), true
 	}
 	return fmt.Sprintf("its probe failed: %v: %s; "+
 		"way forward: deploy a lym whose `lym %s %s` passes, and the caller's next connection sends it",
-		err, output, farmwire.FarmCommand, farmwire.ProbeMode)
+		err, output, farmwire.FarmCommand, farmwire.ProbeMode), false
 }
 
 // runProbeUntilStarted runs the probe mode of the binary at path, and returns what it printed on stdout and stderr.
@@ -638,7 +675,8 @@ func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printe
 }
 
 // restorePrevious puts the previous binary back in the server's place once a swapped start's probes failed with cause.
-// It records the start's own build as refused for good, so no caller of that build updates the farm again.
+// It records the start's own build as refused.
+// When the machine failed a start probe, a newer release may bring that build again; otherwise it is refused for good.
 // A start that runs the stored release also gives that release up, previous binary or not.
 // It puts nothing back and returns an error when the release cannot be given up.
 // It returns the binary to restart as, or "" when there is no previous binary.
@@ -650,23 +688,19 @@ func restorePrevious(opts Options, cause error) (string, error) {
 	if !hasPrevious && !runsRelease {
 		return "", nil
 	}
+	machineFault, wayForward := errors.Is(cause, ErrMachineProbe), refusedWayForward
+	if machineFault {
+		wayForward = newerReleaseWayForward
+	}
 	refusal := fmt.Sprintf("the farm refused lym build %s: its start probes failed once it was put in place: %v; "+
-		"way forward: %s", shortBuild(opts.BuildID), cause, refusedWayForward)
+		"way forward: %s", shortBuild(opts.BuildID), cause, wayForward)
 	if runsRelease {
-		if err := RefuseStoredRelease(opts.InstallDir, refusal, hasPrevious); err != nil {
+		if err := refuseStoredRelease(opts.InstallDir, machineFault, refusal, hasPrevious); err != nil {
 			return "", fmt.Errorf("farmserve: give up the release whose start probes failed; way forward: "+
 				"free the install directory %s of whatever blocks the write, then start the farm again: %w", opts.InstallDir, err)
 		}
 	} else {
-		changeUpdateRecord(opts.InstallDir, func(record *updateRecord) {
-			// An entry that names a release's serial stays as it is.
-			recorded := slices.ContainsFunc(record.Refused, func(refused refusedBuild) bool {
-				return refused.Build == opts.BuildID && refused.Serial != 0
-			})
-			if !recorded {
-				record.refuse(opts.BuildID, refusal)
-			}
-		})
+		recordFailedSwappedStart(opts, machineFault, refusal)
 	}
 	if !hasPrevious {
 		return "", nil
@@ -676,4 +710,30 @@ func restorePrevious(opts Options, cause error) (string, error) {
 	}
 	netlog.Warn("farmserve: put the previous binary back, since the updated server's start probes failed", "err", cause)
 	return opts.RunnerBinary, nil
+}
+
+// recordFailedSwappedStart records the build of opts as refused for refusal, for a start that runs no stored release.
+// When the stored release's lym is that build, the entry takes that release's serial.
+// Otherwise an entry of the build that names a serial stays as it is, and refusal is not recorded.
+// With machineFault the entry it writes is marked as a fault of the farm machine.
+func recordFailedSwappedStart(opts Options, machineFault bool, refusal string) {
+	stored, found, err := unverifiedRelease(releaseDirs(opts.InstallDir).ReleaseDir())
+	if err != nil {
+		netlog.Warn("farmserve: the stored release is not read", "dir", opts.InstallDir, "err", err)
+	}
+	changeUpdateRecord(opts.InstallDir, func(record *updateRecord) {
+		namesSerial := func(refused refusedBuild) bool { return refused.Build == opts.BuildID && refused.Serial != 0 }
+		switch {
+		case found && stored.LymSHA256 == opts.BuildID:
+			record.refuseRelease(opts.BuildID, stored.Serial, refusal)
+		// An entry that names a release's serial stays as it is.
+		case slices.ContainsFunc(record.Refused, namesSerial):
+			return
+		default:
+			record.refuse(opts.BuildID, refusal)
+		}
+		if machineFault {
+			record.markMachineFault(opts.BuildID)
+		}
+	})
 }

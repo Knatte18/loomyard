@@ -74,7 +74,7 @@ func (u *updater) installOwn(p *incomingUpdate) (binary, refusal string, retryAt
 	case errors.As(err, &refused):
 		netlog.Warn("farmserve: refused a release", "serial", p.release.manifest.Serial, "cause", refused.Cause)
 		return "", fmt.Sprintf("the farm refused lym build %s: %s; way forward: %s",
-			shortBuild(p.build), refused.Cause, refusedWayForward), time.Time{}
+			shortBuild(p.build), refused.Cause, newerReleaseWayForward), time.Time{}
 	case err != nil:
 		clause, at := u.retryClause()
 		return "", fmt.Sprintf("the farm could not install release %d: %v; way forward: fix the cause on the farm machine; %s",

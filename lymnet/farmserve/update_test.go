@@ -284,10 +284,13 @@ func TestRestorePreviousWithNoPreviousBinaryRestoresNothing(t *testing.T) {
 	tests := []struct {
 		name string
 		// storesOwn stores a release of the trusted key whose lym is the start's own build.
-		storesOwn bool
+		storesOwn        bool
+		cause            error
+		wantMachineFault bool
 	}{
-		{"NoStoredRelease", false},
-		{"TheStartRunsTheStoredRelease", true},
+		{"NoStoredRelease", false, errors.New("a probe failed"), false},
+		{"TheStartRunsTheStoredRelease", true, errors.New("a probe failed"), false},
+		{"TheMachineFailedTheStoredReleasesStart", true, fmt.Errorf("%w: swap is on", ErrMachineProbe), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -300,10 +303,10 @@ func TestRestorePreviousWithNoPreviousBinaryRestoresNothing(t *testing.T) {
 			var want []refusedBuild
 			if tt.storesOwn {
 				opts.BuildID = storeRelease(t, releaseDirs(installDir).ReleaseDir(), netkit.Signer(1), 20, "own lym")
-				want = []refusedBuild{{Build: opts.BuildID, Serial: 20}}
+				want = []refusedBuild{{Build: opts.BuildID, Serial: 20, MachineFault: tt.wantMachineFault}}
 			}
 
-			binary, err := restorePrevious(opts, errors.New("a probe failed"))
+			binary, err := restorePrevious(opts, tt.cause)
 
 			if binary != "" || err != nil {
 				t.Errorf("restorePrevious() = %q, %v; want no binary and no error", binary, err)

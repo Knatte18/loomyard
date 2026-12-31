@@ -189,7 +189,8 @@ func addFarmReleases(result map[string]any, d deps, dirs peerengine.Dirs) {
 	refusals := make([]string, len(status.Refused))
 	for i, refused := range status.Refused {
 		refusals[i] = fmt.Sprintf("the farm server refused release %d and serves on with the lym it runs: %s; "+
-			"way forward: deploy a newer release", refused.Serial, refused.Cause)
+			"way forward: fix what that cause names, then deploy a newer release, "+
+			"of another build when the lym itself was at fault", refused.Serial, refused.Cause)
 	}
 	if len(refusals) > 0 {
 		result["farm_releases_refused"] = refusals

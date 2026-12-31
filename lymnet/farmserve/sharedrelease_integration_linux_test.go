@@ -1,5 +1,5 @@
 // sharedrelease_integration_linux_test.go drives a farm user's server over the release its machine shares.
-// The probe it runs is real, of a script that passes it.
+// The probe it runs is real, of a script that stands for the lym.
 
 package farmserve
 
@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
@@ -71,10 +72,33 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 			build, err := lymrelease.FileSHA256(script)
 			mustDo(t, err)
 			changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) {
-				record.refuseRelease(build, sharedSerial, "its probe failed")
+				record.refuseRelease(build, sharedSerial-1, "its probe failed")
 			})
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
 		}, false, 0, false, false},
+		{"ABuildRefusedForAFaultOfTheMachineIsTakenInANewerReleaseOnceMended", func(t *testing.T, u *updater, share, script string) {
+			fault := filepath.Join(t.TempDir(), "fault")
+			mustDo(t, os.WriteFile(fault, nil, 0o600))
+			content, err := os.ReadFile(script)
+			mustDo(t, err)
+			content = append(content, "\nif [ -e '"+fault+"' ]; then exit "+strconv.Itoa(farmwire.ProbeMachineExit)+"; fi\n"...)
+			mustDo(t, os.WriteFile(script, content, 0o700))
+			shareOnMachine(t, share, netkit.Signer(1), sharedSerial-1, script)
+			if !u.takeShared() {
+				t.Fatal("takeShared() = false for the first release; want it taken and probed")
+			}
+			u.goroutines.Wait()
+			mustDo(t, os.Remove(fault))
+			if u.takeShared() {
+				t.Fatal("takeShared() = true for the refused release itself; want only a newer one taken")
+			}
+			build, err := lymrelease.FileSHA256(script)
+			mustDo(t, err)
+			if cause := readUpdateRecord(u.opts.InstallDir).refusal(build); cause != "" {
+				t.Errorf("refusal(build) = %q; want the build not refused for good", cause)
+			}
+			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
+		}, true, sharedSerial, false, false},
 		{"ALymThatDoesNotMatchItsManifestIsNotTaken", func(t *testing.T, _ *updater, share, script string) {
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
 			mustDo(t, os.WriteFile(filepath.Join(share, netdirs.ReleaseShareLymName), []byte("another lym"), 0o755))

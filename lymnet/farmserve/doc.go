@@ -95,7 +95,7 @@
 // Shared release below covers that.
 // A push is refused, and its caller granted no run, when its release fails a check.
 // The release must verify against the release key the farm's machine trusts and be of the server's platform.
-// Its serial must be above the running and pending ones, and the release must not be refused for good already.
+// Its serial must be above the running and pending ones, and the farm must not refuse it for an earlier failure.
 // The farm judges the release so again once its plugin tar arrived,
 // and it neither stores nor swaps to a release below the stored one's serial.
 // A push of the release the server runs closes the connection.
@@ -122,6 +122,8 @@
 // A swapped start whose start probes fail puts the previous binary back and restarts as it.
 // A release whose lym fails the probe, or whose swapped start failed so, is refused for good by its build and serial,
 // and its caller is told the cause.
+// When the machine failed a start probe, or the probe did not end in time, the build itself is not refused for good:
+// a release of a newer serial brings it to the probe again.
 // An update the farm cannot receive or put in place, for a cause on the farm machine, is refused for a retry span.
 // The farm then closes that caller's connection, so its next one pushes again.
 // The install directory's update record keeps each release refused for good across restarts.
@@ -149,7 +151,7 @@
 // A caller that fetches the running release unoffered is sent its offer first, so it gets the signed manifest.
 // The Hello names the trusted key, the running release's serial, the pending one's,
 // and each release refused above the running one with its cause.
-// A release is refused by its lym's build and its serial, in the update record.
+// A release is refused by its lym's build and its serial, in the update record, as Update above covers.
 // Giving the stored release up records it so, and then makes the earlier release the stored one or removes both.
 // A swapped start that runs the stored release and fails its start probes gives it up.
 // When that cannot be recorded it puts nothing back and ends with the error.
@@ -159,12 +161,12 @@
 // A farm user's server reads the release share of its machine at its start, at each change of the share and on a timer.
 // The operator's peer service copies the release the machine holds there, with its lym, which the farm user may read.
 // The server takes the release there when it verifies against the trusted key for this platform.
-// Its serial must be above the stored, running and pending ones, and neither its build nor its serial refused for good.
+// Its serial must be above the stored, running and pending ones, and the update record must not refuse it.
 // It copies the plugin tar into the install directory, which must unpack to the manifest's tree hash.
 // A release whose lym the server runs already is then stored, and offered to each caller as a stored release is.
 // For any other it copies the lym too, which must match the manifest's SHA-256, and takes it as an update.
 // A release whose parts fail such a check is not staged again until the share is written anew.
-// That update waits, probes, swaps and restarts as a pushed one does, and a failed probe refuses it for good.
+// That update waits, probes, swaps and restarts as a pushed one does, and a failed probe refuses it as it does a push.
 // A release refused, or one that cannot be put in place, leaves the server following the share for the next.
 //
 // # Two roots
