@@ -99,8 +99,9 @@ func (u *updater) takeShared() bool {
 	}
 	close(p.whole)
 	u.pending = p
-	idle := u.sched.holdForUpdate("update: the farm takes lym build " + shortBuild(p.build) +
+	idle, lift := u.sched.holdForUpdate("update: the farm takes lym build " + shortBuild(p.build) +
 		", which its machine shares, once its active runs end; new runs wait for it")
+	p.lift = lift
 	netlog.Info("farmserve: taking the release its machine shares", "serial", manifest.Serial, "build", p.build)
 	u.goroutines.Go(func() { u.await(p, idle) })
 	return true

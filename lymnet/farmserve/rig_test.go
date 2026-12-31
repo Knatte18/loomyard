@@ -105,7 +105,7 @@ func callerPair(t *testing.T) (farmEnd, callerEnd *farmwire.Conn) {
 func connectionOn(farmEnd *farmwire.Conn, m *machine) *connection {
 	return &connection{
 		served: &servedHub{
-			opts: Options{Machine: "septim", Now: time.Now, After: time.After, CPUs: noCPUs, MemoryRoomMB: noMemoryRoom}, hub: "hub", machine: m,
+			opts: Options{Machine: "septim", Now: time.Now, After: time.After, CPUs: noCPUs, MemoryRoomMB: noMemoryRoom}, key: "hub", machine: m,
 			sched: newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now),
 		},
 		conn: farmEnd, ctx: context.Background(), serverCtx: context.Background(),

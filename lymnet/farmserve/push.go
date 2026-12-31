@@ -122,7 +122,7 @@ func (u *updater) pushRefusal(signed lymrelease.Signed, manifest lymrelease.Mani
 
 // refusePush makes the farm grant the caller no run, since it takes no release of it for cause.
 func (c *connection) refusePush(cause string) {
-	netlog.Warn("farmserve: a caller's release is refused", "hub", c.served.hub, "cause", cause)
+	netlog.Warn("farmserve: a caller's release is refused", "hub", c.served.key, "cause", cause)
 	c.refuseRunsAside("the farm takes no release of the caller: " + cause)
 }
 
@@ -159,7 +159,7 @@ func (c *connection) takeReleasePush(body []byte) {
 	c.pushSeen = true
 	var push farmwire.ReleasePush
 	if err := json.Unmarshal(body, &push); err != nil {
-		netlog.Warn("farmserve: ignored a release push that does not decode", "hub", c.served.hub, "err", err)
+		netlog.Warn("farmserve: ignored a release push that does not decode", "hub", c.served.key, "err", err)
 		return
 	}
 	updates := c.served.updates
@@ -208,7 +208,7 @@ func (c *connection) receivePlugin(body []byte) {
 		_, err = c.verifyPushed(release.signed)
 	}
 	if err != nil {
-		netlog.Warn("farmserve: dropped a pushed release", "hub", c.served.hub, "serial", release.manifest.Serial, "err", err)
+		netlog.Warn("farmserve: dropped a pushed release", "hub", c.served.key, "serial", release.manifest.Serial, "err", err)
 		c.dropRelease()
 		c.conn.Close()
 		return

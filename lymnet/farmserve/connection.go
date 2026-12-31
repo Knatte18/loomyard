@@ -287,7 +287,7 @@ func (c *connection) judgeAgain() {
 	refusal, err := c.served.updates.releases.keyRefusal(*held)
 	switch judgeReport(judgeFacts{takeFailed: err != nil, refusal: refusal, keyRefused: keyRefused, mismatch: mismatch}) {
 	case judgeWarn:
-		netlog.Warn("farmserve: the caller's release key is not judged", "hub", c.served.hub, "err", err)
+		netlog.Warn("farmserve: the caller's release key is not judged", "hub", c.served.key, "err", err)
 	case judgeClose:
 		c.conn.Close()
 	case judgeRefuseKey:
@@ -300,7 +300,7 @@ func (c *connection) judgeAgain() {
 // refuseForKey makes the farm grant no run of the caller, whose release key differs from the trusted one, for cause.
 // It closes the connection after a wait, so the caller connects again and is judged anew.
 func (c *connection) refuseForKey(cause string) {
-	netlog.Warn("farmserve: a caller of another release key is refused runs", "hub", c.served.hub, "cause", cause)
+	netlog.Warn("farmserve: a caller of another release key is refused runs", "hub", c.served.key, "cause", cause)
 	c.mu.Lock()
 	c.keyRefused = true
 	c.mu.Unlock()
@@ -353,7 +353,7 @@ func (c *connection) takeReleaseHeld(body []byte) {
 		_, err = releaseKey(held.PublicKey)
 	}
 	if err != nil {
-		netlog.Warn("farmserve: ignored a release report", "hub", c.served.hub, "err", err)
+		netlog.Warn("farmserve: ignored a release report", "hub", c.served.key, "err", err)
 		return
 	}
 	// Recorded ahead of the judgment, so a release stored meanwhile is judged against this report.
@@ -362,7 +362,7 @@ func (c *connection) takeReleaseHeld(body []byte) {
 	c.mu.Unlock()
 	refusal, err := c.served.updates.releases.keyRefusal(held)
 	if err != nil {
-		netlog.Warn("farmserve: the caller's release key is not judged", "hub", c.served.hub, "err", err)
+		netlog.Warn("farmserve: the caller's release key is not judged", "hub", c.served.key, "err", err)
 		return
 	}
 	if refusal != "" {
@@ -501,7 +501,7 @@ func (c *connection) finishProvision(down string) {
 		}
 	}
 	if down != "" {
-		netlog.Warn("farmserve: the farm takes no run of a caller", "hub", c.served.hub, "cause", down)
+		netlog.Warn("farmserve: the farm takes no run of a caller", "hub", c.served.key, "cause", down)
 	}
 	c.send(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Ready: down == "", Down: down})
 }
@@ -514,7 +514,7 @@ func (c *connection) finishProvision(down string) {
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
-		netlog.Warn("farmserve: ignored a lease request that does not decode", "hub", c.served.hub, "err", err)
+		netlog.Warn("farmserve: ignored a lease request that does not decode", "hub", c.served.key, "err", err)
 		return
 	}
 	run := &callerRun{dependencies: request.Dependencies, data: request.Data}
@@ -567,7 +567,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 	}
 	if request.Storage == "" {
 		netlog.Info("farmserve: the caller's build names no storage, so its files lie in the RAM root",
-			"peer", c.served.current().Peer, "hub", c.served.hub)
+			"peer", c.served.current().Peer, "hub", c.served.key)
 	}
 	request.Storage = c.served.storageFor(request.Storage)
 	c.served.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
@@ -624,7 +624,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			}
 		}
 		if err != nil {
-			netlog.Warn("farmserve: a granted run got no directory", "hub", c.served.hub, "err", err)
+			netlog.Warn("farmserve: a granted run got no directory", "hub", c.served.key, "err", err)
 			c.served.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
@@ -667,11 +667,11 @@ func (c *connection) newRun(stores *hubStores) (runDir, error) {
 	onDisk := false
 	if disk := c.served.diskRoot; disk != nil {
 		if onDisk = stores == c.served.disk; onDisk {
-			if err := disk.holdHub(pairing.Peer, pairing.Hub); err != nil {
+			if err := disk.holdHub(pairing.Peer, hubDirName(pairing)); err != nil {
 				return runDir{}, err
 			}
 		} else {
-			disk.leaveHub(pairing.Peer, pairing.Hub)
+			disk.leaveHub(pairing.Peer, hubDirName(pairing))
 		}
 	}
 	run, err := peer.newRun()
@@ -688,7 +688,7 @@ func (c *connection) newRun(stores *hubStores) (runDir, error) {
 func (c *connection) startRun(runID uint32, body []byte) {
 	var request farmwire.RunRequest
 	if err := json.Unmarshal(body, &request); err != nil {
-		netlog.Warn("farmserve: a run request does not decode", "hub", c.served.hub, "run", runID, "err", err)
+		netlog.Warn("farmserve: a run request does not decode", "hub", c.served.key, "run", runID, "err", err)
 		c.cancelRun(runID)
 		// Sent aside, since a send can block on the peer.
 		c.served.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
@@ -840,6 +840,6 @@ func (c *connection) send(frameType farmwire.FrameType, runID uint32, message an
 // A failed send is only logged, since it leaves the caller nothing to be told.
 func (c *connection) sendFrame(frame farmwire.Frame) {
 	if err := c.conn.Send(frame); err != nil {
-		netlog.Debug("farmserve: a frame was not sent", "hub", c.served.hub, "type", frame.Type, "run", frame.RunID, "err", err)
+		netlog.Debug("farmserve: a frame was not sent", "hub", c.served.key, "type", frame.Type, "run", frame.RunID, "err", err)
 	}
 }

@@ -29,7 +29,7 @@ type buildStore struct {
 	dir string
 }
 
-// newBuildStore returns the kept builds of hub in the peer's directory peerDir.
+// newBuildStore returns the kept builds of the hub whose directories are named hub in the peer's directory peerDir.
 // The store's directory is made by its first keep.
 func newBuildStore(peerDir, hub string) *buildStore {
 	return &buildStore{dir: filepath.Join(peerDir, netdirs.FarmBuildStoreDirName, hub)}

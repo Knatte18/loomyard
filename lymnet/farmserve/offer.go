@@ -44,13 +44,13 @@ func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 func (c *connection) sendRelease(body []byte) {
 	var fetch farmwire.ReleaseFetch
 	if err := json.Unmarshal(body, &fetch); err != nil {
-		netlog.Warn("farmserve: ignored a release fetch that does not decode", "hub", c.served.hub, "err", err)
+		netlog.Warn("farmserve: ignored a release fetch that does not decode", "hub", c.served.key, "err", err)
 		return
 	}
 	releases := c.served.updates.releases
 	signed, manifest, runs := releases.running()
 	if !runs || manifest.Serial != fetch.Serial {
-		netlog.Warn("farmserve: ignored a fetch of a release the farm does not run", "hub", c.served.hub, "serial", fetch.Serial)
+		netlog.Warn("farmserve: ignored a fetch of a release the farm does not run", "hub", c.served.key, "serial", fetch.Serial)
 		return
 	}
 	c.mu.Lock()
@@ -68,7 +68,7 @@ func (c *connection) sendRelease(body []byte) {
 			err = c.sendReleasePart(farmwire.ReleasePartLym, c.served.opts.RunnerBinary)
 		}
 		if err != nil {
-			netlog.Warn("farmserve: a caller got no whole release", "hub", c.served.hub, "serial", fetch.Serial, "err", err)
+			netlog.Warn("farmserve: a caller got no whole release", "hub", c.served.key, "serial", fetch.Serial, "err", err)
 		}
 	})
 }

@@ -415,8 +415,13 @@ func TestRun(t *testing.T) {
 	t.Run("EachHubIsGreetedAndItsNextConnectionEndsItsEarlierOneAlone", func(t *testing.T) {
 		t.Parallel()
 		opts := options(t, t.TempDir())
+		const otherOrigin = "https://example.invalid/other/hub.git"
+		opts.PolicyFile = farmkit.PolicyFile(t, kitPolicy(3, farmkit.Origin, otherOrigin))
 		startServer(t, opts)
 		one, two := connectHub(t, opts, pairingOf("one", tokenOne)), connectHub(t, opts, pairingOf("two", tokenTwo))
+		namesakePairing := pairingOf("one", tokenTwo)
+		namesakePairing.Origin = otherOrigin
+		namesake := connectHub(t, opts, namesakePairing)
 		want := farmwire.Hello{
 			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim", PeerName: farmkit.FarmPeer,
 			GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{},
@@ -428,11 +433,14 @@ func TestRun(t *testing.T) {
 				t.Errorf("hub %s read Hello %+v; want %+v", hub, got, want)
 			}
 		}
+		if state := one.provision(t, farmwire.Provision{}); !state.Ready {
+			t.Errorf("provision state of hub one beside its namesake of another origin = %+v; want it served", state)
+		}
 
 		again := connectHub(t, opts, pairingOf("one", tokenOne))
 
 		one.closed(t)
-		for hub, session := range map[string]*hubSession{"one": again, "two": two} {
+		for hub, session := range map[string]*hubSession{"one": again, "two": two, "one of another origin": namesake} {
 			if state := session.provision(t, farmwire.Provision{}); !state.Ready {
 				t.Errorf("provision state of hub %s = %+v; want its connection served", hub, state)
 			}

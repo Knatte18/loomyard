@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
@@ -20,12 +21,15 @@ func TestACleanUpOfTheDiskRootRemovesWhatNoRunUsedForADayAndWhatItsOrdersName(t 
 	now := time.Unix(1_000_000_000, 0)
 	const day, recent, moved, stayed, other = "day-old", "recent", "moved hub's build", "staying hub's build", "other peer's file"
 	off := peerengine.DiskRootSettings{Off: true}
+	// The two hubs share a short name, and their origins alone tell them apart.
+	movedHub := hubDirName(farmwire.Pairing{Hub: "hub", Origin: "https://example.invalid/moved.git"})
+	stayedHub := hubDirName(farmwire.Pairing{Hub: "hub", Origin: "https://example.invalid/stayed.git"})
 	tests := []struct {
 		name     string
 		settings peerengine.DiskRootSettings
 		// running says the server cleaned the root up before the settings took effect.
 		running bool
-		// hubMoved says the hub "moved" of the peer neve keeps its files in RAM now.
+		// hubMoved says the hub movedHub of the peer neve keeps its files in RAM now.
 		hubMoved bool
 		// granted is how long ago the oldest run on the root was granted its slots, zero for no run.
 		granted time.Duration
@@ -78,8 +82,8 @@ func TestACleanUpOfTheDiskRootRemovesWhatNoRunUsedForADayAndWhatItsOrdersName(t 
 			paths := map[string]string{
 				day:    filepath.Join(neve.stores, netdirs.FarmGoCacheDirName, "ab", "old"),
 				recent: filepath.Join(neve.stores, netdirs.FarmGoCacheDirName, "ab", "recent"),
-				moved:  filepath.Join(builds, "moved", "call"),
-				stayed: filepath.Join(builds, "stayed", "call"),
+				moved:  filepath.Join(builds, movedHub, "call"),
+				stayed: filepath.Join(builds, stayedHub, "call"),
 				other:  filepath.Join(septim.stores, netdirs.FarmGoCacheDirName, "ab", "recent"),
 			}
 			used := now.Add(-2 * time.Hour)
@@ -93,9 +97,9 @@ func TestACleanUpOfTheDiskRootRemovesWhatNoRunUsedForADayAndWhatItsOrdersName(t 
 			// The files of a run count toward the bound and are no item.
 			runFile := filepath.Join(neve.dir, "ab12", netdirs.FarmRunTmpName, "big")
 			writeAged(t, runFile, 3<<20, now.Add(-48*time.Hour))
-			mustDo(t, root.holdHub("neve", "moved"))
+			mustDo(t, root.holdHub("neve", movedHub))
 			if tt.hubMoved {
-				root.leaveHub("neve", "moved")
+				root.leaveHub("neve", movedHub)
 			}
 			if tt.unlisted {
 				caches := filepath.Join(septim.stores, netdirs.FarmGoCacheDirName)

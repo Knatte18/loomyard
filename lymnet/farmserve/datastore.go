@@ -30,7 +30,7 @@ type dataStore struct {
 	dir string
 }
 
-// newDataStore returns the data files of hub in the peer's directory peerDir.
+// newDataStore returns the data files of the hub whose directories are named hub in the peer's directory peerDir.
 func newDataStore(peerDir, hub string) *dataStore {
 	return &dataStore{dir: filepath.Join(peerDir, netdirs.FarmDataStoreDirName, hub)}
 }

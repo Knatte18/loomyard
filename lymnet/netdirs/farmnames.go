@@ -134,7 +134,8 @@ const FarmDiskRootDirName = "disk"
 const FarmPeersDirName = "peers"
 
 // FarmDiskHubsDirName is the directory under a peer's directory in the disk root that names the peer's hubs there.
-// It holds an empty file per hub, under the hub's short name, whose modification time is the hub's last grant on disk.
+// It holds an empty file per hub, whose modification time is the hub's last grant on disk.
+// The file has the name of the hub's directories: its short name and a digest of its origin.
 const FarmDiskHubsDirName = "diskhubs"
 
 // FarmPrebuiltDirName is the directory of a peer's caches that holds the store of prebuilt `lym` binaries and its lock.
@@ -163,16 +164,16 @@ const FarmDependencyRootName = "deps"
 const FarmLogName = "lymfarm.log"
 
 // FarmTreeStoreDirName is the directory under a peer's directory, in either farm root, that holds its hubs' tree stores.
-// Each hub's store of the tree objects of its runs lies under the hub's short name.
+// Each hub's store of the tree objects of its runs lies under the hub's short name and a digest of its origin.
 const FarmTreeStoreDirName = "trees"
 
 // FarmBuildStoreDirName is the directory under a peer's directory, in either farm root, for its hubs' kept builds.
-// Each hub's kept builds lie under the hub's short name, a directory per build key.
+// Each hub's kept builds lie under the hub's short name and a digest of its origin, a directory per build key.
 const FarmBuildStoreDirName = "builds"
 
 // FarmDataStoreDirName is the directory under a peer's directory, in either farm root, for its hubs' data files.
 // They are the files of the directories outside the worktree that a hub's runs need.
-// Each hub's lie under the hub's short name, each named by the SHA-256 of its content.
+// Each hub's lie under the hub's short name and a digest of its origin, each named by the SHA-256 of its content.
 const FarmDataStoreDirName = "datafiles"
 
 // FarmTreeListName is the file in a hub's tree store that lists the trees the store holds whole, newest first.

@@ -75,7 +75,10 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 	endOsl, endNeve, endNeveToo := s.links.begin("osl46"), s.links.begin("neve"), s.links.begin("neve")
 	recorded(0, "neve", "osl46")
 
-	neve, osl := connectionCaller("neve/LYM", 1), connectionCaller("osl46/AB", 2)
+	callerOf := func(peer, hub string, count int) string {
+		return connectionCaller(pairingKey(farmwire.Pairing{Peer: peer, Hub: hub, Origin: "https://example.invalid/hub.git"}), count)
+	}
+	neve, osl := callerOf("neve", "LYM", 1), callerOf("osl46", "AB", 2)
 	ignore := func(farmwire.LeaseAnswer) {}
 	sched.request(neve, farmwire.LeaseRequest{RunID: 1, Slots: 1, Tier: "tier1", ExpectedSeconds: 240}, ignore)
 	// A control character of a peer's own label never reaches the terminal.

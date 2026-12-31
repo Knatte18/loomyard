@@ -45,7 +45,7 @@ type treeStore struct {
 	broken bool
 }
 
-// newTreeStore returns the store of hub in the peer's directory peerDir.
+// newTreeStore returns the store of the hub whose directories are named hub in the peer's directory peerDir.
 // The store's directory is made by its first checkout.
 func newTreeStore(peerDir, hub string) *treeStore {
 	return &treeStore{dir: filepath.Join(peerDir, netdirs.FarmTreeStoreDirName, hub)}

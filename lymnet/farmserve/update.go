@@ -251,6 +251,8 @@ type incomingUpdate struct {
 	whole   chan struct{}
 	// over is closed once the update is given up.
 	over chan struct{}
+	// lift ends the update's own hold on new grants, and no later update's.
+	lift func()
 }
 
 // begin takes c's request to update the farm to build, and returns the update it receives.
@@ -282,9 +284,10 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 		whole: make(chan struct{}), over: make(chan struct{}),
 	}
 	u.pending = p
-	idle := u.sched.holdForUpdate("update: the farm takes lym build " + shortBuild(build) +
+	idle, lift := u.sched.holdForUpdate("update: the farm takes lym build " + shortBuild(build) +
 		" once its active runs end; new runs wait for it")
-	netlog.Info("farmserve: taking an update", "hub", c.served.hub, "build", build)
+	p.lift = lift
+	netlog.Info("farmserve: taking an update", "hub", c.served.key, "build", build)
 	u.goroutines.Go(func() { u.await(p, idle) })
 	return p, ""
 }
@@ -418,7 +421,7 @@ func (u *updater) pendingSerial() uint64 {
 }
 
 // giveUp ends p without putting it in place.
-// It removes the received file and the release's plugin spool, and lifts the hold on new grants.
+// It removes the received file and the release's plugin spool, and lifts p's own hold on new grants.
 // It closes the connections refused meanwhile, so their callers ask anew.
 // A non-empty refusal is why the farm takes no run of p's caller, and the caller is told it.
 // The refusal of an update no caller sent is logged instead.
@@ -442,7 +445,7 @@ func (u *updater) giveUp(p *incomingUpdate, refusal string) {
 	if err := os.Remove(p.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		netlog.Warn("farmserve: an update's binary stays in the install directory", "path", p.path, "err", err)
 	}
-	u.sched.endUpdateHold()
+	p.lift()
 	for _, c := range blocked {
 		c.conn.Close()
 	}

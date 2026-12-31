@@ -112,8 +112,9 @@ func (u *updater) takeInstalled(build string) bool {
 	p := &incomingUpdate{build: build, installed: true, arrived: true, whole: make(chan struct{}), over: make(chan struct{})}
 	close(p.whole)
 	u.pending = p
-	idle := u.sched.holdForUpdate("update: the farm restarts as lym build " + shortBuild(build) +
+	idle, lift := u.sched.holdForUpdate("update: the farm restarts as lym build " + shortBuild(build) +
 		", which its machine installed, once its active runs end; new runs wait for it")
+	p.lift = lift
 	netlog.Info("farmserve: taking the release the machine installed", "build", build)
 	u.goroutines.Go(func() { u.await(p, idle) })
 	return true

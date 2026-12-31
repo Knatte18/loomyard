@@ -5,6 +5,8 @@ package farmserve
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"slices"
@@ -16,10 +18,20 @@ import (
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
-// pairingKey returns the key that names pairing's hub to the server and its scheduler: `<peer>/<hub>`.
-// Both names are plain base names, so no two pairings share a key.
+// pairingKey returns the key that names pairing's hub to the server and its scheduler: `<peer>/<hub>/<origin>`.
+// The first two are plain base names, so no two hubs of a peer share a key unless they share short name and origin.
 func pairingKey(pairing farmwire.Pairing) string {
-	return pairing.Peer + "/" + pairing.Hub
+	return pairing.Peer + "/" + pairing.Hub + "/" + pairing.Origin
+}
+
+// hubDirDigits is how many hex digits of the origin's SHA-256 the name of a hub's directories holds.
+const hubDirDigits = 12
+
+// hubDirName returns the name that pairing's hub has among its peer's hubs in each root.
+// It is one path element, and two hubs of one short name and different origins have different ones.
+func hubDirName(pairing farmwire.Pairing) string {
+	origin := sha256.Sum256([]byte(pairing.Origin))
+	return pairing.Hub + "-" + hex.EncodeToString(origin[:])[:hubDirDigits]
 }
 
 // connectionCaller names the connection numbered count of the pairing with key to the scheduler.
@@ -27,12 +39,10 @@ func connectionCaller(key string, count int) string {
 	return fmt.Sprintf("%s#%d", key, count)
 }
 
-// callerNames returns the peer and the hub that caller, the scheduler's name of a connection, names.
+// callerNames returns the peer and the hub's short name that caller, the scheduler's name of a connection, names.
 func callerNames(caller string) (peer, hub string) {
-	if at := strings.LastIndexByte(caller, '#'); at >= 0 {
-		caller = caller[:at]
-	}
-	peer, hub, _ = strings.Cut(caller, "/")
+	peer, rest, _ := strings.Cut(caller, "/")
+	hub, _, _ = strings.Cut(rest, "/")
 	return peer, hub
 }
 

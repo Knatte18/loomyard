@@ -53,7 +53,7 @@ type diskRoot struct {
 	settled bool
 }
 
-// diskHub names one hub of a peer in the disk root.
+// diskHub names one hub of a peer in the disk root, the hub by the name of its directories there.
 type diskHub struct{ peer, hub string }
 
 // diskOrders is what a clean-up is to remove before its time.

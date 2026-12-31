@@ -261,7 +261,7 @@ func (c *connection) closeUnlessBusy() bool {
 	if busy {
 		return false
 	}
-	netlog.Info("farmserve: closes a connection whose caller was told of a toolchain distribution that is to go", "hub", c.served.hub)
+	netlog.Info("farmserve: closes a connection whose caller was told of a toolchain distribution that is to go", "hub", c.served.key)
 	c.conn.Close()
 	return true
 }

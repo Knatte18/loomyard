@@ -313,7 +313,9 @@
 // It closes a connection of any user but the one that owns the policy, which the machine's peer service runs as.
 // A connection opens with one line, the hub's pairing, and the server answers with one line.
 // The pairing names the sender's machine as its peer and the hub's origin repository, and both must be set.
-// The peer and the hub are plain base names, so the pairing's key `<peer>/<hub>` is its own.
+// A hub is told apart by its peer, its short name and its origin.
+// So two hubs of different repositories that share a short name are served side by side.
+// The names of a hub's own directories in either root hold a digest of its origin beside the short name.
 // The connection then carries the hub listener's bytes.
 // The server runs the farm end of the handshake with the pairing's token over it, says Hello and serves runs.
 // A hub has one connection at a time, and a new one ends the earlier one.

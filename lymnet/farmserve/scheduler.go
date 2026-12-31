@@ -104,11 +104,8 @@ type scheduler struct {
 	hold string
 	// watchers are signalled when the holders, the queue or the hold change.
 	watchers map[chan struct{}]bool
-	// update names the update every new grant waits for, "" while none is pending.
-	// updateIdle is closed once no run holds slots while update is set; nil once closed and while none is pending.
-	update     string
-	updateIdle chan struct{}
-	// pauses are the pauses every new grant waits for, beside any update.
+	// pauses are what every new grant waits for beside the trims, those of updates first.
+	// The queue report names the first.
 	pauses []*grantPause
 }
 
@@ -338,10 +335,10 @@ func (s *scheduler) measure() measurement {
 // standingHoldLocked returns the update or the pause every new grant waits for, and "" while neither stands.
 // The caller holds mu.
 func (s *scheduler) standingHoldLocked() string {
-	if s.update == "" && len(s.pauses) > 0 {
-		return s.pauses[0].reason
+	if len(s.pauses) == 0 {
+		return ""
 	}
-	return s.update
+	return s.pauses[0].reason
 }
 
 // nextLocked returns the index of the queued request the next grant considers, or -1 when there is none.
@@ -479,33 +476,22 @@ func (s *scheduler) signalWatchersLocked() {
 	}
 }
 
-// holdForUpdate holds every new grant for the update reason names, which the queue report names as its hold.
+// holdForUpdate holds every new grant until lift is called, for the update reason names.
+// The queue report names reason as its hold, ahead of any pause.
 // The granted runs go on.
 // It returns a channel that is closed once no run holds slots.
-func (s *scheduler) holdForUpdate(reason string) <-chan struct{} {
-	idle := make(chan struct{})
+func (s *scheduler) holdForUpdate(reason string) (idle <-chan struct{}, lift func()) {
+	held := &grantPause{reason: reason, idle: make(chan struct{})}
 	s.mu.Lock()
-	s.update, s.updateIdle = reason, idle
+	s.pauses = slices.Insert(s.pauses, 0, held)
 	s.mu.Unlock()
 	s.grant()
-	return idle
+	return held.idle, func() { s.endPause(held) }
 }
 
-// endUpdateHold lifts the hold of a pending update and grants what then fits.
-func (s *scheduler) endUpdateHold() {
-	s.mu.Lock()
-	s.update, s.updateIdle, s.hold = "", nil, ""
-	s.mu.Unlock()
-	s.grant()
-}
-
-// tellIdleLocked tells the pending update and every pause that no run holds slots.
+// tellIdleLocked tells every pause that no run holds slots.
 // The caller holds mu.
 func (s *scheduler) tellIdleLocked() {
-	if s.updateIdle != nil {
-		close(s.updateIdle)
-		s.updateIdle = nil
-	}
 	for _, pause := range s.pauses {
 		if !pause.told {
 			close(pause.idle)
@@ -523,13 +509,16 @@ func (s *scheduler) pause(reason string) (idle <-chan struct{}, resume func()) {
 	s.pauses = append(s.pauses, held)
 	s.mu.Unlock()
 	s.grant()
-	return held.idle, func() {
-		s.mu.Lock()
-		s.pauses = slices.DeleteFunc(s.pauses, func(pause *grantPause) bool { return pause == held })
-		s.hold = s.standingHoldLocked()
-		s.mu.Unlock()
-		s.grant()
-	}
+	return held.idle, func() { s.endPause(held) }
+}
+
+// endPause ends held alone and grants what then fits.
+func (s *scheduler) endPause(held *grantPause) {
+	s.mu.Lock()
+	s.pauses = slices.DeleteFunc(s.pauses, func(pause *grantPause) bool { return pause == held })
+	s.hold = s.standingHoldLocked()
+	s.mu.Unlock()
+	s.grant()
 }
 
 // admission is how the head of the queue is answered: held for a trim, refused, or granted when both are empty.

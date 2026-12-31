@@ -193,8 +193,8 @@ func takenShortnameRefusal(shortname string, paths []string) *Refusal {
 
 // sharedShortnameWarning warns that the shortname the records hold is also that of the hubs at paths.
 func sharedShortnameWarning(shortname string, paths []string) string {
-	return fmt.Sprintf("the records hold the shortname %q, which is also that of %s; mail and farm calls between machines "+
-		"and the hub view refuse a shortname that several hubs on this machine have; "+
+	return fmt.Sprintf("the records hold the shortname %q, which is also that of %s; mail between machines and the hub view "+
+		"refuse a shortname that several hubs on this machine have, and hubs that also share an origin share one farm connection; "+
 		"way forward: keep one of the hubs and delete or move the directory of each other", shortname, strings.Join(paths, ", "))
 }
 

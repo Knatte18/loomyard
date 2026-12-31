@@ -233,17 +233,17 @@ func TestScheduler(t *testing.T) {
 		// begin starts the hold for reason, and returns its idle signal and what ends it.
 		begin func(s *scheduler, reason string) (idle <-chan struct{}, end func())
 	}{
-		{"AnUpdateHoldsEveryNewGrantUntilItEnds", func(s *scheduler, reason string) (<-chan struct{}, func()) {
-			return s.holdForUpdate(reason), s.endUpdateHold
-		}},
-		{"APauseHoldsEveryNewGrantUntilItEnds", (*scheduler).pause},
+		{"AnUpdateHoldsEveryNewGrantUntilItEndsWhateverHoldEndedBefore", (*scheduler).holdForUpdate},
+		{"APauseHoldsEveryNewGrantUntilItEndsWhateverHoldEndedBefore", (*scheduler).pause},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s, log := schedulerOf(1, 8000, nil), &answerLog{}
 			log.ask(s, 1, 1, 0)
 
+			_, endEarlier := tt.begin(s, "an earlier hold")
 			idle, end := tt.begin(s, "a held farm")
+			endEarlier()
 			log.ask(s, 2, 1, 0)
 
 			select {

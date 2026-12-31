@@ -21,8 +21,8 @@ import (
 // servedHub is one hub of a peer, whose farm connections the server serves one at a time.
 type servedHub struct {
 	opts Options
-	// hub is the hub's short name, and key its `<peer>/<hub>`, which names its caller.
-	hub, key string
+	// key is the hub's `<peer>/<hub>/<origin>`, which names its caller.
+	key string
 
 	// sched hands out the farm's slots, which every hub's runs share.
 	sched *scheduler
@@ -102,9 +102,9 @@ type hubStores struct {
 
 // newHubStores returns what root keeps of pairing's hub.
 func newHubStores(root *storageRoot, pairing farmwire.Pairing) *hubStores {
-	peer := root.peerAt(pairing.Peer)
+	peer, hub := root.peerAt(pairing.Peer), hubDirName(pairing)
 	return &hubStores{
-		root: root, trees: newTreeStore(peer.dir, pairing.Hub), builds: newBuildStore(peer.dir, pairing.Hub), data: newDataStore(peer.dir, pairing.Hub),
+		root: root, trees: newTreeStore(peer.dir, hub), builds: newBuildStore(peer.dir, hub), data: newDataStore(peer.dir, hub),
 	}
 }
 
@@ -165,7 +165,7 @@ func (s *server) hubOf(pairing farmwire.Pairing) *servedHub {
 		return known
 	}
 	h := &servedHub{
-		opts: s.opts, hub: pairing.Hub, key: key, pairing: pairing,
+		opts: s.opts, key: key, pairing: pairing,
 		sched: s.sched, machine: s.machine, updates: s.updates, links: s.links,
 	}
 	if s.roots.ram != nil {
@@ -239,7 +239,7 @@ func (h *servedHub) take(ctx context.Context, raw net.Conn, pairing farmwire.Pai
 		return
 	}
 	h.proofWarned = false
-	netlog.Info("farmserve: connected", "peer", pairing.Peer, "hub", h.hub)
+	netlog.Info("farmserve: connected", "peer", pairing.Peer, "hub", h.key)
 	h.updates.connected()
 	h.serve(ctx, conn, pairing)
 }
@@ -275,5 +275,5 @@ func (h *servedHub) serve(ctx context.Context, conn *farmwire.Conn, pairing farm
 	if err = conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err == nil {
 		err = h.serveRuns(ctx, conn, state.Toolchains)
 	}
-	netlog.Info("farmserve: the connection ended", "peer", pairing.Peer, "hub", h.hub, "err", err)
+	netlog.Info("farmserve: the connection ended", "peer", pairing.Peer, "hub", h.key, "err", err)
 }

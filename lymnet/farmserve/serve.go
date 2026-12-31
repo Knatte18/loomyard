@@ -338,7 +338,7 @@ type server struct {
 
 	// mu guards hubs and restart.
 	mu sync.Mutex
-	// hubs holds each hub that has connected, by its `<peer>/<hub>`.
+	// hubs holds each hub that has connected, by its `<peer>/<hub>/<origin>`.
 	hubs map[string]*servedHub
 	// restart is the binary an update put in place, which the server restarts as once it has ended.
 	restart string
