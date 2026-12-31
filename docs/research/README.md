@@ -109,7 +109,7 @@ what is left of those was found and not filed.
 - [typescript](bug-hunt-languages-2026-12/typescript.md) — faults in the support for TypeScript projects, from setup to landing, with the eighteen filed as bug notes, three in quarry, what was tried without a fault and what was not tried.
   Outcome: open; `ts-scope-misses-package-names`, `ts-scope-misses-vitest-loaders`, `ts-scope-byte-order-mark`, `red-first-base-snapshot`, `ts-scope-stops-at-js-and-vue`, `red-first-workspace-packages`, `red-first-unhandled-rejection`, `ts-build-skips-references`, `vitest-only-hides-failure`, `vitest-no-test-file-yet`, `junit-failing-todo`, `move-splits-const-statement`, `ts-create-without-glyph` and `rewrite-drops-jsx-pragma` are fixed; the other four filed faults and the three in quarry are not yet acted on.
 - [grows-without-end](bug-hunt-2027-01/grows-without-end.md) — what in a hub grows or gets slower with its age, measured on a live one, with seven faults filed as bug notes, the bounds that hold and what was not tried.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `cleanup-lists-emptied-runs` is fixed; the other six filed faults are not yet acted on.
 - [mail-and-peers](bug-hunt-2027-01/mail-and-peers.md) — messages and work lost, doubled or late between agents, Slack, machines and the farm, with the twenty-seven faults filed as bug notes, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 

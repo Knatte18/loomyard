@@ -6,7 +6,7 @@ commit: c65337f8f
 by: hunt-grows-without-end, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `cleanup-lists-emptied-runs` is fixed; the other six filed faults are not yet acted on.
 ```
 
 A hub does not fill its disk: every store measured in gigabytes has a bound, and the bound is applied.
