@@ -401,7 +401,7 @@ func (r *Reed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 
 // RemoveStrand answers RemoveErr, else retires the strand and records its GUID.
 // An unknown GUID is recorded and answers an empty Removed.
-func (r *Reed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
+func (r *Reed) RemoveStrand(guid string, recursive bool, _ string) (reedengine.Removed, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.RemoveErr != nil {

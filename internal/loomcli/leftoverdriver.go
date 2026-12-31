@@ -12,7 +12,7 @@ import (
 // leftoverDriverEnder returns a function that ends every driver strand in reed, stopping its run through runner.
 func leftoverDriverEnder(reed *reedengine.Engine, runner *shuttleengine.Runner) func() error {
 	remove := func(guid string) error {
-		_, err := reed.RemoveStrand(guid, false)
+		_, err := reed.RemoveStrand(guid, false, "it was a driver session that an earlier lym left")
 		return err
 	}
 	return func() error {

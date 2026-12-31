@@ -69,8 +69,8 @@ func StrandIdentityDir(anchorPath string) (string, error) {
 	return filepath.Join(userStateDir, lymdirs.ReedIdentityDirName, anchorHash), nil
 }
 
-// RemoveStrandIdentityDir deletes every identity record of the anchor at anchorPath, which may no longer exist.
-// An anchor with no records is no error.
+// RemoveStrandIdentityDir deletes every identity record and the removal log of the anchor at anchorPath.
+// The anchor may no longer exist, and one with no records is no error.
 // A gone anchor is found only when anchorPath is spelled with its symlinks already resolved.
 func RemoveStrandIdentityDir(anchorPath string) error {
 	dir, err := StrandIdentityDir(anchorPath)
@@ -218,11 +218,19 @@ func (e *Engine) deleteStrandIdentitiesLocked(guids []string) {
 	}
 }
 
-// StrandLossCause returns, for an error, the likeliest reason the strand table no longer holds the strand guid.
+// StrandLossCause returns, for an error, why the strand table no longer holds the strand guid.
+// It quotes the recorded removal of the strand when there is one, and otherwise names the likeliest reason.
 // The strand must once have been in the table.
 // No phrase proves that the strand's agent has ended.
 func (e *Engine) StrandLossCause(guid string) string {
 	const agentUnknown = `which says nothing about the agent: its process may still be working in its pane. Check "lym reed status"`
+	removal, recorded, logErr := e.recordedRemoval(guid)
+	if logErr != nil {
+		logger.Warn("reed: the removal log could not be read", "strand", guid, "err", logErr)
+	}
+	if recorded {
+		return removal.String() + `. A removal normally ends the pane; check "lym reed status" and the pane before starting another agent`
+	}
 	path, lockPath, ok := e.identityPaths(guid)
 	if !ok {
 		return "the strand's identity record could not be located, so the cause is unknown, " + agentUnknown
@@ -238,10 +246,12 @@ func (e *Engine) StrandLossCause(guid string) string {
 		return fmt.Sprintf("the strand's identity record could not be read (%v), so the cause is unknown, %s", err, agentUnknown)
 	case found:
 		return reedStateFileName + " was lost or rebuilt without the strand, " + agentUnknown
+	case logErr != nil:
+		return fmt.Sprintf("the removal log could not be read (%v), so who removed the strand is unknown, %s", logErr, agentUnknown)
 	default:
-		return "no identity record of the strand is left, so it was most likely removed on request " +
-			"(lym reed remove, lym reed down, a stop by lym itself such as a cancel, or a start that took the strand's name), " +
-			`which normally ends its pane. Check "lym reed status" and the pane before starting another agent`
+		return "neither an identity record of the strand nor a record of its removal is left, so who removed it is unknown " +
+			"(the worktree's teardown deletes both, and an older lym records no removal). " +
+			`Check "lym reed status" and the pane before starting another agent`
 	}
 }
 

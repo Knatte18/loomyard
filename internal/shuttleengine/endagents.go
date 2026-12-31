@@ -70,7 +70,7 @@ func (r *Runner) removeLiveStrands(ended []attachCandidate, strands []reedengine
 		if strand, _ := strandStatusByGUID(strands, run.state.StrandGUID); !strand.Live {
 			continue
 		}
-		if err := r.stopRecorded(run.runDir, run.state.StrandGUID, false); err != nil {
+		if err := r.stopRecorded(run.runDir, run.state.StrandGUID, false, "its run had ended, and the directory it wrote in is about to move"); err != nil {
 			return fmt.Errorf("shuttle: stop the strand %s of the ended run %s: %w; way forward: run \"lym reed remove %s\"",
 				run.state.StrandGUID, run.runDir, err, run.state.StrandGUID)
 		}

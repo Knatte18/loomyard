@@ -262,7 +262,7 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 		if err := state.WriteJSON(shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID), stepsLeft); err != nil {
 			t.Fatalf("put the run state back: %v", err)
 		}
-		if _, err := eng.RemoveStrand(child.GUID, false); err != nil {
+		if _, err := eng.RemoveStrand(child.GUID, false, ""); err != nil {
 			t.Fatalf("remove the status strand's child: %v", err)
 		}
 	})
@@ -359,7 +359,7 @@ func runOlderRunStart(t *testing.T, exe string, loc *lymcwd.Location, worktree s
 		}
 		// The status strand the start above left makes room for the older build's.
 		for _, left := range statusStrands(t, eng) {
-			if _, err := eng.RemoveStrand(left.GUID, false); err != nil {
+			if _, err := eng.RemoveStrand(left.GUID, false, ""); err != nil {
 				t.Fatalf("remove the status strand the earlier start left: %v", err)
 			}
 		}

@@ -760,7 +760,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 		return "", "", err
 	}
 	if hasStrand {
-		if err := c.strands.RemoveStrand(strand.GUID); err != nil {
+		if err := c.strands.RemoveStrand(strand.GUID, "the orch is relaunched"); err != nil {
 			return "", "", err
 		}
 	}

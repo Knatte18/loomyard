@@ -755,7 +755,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		// findRunByStrand cannot resolve its guid, no process enters Wait, and sweepOrphans reaches it only much later.
 		// Tear the strand and directory down so the failure is reported rather than leaking a live, untracked agent pane.
 		logger.Warn("shuttle: save run state failed", "runDir", runDir, "strandGUID", strand.GUID, "error", err)
-		if _, rerr := r.reed.RemoveStrand(strand.GUID, false); rerr != nil {
+		if _, rerr := r.reed.RemoveStrand(strand.GUID, false, "the record of its run could not be saved"); rerr != nil {
 			logger.Warn("shuttle: start run: remove strand after save-state failure (non-fatal)", "strandGUID", strand.GUID, "error", rerr)
 		}
 		_ = removeRunDir(runDir)

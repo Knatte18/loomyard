@@ -53,7 +53,7 @@
 // one re-entered after an interruption finishes a half-removed pair.
 //
 // EndGoneSession ends the session of a pair whose task worktree vanished with no teardown.
-// It also deletes the launch scripts and strand identity records kept for that worktree outside it.
+// It also deletes the launch scripts, strand identity records and removal log kept for that worktree outside it.
 // It leaves the rest of the pair.
 //
 // # Submodule work

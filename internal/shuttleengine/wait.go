@@ -793,7 +793,7 @@ const (
 func (run *Run) removeStartupStrand() error {
 	delay := startupRemoveFirstDelay
 	for attempt := 1; ; attempt++ {
-		_, err := run.runner.reed.RemoveStrand(run.record().StrandGUID, false)
+		_, err := run.runner.reed.RemoveStrand(run.record().StrandGUID, false, "the start of its run failed and was torn down")
 		if errors.Is(err, reedengine.ErrUnknownStrand) {
 			return nil
 		}
@@ -1809,7 +1809,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 
 	cleaned, strandRemoved := outcome == OutcomeDone && !run.spec.KeepPane, false
 	if cleaned {
-		if _, err := run.runner.reed.RemoveStrand(run.record().StrandGUID, false); err != nil {
+		if _, err := run.runner.reed.RemoveStrand(run.record().StrandGUID, false, "its run finished"); err != nil {
 			logger.Warn("shuttle: cleanup: remove strand failed (non-fatal)", "strandGUID", run.record().StrandGUID, "error", err)
 		} else {
 			strandRemoved = true
@@ -1872,7 +1872,7 @@ func (run *Run) removeEndedOwnWindowStrand() {
 	} else if err := os.WriteFile(filepath.Join(run.runDir, diedCaptureFileName), []byte(capture), 0o644); err != nil {
 		logger.Warn("shuttle: ended run: save the last pane capture failed (non-fatal)", "runDir", run.runDir, "strandGUID", guid, "error", err)
 	}
-	if _, err := reed.RemoveStrand(guid, false); err != nil {
+	if _, err := reed.RemoveStrand(guid, false, "its run ended as died or on an API error"); err != nil {
 		logger.Warn("shuttle: ended run: remove the own-window strand failed; run \"lym reed remove\" to clear it", "strandGUID", guid, "error", err)
 		return
 	}

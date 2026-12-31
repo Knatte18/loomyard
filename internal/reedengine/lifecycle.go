@@ -607,6 +607,7 @@ func (e *Engine) EnsureSession() (booted bool, err error) {
 // that is either this worktree's former session after a rename,
 // or a sibling worktree's session after a hand-copied .lym, and the two cannot be told apart.
 // The result and a warning name the session left running.
+// It records the removal of every strand of the state file and of every strand with an identity record.
 func (e *Engine) Down() (DownResult, error) {
 	var result DownResult
 	err := e.withOpLock(func() error {
@@ -650,7 +651,11 @@ func (e *Engine) Down() (DownResult, error) {
 		// A corrupt or absent file reports nothing —
 		// Down must stay idempotent and must never fail over a file it is about to remove.
 		abandoned := ""
+		var savedGUIDs []string
 		if st, loadErr := LoadState(e.stateDir()); loadErr == nil && st != nil {
+			for _, s := range st.Strands {
+				savedGUIDs = append(savedGUIDs, s.GUID)
+			}
 			verdict, probeErr := e.classifyRecordedSessionLocked(st.PaneGeneration)
 			if isUnanswered(probeErr) {
 				return fmt.Errorf("cannot tell whether the recorded session %q still runs, so the state file is kept; run this command again once the tmux server answers: %w",
@@ -671,8 +676,11 @@ func (e *Engine) Down() (DownResult, error) {
 
 		// With reed.json gone nothing can relaunch a strand, so no launch script or identity record has a strand left.
 		// Best-effort: Down stays idempotent.
-		if err := errors.Join(RemoveLaunchScriptDir(e.geom.AnchorPath), RemoveStrandIdentityDir(e.geom.AnchorPath)); err != nil {
-			logger.Warn("reed: could not delete the launch script or strand identity directory", "err", err)
+		removedGUIDs := append(savedGUIDs, e.identityGUIDsLocked()...)
+		slices.Sort(removedGUIDs)
+		e.logRemovalLocked(slices.Compact(removedGUIDs), "the worktree's whole reed session was brought down")
+		if err := errors.Join(RemoveLaunchScriptDir(e.geom.AnchorPath), e.deleteIdentityRecordsLocked()); err != nil {
+			logger.Warn("reed: could not delete the launch script directory or the strand identity records", "err", err)
 		}
 
 		result.Session = e.SessionName()

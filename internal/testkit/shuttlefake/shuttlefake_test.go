@@ -189,7 +189,7 @@ func TestReed_StrandLivenessAcrossAddAndRemove(t *testing.T) {
 		}
 	}
 
-	removed, err := r.RemoveStrand(a.GUID, true)
+	removed, err := r.RemoveStrand(a.GUID, true, "")
 	if err != nil || len(removed.Strands) != 1 || removed.Strands[0].GUID != a.GUID {
 		t.Fatalf("RemoveStrand = %+v, %v", removed, err)
 	}
@@ -228,7 +228,7 @@ func TestReed_Overrides(t *testing.T) {
 		if _, err := r.Status(); !errors.Is(err, boom) {
 			t.Errorf("Status err = %v", err)
 		}
-		if _, err := r.RemoveStrand("g", false); !errors.Is(err, boom) {
+		if _, err := r.RemoveStrand("g", false, ""); !errors.Is(err, boom) {
 			t.Errorf("RemoveStrand err = %v", err)
 		}
 		if len(r.RemovedGUIDs) != 0 {
@@ -239,7 +239,7 @@ func TestReed_Overrides(t *testing.T) {
 		r := &Reed{}
 		s, _ := r.AddStrand(reedengine.AddSpec{Role: "w"})
 		r.RemoveErr = boom
-		if _, err := r.RemoveStrand(s.GUID, false); !errors.Is(err, boom) {
+		if _, err := r.RemoveStrand(s.GUID, false, ""); !errors.Is(err, boom) {
 			t.Fatalf("RemoveStrand err = %v", err)
 		}
 		status, _ := r.Status()

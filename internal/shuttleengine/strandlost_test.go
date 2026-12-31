@@ -27,7 +27,7 @@ func TestWait_NamesWhyReedLostTheStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		removed = "most likely removed on request"
+		removed = "an operator cleared the table"
 		reset   = "reed.json was lost or rebuilt"
 	)
 	tests := []struct {
@@ -37,7 +37,7 @@ func TestWait_NamesWhyReedLostTheStrand(t *testing.T) {
 		want string
 	}{
 		{"ARemovedStrand", func(session *tmuxrec.Session, guid string) error {
-			_, err := session.Reed.RemoveStrand(guid, false)
+			_, err := session.Reed.RemoveStrand(guid, false, removed)
 			return err
 		}, removed},
 		{"AStateFileRebuiltWithoutTheStrand", func(session *tmuxrec.Session, _ string) error {

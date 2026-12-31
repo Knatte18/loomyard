@@ -169,7 +169,7 @@ func (m *fakeReed) addStrand(spec reedengine.AddSpec) (reedengine.Strand, error)
 	return m.AddStrandResult, nil
 }
 
-func (m *fakeReed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
+func (m *fakeReed) RemoveStrand(guid string, recursive bool, _ string) (reedengine.Removed, error) {
 	if m.OnRemoveStrand != nil {
 		m.OnRemoveStrand()
 	}
@@ -2716,8 +2716,8 @@ func (r *relaunchReed) Status() (reedengine.StatusResult, error) {
 	return reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: r.guid, PaneID: "%1", Live: r.live, Held: r.held}}}, nil
 }
 
-func (r *relaunchReed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
-	removed, err := r.fakeReed.RemoveStrand(guid, recursive)
+func (r *relaunchReed) RemoveStrand(guid string, recursive bool, reason string) (reedengine.Removed, error) {
+	removed, err := r.fakeReed.RemoveStrand(guid, recursive, reason)
 	r.mu.Lock()
 	r.removed = true
 	r.mu.Unlock()

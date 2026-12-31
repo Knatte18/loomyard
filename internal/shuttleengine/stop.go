@@ -85,7 +85,7 @@ func (run *Run) Stop() error {
 	if err != nil {
 		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", guid, run.runDir, err)
 	}
-	return removeStrandIfPresent(run.runner.reed, guid)
+	return removeStrandIfPresent(run.runner.reed, guid, "the run was stopped by the process that drives it")
 }
 
 // updateRelaunchRecord changes the run's record through change, in one hold of its lock.
@@ -184,9 +184,13 @@ func (r *Runner) StopStrand(guid string) error {
 	}
 	_, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
 	if err != nil {
-		return removeStrandIfPresent(r.reed, guid)
+		reason := "a stop of the strand was asked for, and its run record could not be looked up"
+		if errors.Is(err, ErrNoRunRecord) {
+			reason = "a stop of the strand was asked for, and no run record names it"
+		}
+		return removeStrandIfPresent(r.reed, guid, reason)
 	}
-	return r.stopRecorded(runDir, guid, false)
+	return r.stopRecorded(runDir, guid, false, "a stop of its run was asked for")
 }
 
 // StopFinishedStrand stops the strand guid names of a run that no Wait finalizes.
@@ -252,11 +256,12 @@ func (r *Runner) RecordInterruptedStop(guid string) error {
 // stopRecorded writes the stop into the record at runDir, then removes the strand guid names.
 // It removes the strand only when it is removable: live, held for a relaunch, or an own-window strand with a dead pane.
 // A failed read or write of the record returns its error with the strand untouched.
-func (r *Runner) stopRecorded(runDir, guid string, interrupted bool) error {
+// reason says why the strand goes, for the record of its removal.
+func (r *Runner) stopRecorded(runDir, guid string, interrupted bool, reason string) error {
 	if err := r.recordStop(runDir, guid, interrupted); err != nil {
 		return err
 	}
-	return removeStrandIfPresent(r.reed, guid)
+	return removeStrandIfPresent(r.reed, guid, reason)
 }
 
 // recordStop writes the stop of the strand guid names into the record at runDir.
@@ -323,7 +328,8 @@ func strandRemovable(strand reedengine.StrandStatus) bool {
 
 // removeStrandIfPresent removes guid's strand when reed tracks it and it is removable.
 // It logs the removal, because a removal may kill a real agent process.
-func removeStrandIfPresent(reed ReedOps, guid string) error {
+// reason says why the strand goes, for the record of its removal.
+func removeStrandIfPresent(reed ReedOps, guid, reason string) error {
 	status, err := reed.Status()
 	if err != nil {
 		return fmt.Errorf("shuttle: stop strand %s: probe reed before removing it: %w", guid, err)
@@ -332,8 +338,8 @@ func removeStrandIfPresent(reed ReedOps, guid string) error {
 	if !tracked || !strandRemovable(strand) {
 		return nil
 	}
-	logger.Warn("shuttle: stopping a strand", "strandGUID", guid, "live", strand.Live)
-	if _, err := reed.RemoveStrand(guid, false); err != nil {
+	logger.Warn("shuttle: stopping a strand", "strandGUID", guid, "live", strand.Live, "reason", reason)
+	if _, err := reed.RemoveStrand(guid, false, reason); err != nil {
 		return fmt.Errorf("shuttle: stop strand %s: remove it: %w", guid, err)
 	}
 	return nil

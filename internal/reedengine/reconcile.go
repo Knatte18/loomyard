@@ -30,12 +30,14 @@ type reconcilePlan struct {
 // and an own window that no strand holds is ended.
 // elsewhere holds the pane ids found in other sessions of the server.
 // An own-window strand bound to one of them keeps its binding.
+// unread holds the pane ids whose place on the server could not be looked up.
+// An own-window strand bound to one of them keeps its binding too, since its pane may be in another session.
 // No pane in another session is ever killed.
 // recordBound holds the pane ids a live identity record binds.
 // Such a pane is spared the untracked-pane reap and counts as bound for the reap's gate.
 // It also keeps its own window from ending, whatever the strands' PaneIDs say.
 // It changes nothing and needs no running server.
-func planReconcile(strands []Strand, live []LivePane, windows []windowPane, policy reapPolicy, elsewhere map[string]string, recordBound map[string]bool) reconcilePlan {
+func planReconcile(strands []Strand, live []LivePane, windows []windowPane, policy reapPolicy, elsewhere map[string]string, unread, recordBound map[string]bool) reconcilePlan {
 	var plan reconcilePlan
 
 	liveByID := make(map[string]LivePane, len(live))
@@ -117,7 +119,7 @@ func planReconcile(strands []Strand, live []LivePane, windows []windowPane, poli
 		}
 		if isOwnWindow(s.Display) {
 			// A present own-window pane keeps its binding, alive or dead, and is never killed here.
-			if _, inOtherSession := elsewhere[s.PaneID]; !listedByID[s.PaneID] && !inOtherSession {
+			if _, inOtherSession := elsewhere[s.PaneID]; !listedByID[s.PaneID] && !inOtherSession && !unread[s.PaneID] {
 				plan.clearedGUIDs = append(plan.clearedGUIDs, s.GUID)
 			}
 			continue
@@ -222,10 +224,9 @@ func clearConflictingPaneBindings(st *ReedState) []string {
 // Those windows are not in killed, since no window 0 pane went.
 // A viewer on any other window is never moved.
 func (e *Engine) reconcileLocked(st *ReedState, live []LivePane, windows []windowPane) (killed []string, err error) {
-	// A pane whose placement could not be looked up is planned as one found nowhere.
-	elsewhere, _ := e.strandsElsewhereLocked(st.Strands, windows)
+	elsewhere, unread := e.strandsElsewhereLocked(st.Strands, windows)
 	recordBound := liveRecordBindings(e.serverRecordsLocked(), sessionPanes(live, windows))
-	plan := planReconcile(st.Strands, live, windows, newReapPolicy(st, live), elsewhere, recordBound)
+	plan := planReconcile(st.Strands, live, windows, newReapPolicy(st, live), elsewhere, unread, recordBound)
 
 	// The plan's kill lists name what was scheduled, not what a partial kill-pane failure reached,
 	// so the log reads deadKilled and untrackedKilled, which hold only the panes destroyed.

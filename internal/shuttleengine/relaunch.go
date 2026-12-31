@@ -74,14 +74,14 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	})
 	if saveErr != nil {
 		// No record names the new strand, so nothing could find or stop it later.
-		if _, rerr := runner.reed.RemoveStrand(strand.GUID, false); rerr != nil {
+		if _, rerr := runner.reed.RemoveStrand(strand.GUID, false, "the run's record could not take the resumed session's strand"); rerr != nil {
 			logger.Warn("shuttle: gate: remove the resumed session's strand after a failed record save (non-fatal)", "strandGUID", strand.GUID, "error", rerr)
 		}
 		return Result{}, false, fmt.Errorf("record the resumed session's strand in %s: %w", run.runDir, saveErr)
 	}
 	if stopped {
 		// The record still names the old strand, so ending the stopped relaunch would not reach the new one.
-		if _, rerr := runner.reed.RemoveStrand(strand.GUID, false); rerr != nil {
+		if _, rerr := runner.reed.RemoveStrand(strand.GUID, false, "the run was stopped while its session was resumed"); rerr != nil {
 			logger.Warn("shuttle: gate: remove the resumed session's strand after a stop (non-fatal)", "strandGUID", strand.GUID, "error", rerr)
 		}
 		return run.endStoppedRelaunch(false)
@@ -93,7 +93,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	}
 	// The record names the new strand now, so removing the old one leaves no running record naming a removed strand.
 	// A failed removal leaves a strand to be reconciled later, and never fails the resume.
-	if err := removeStrandIfPresent(runner.reed, goneStrandGUID); err != nil {
+	if err := removeStrandIfPresent(runner.reed, goneStrandGUID, "its session was resumed in a fresh strand"); err != nil {
 		logger.Warn("shuttle: gate: remove the replaced strand after the resume (non-fatal)", "strandGUID", goneStrandGUID, "error", err)
 	}
 

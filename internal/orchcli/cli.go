@@ -37,7 +37,7 @@ import (
 // strandOps is the slice of reed's strand operations that untagged tests replace with a fake.
 type strandOps interface {
 	Strands() ([]reedengine.StrandStatus, error)
-	RemoveStrand(guid string) error
+	RemoveStrand(guid, reason string) error
 	AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error)
 	ReplaceStrand(guid string, spec reedengine.AddSpec) (reedengine.Strand, error)
 }
@@ -45,7 +45,7 @@ type strandOps interface {
 // reedStrandOps adapts *reedengine.Engine to strandOps.
 type reedStrandOps struct {
 	status  func() (reedengine.StatusResult, error)
-	remove  func(guid string, recursive bool) (reedengine.Removed, error)
+	remove  func(guid string, recursive bool, reason string) (reedengine.Removed, error)
 	add     func(spec reedengine.AddSpec) (reedengine.Strand, error)
 	replace func(guid string, spec reedengine.AddSpec) (reedengine.Strand, error)
 }
@@ -74,9 +74,9 @@ func (o reedStrandOps) Strands() ([]reedengine.StrandStatus, error) {
 	return result.Strands, nil
 }
 
-// RemoveStrand removes guid without cascade; the orch strand is parentless and childless.
-func (o reedStrandOps) RemoveStrand(guid string) error {
-	_, err := o.remove(guid, false)
+// RemoveStrand removes guid without cascade, recording reason; the orch strand is parentless and childless.
+func (o reedStrandOps) RemoveStrand(guid, reason string) error {
+	_, err := o.remove(guid, false, reason)
 	return err
 }
 

@@ -184,7 +184,11 @@ Example:
 				return nil
 			}
 
-			removed, err := c.strandEngine().RemoveStrand(guid, recursive)
+			reason := "a call of lym reed remove named it or its parent"
+			if waitPID != 0 {
+				reason = "a call of lym reed remove --detach named it or its parent"
+			}
+			removed, err := c.strandEngine().RemoveStrand(guid, recursive, reason)
 			if waitPID != 0 && errors.Is(err, reedengine.ErrUnknownStrand) {
 				// The detached remover found its strand already gone, as when `lym loom start` replaced it under a new guid first.
 				// Nothing is left to remove.

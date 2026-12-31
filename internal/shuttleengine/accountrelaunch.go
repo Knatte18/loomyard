@@ -106,7 +106,7 @@ func (run *Run) settleStaleRelaunch() (Result, bool, error) {
 	if !tracked || !strand.Live {
 		logger.Warn("shuttle: a relaunch's waiter died and its bound passed over a strand that is not live; the run ends as a strand that died", "runDir", run.runDir, "strandGUID", run.record().StrandGUID)
 		result, ferr := run.finalize(run.classifyDeadlineExpiry(OutcomeDied))
-		if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID); removeErr != nil {
+		if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID, "a relaunch of its session was cut off and never came up"); removeErr != nil {
 			logger.Warn("shuttle: remove the strand of a stale relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
 		}
 		return result, true, ferr
@@ -371,7 +371,7 @@ func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, er
 		return result, true, err
 	}
 	result, err := run.finalize(outcome)
-	if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID); removeErr != nil {
+	if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID, "the relaunch of its session failed"); removeErr != nil {
 		logger.Warn("shuttle: remove the strand of a run that ended in a relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
 	}
 	return result, true, err
@@ -387,7 +387,7 @@ func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, er
 // The start path returns the second beside an error wrapping ErrNotStarted.
 // It also leaves startupStrandRemoved false, so the start never launches a stopped run again.
 func (run *Run) endStoppedRelaunch(startPath bool) (Result, bool, error) {
-	if err := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID); err != nil {
+	if err := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID, "the run was stopped while its session was relaunched"); err != nil {
 		logger.Warn("shuttle: remove the strand of a relaunch a stop ended failed", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	if run.markedStopped() {

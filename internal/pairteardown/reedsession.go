@@ -1,6 +1,6 @@
 // reedsession.go holds the teardown's reads and writes of the hub's reed sessions:
 // it lists the other pairs' live sessions, and ends the pair's own session,
-// deleting a gone worktree's launch scripts and strand identity records with it.
+// deleting the worktree's launch scripts and strand records with it, whether the worktree is present or gone.
 
 package pairteardown
 
@@ -63,7 +63,7 @@ func sessionsOfOtherPairs(live, pairSessions []string) []string {
 }
 
 // EndGoneSession ends the session of the pair slug, whose task worktree must be gone.
-// It also deletes the launch scripts and strand identity records kept for that worktree outside it.
+// It also deletes the launch scripts, strand identity records and removal log kept for that worktree outside it.
 // It leaves the rest of the pair.
 // It reports whether a session still stood.
 func (t *Teardown) EndGoneSession(slug string) (bool, error) {
@@ -72,7 +72,7 @@ func (t *Teardown) EndGoneSession(slug string) (bool, error) {
 }
 
 // endReedSession ends the pair's session, whether the task worktree is present or gone.
-// Once it is gone, the launch scripts kept for it outside the worktree are deleted too.
+// The launch scripts and strand records kept for the worktree outside it are deleted too.
 func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) {
 	if !gone {
 		task, err := t.taskLocation(slug)
@@ -86,6 +86,9 @@ func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) 
 		res, err := eng.Down()
 		if err != nil {
 			return false, "", err
+		}
+		if err := reedengine.RemoveStrandIdentityDir(task.AnchorPath()); err != nil {
+			logger.Warn("pairteardown: could not delete the worktree's strand records", "slug", slug, "err", err)
 		}
 		return true, res.AbandonedSession, nil
 	}
@@ -107,9 +110,9 @@ func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) 
 	return ended, "", nil
 }
 
-// removeGoneLaunchScripts deletes the launch scripts and strand identity records of the gone task worktree slug.
-// A failure is logged at Warn: a leftover script or record never fails a teardown.
-// With the records sibling gone too, the scripts and records of an anchor below the worktree's root stay.
+// removeGoneLaunchScripts deletes the launch scripts, strand identity records and removal log of the gone worktree slug.
+// A failure is logged at Warn: a leftover file never fails a teardown.
+// With the records sibling gone too, the files of an anchor below the worktree's root stay.
 func (t *Teardown) removeGoneLaunchScripts(slug string) {
 	// The hub path is resolved first: the scripts and records are filed under the resolved anchor,
 	// and a link on the way to a gone directory is no longer followed.

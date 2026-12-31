@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -132,11 +133,17 @@ func testStrandIdentityRecords(t *testing.T) {
 		t.Error("identity record after a removal no save persisted = none; want it kept")
 	}
 
-	if _, err := e.RemoveStrand("g-own", false); err != nil {
+	if _, err := e.RemoveStrand("g-own", false, "its run finished"); err != nil {
 		t.Fatalf("RemoveStrand() error = %v", err)
 	}
 	if got, found := readIdentity(t, e, "g-own"); found {
 		t.Errorf("identity record after the removal = %+v; want none", got)
+	}
+	cause := e.StrandLossCause("g-own")
+	for _, want := range []string{"by strand tc:orch", fmt.Sprintf("pid %d", os.Getpid()), "its run finished"} {
+		if !strings.Contains(cause, want) {
+			t.Errorf("StrandLossCause() after the removal = %q; want it to name %q", cause, want)
+		}
 	}
 
 	// recordPaneEngine returns an engine over a fake tmux whose server lists pane %2 and pane %9 in own windows.
@@ -195,7 +202,7 @@ func testStrandIdentityRecords(t *testing.T) {
 
 	t.Run("RemoveKillsThePaneReedJSONNames", func(t *testing.T) {
 		pe, fake := recordPaneEngine(t)
-		if _, err := pe.RemoveStrand("g-rec", false); err != nil {
+		if _, err := pe.RemoveStrand("g-rec", false, ""); err != nil {
 			t.Fatalf("RemoveStrand() error = %v", err)
 		}
 		if got, want := killedPanes(fake), []string{"%9"}; !reflect.DeepEqual(got, want) {

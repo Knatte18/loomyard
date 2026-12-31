@@ -190,7 +190,7 @@ func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktre
 	if err != nil {
 		t.Fatalf("start the live reviewer stand-in run: %v", err)
 	}
-	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(live.StrandGUID(), false) })
+	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(live.StrandGUID(), false, "") })
 
 	producer, err := shedadapters.NewBurlerReviewProducer(
 		"Code-Burler-Review",
@@ -313,7 +313,7 @@ func runLeadSeatHarvest(t *testing.T, _ string, loc *lymcwd.Location, worktree s
 	if err != nil {
 		t.Fatalf("start the stand-in run: %v", err)
 	}
-	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(started.StrandGUID(), false) })
+	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(started.StrandGUID(), false, "") })
 
 	// Start persisted run.json at "running", and nothing has classified the run since.
 	// Once the output file lands, this is the state a driver crash after its agent finished leaves behind.
@@ -404,7 +404,7 @@ func runLeadSeatRerun(t *testing.T, _ string, loc *lymcwd.Location, worktree str
 	if err != nil {
 		t.Fatalf("start the halted stand-in run: %v", err)
 	}
-	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(halted.StrandGUID(), false) })
+	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(halted.StrandGUID(), false, "") })
 
 	otherSpec := spec
 	otherSpec.OutputFiles = []string{otherOutputFile}
@@ -414,7 +414,7 @@ func runLeadSeatRerun(t *testing.T, _ string, loc *lymcwd.Location, worktree str
 	if err != nil {
 		t.Fatalf("start the other-outputs stand-in run: %v", err)
 	}
-	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(other.StrandGUID(), false) })
+	t.Cleanup(func() { _, _ = reedEngine.RemoveStrand(other.StrandGUID(), false, "") })
 
 	// A halted run leaves its record at a terminal outcome, with its pane still alive.
 	runRoot := filepath.Join(reedGeom.AnchorPath, lymdirs.DotLymDirName, "shuttle")

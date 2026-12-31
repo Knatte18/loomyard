@@ -37,7 +37,7 @@ func TestServer_RealTmux(t *testing.T) {
 	t.Run("ServerPaneListing", serverListingReadsEachStrandsLiveness)
 	t.Run("ServerPaneListingNoServer", serverListingReadsNoServerAsNoPane)
 	t.Run("ListReconcile", listReconcileBreaksAStrandOutOfTheShellWindow)
-	t.Run("ReconcileAcrossSessions", reconcileKeepsABindingFoundInAnotherSession)
+	t.Run("ReconcileAcrossSessions", reconcileKeepsABindingThatMayBeInAnotherSession)
 	runBound(t, onPOSIX, "BootByTestBinary", bootByATestBinaryPinsNoLine)
 }
 
@@ -562,16 +562,14 @@ func listReconcileBreaksAStrandOutOfTheShellWindow(t *testing.T) {
 	}
 }
 
-// reconcileKeepsABindingFoundInAnotherSession pins that reconcile keeps a strand's binding.
-// When the server-wide listing finds an own-window strand's pane in another session, reconcile kills nothing.
-// It clears the binding when that lookup fails.
-func reconcileKeepsABindingFoundInAnotherSession(t *testing.T) {
+// reconcileKeepsABindingThatMayBeInAnotherSession pins that reconcile keeps an own-window strand's binding and kills nothing
+// when the server-wide listing finds the strand's pane in another session, and when that listing fails.
+func reconcileKeepsABindingThatMayBeInAnotherSession(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
 		// arrange returns the engine to reconcile on and the pane id the strand binds.
-		arrange  func(t *testing.T) (*Engine, string)
-		wantKept bool
+		arrange func(t *testing.T) (*Engine, string)
 	}{
 		{
 			name: "FoundInAnotherSession",
@@ -580,7 +578,6 @@ func reconcileKeepsABindingFoundInAnotherSession(t *testing.T) {
 				_, otherPane := openSecondSession(t, e)
 				return e, otherPane
 			},
-			wantKept: true,
 		},
 		{
 			name: "LookupFails",
@@ -588,7 +585,6 @@ func reconcileKeepsABindingFoundInAnotherSession(t *testing.T) {
 				base := newSharedServerEngine(t)
 				return engineOnSocket(base, base.geom.SocketKey+"-absent"), "%5"
 			},
-			wantKept: false,
 		},
 	}
 	for _, tt := range tests {
@@ -596,10 +592,6 @@ func reconcileKeepsABindingFoundInAnotherSession(t *testing.T) {
 			t.Parallel()
 			e, paneID := tt.arrange(t)
 			fake := recordTmuxCalls(t, e)
-			wantPaneID := ""
-			if tt.wantKept {
-				wantPaneID = paneID
-			}
 
 			st := &ReedState{Strands: []Strand{ownWindowTestStrand("o", paneID)}}
 			killed, err := e.reconcileLocked(st, nil, nil)
@@ -609,8 +601,8 @@ func reconcileKeepsABindingFoundInAnotherSession(t *testing.T) {
 			if len(killed) != 0 {
 				t.Errorf("killed = %v, want none", killed)
 			}
-			if got := findStrandPaneID(st.Strands, "o"); got != wantPaneID {
-				t.Errorf("strand PaneID = %q, want %q", got, wantPaneID)
+			if got := findStrandPaneID(st.Strands, "o"); got != paneID {
+				t.Errorf("strand PaneID = %q, want %q", got, paneID)
 			}
 			if got := fake.Count(serverListVerb); got != 1 {
 				t.Errorf("server-wide lookups = %d, want 1", got)

@@ -168,6 +168,11 @@ func (e *Engine) Resume() (ResumeResult, error) {
 			if err := SaveState(e.stateDir(), st); err != nil {
 				return fmt.Errorf("persist dropped strands: %w", err)
 			}
+			droppedGUIDs := make([]string, len(toDrop))
+			for i, s := range toDrop {
+				droppedGUIDs[i] = s.GUID
+			}
+			e.settleRemovalLocked(droppedGUIDs, "a resume dropped it as finished, since it was not live and every file of its done-when list exists")
 		}
 
 		launched, err := e.launchPlannedStrandsLocked(st, toLaunch)

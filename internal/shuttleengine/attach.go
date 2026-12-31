@@ -210,7 +210,7 @@ func (r *Runner) removeSupersededStrands(candidates []attachCandidate, strands [
 			continue
 		}
 		logger.Warn("shuttle: attach: removing the strand of a superseded run before a fresh run", "runDir", c.runDir, "strandGUID", c.state.StrandGUID)
-		if err := r.stopRecorded(c.runDir, c.state.StrandGUID, c.state.Outcome == runOutcomeRunning); err != nil {
+		if err := r.stopRecorded(c.runDir, c.state.StrandGUID, c.state.Outcome == runOutcomeRunning, "a fresh run of the same output files supersedes its run"); err != nil {
 			return fmt.Errorf("shuttle: attach: could not remove the superseded strand %s of run %s: %w; way forward: run \"lym reed remove %s\", then re-step the row", c.state.StrandGUID, c.runDir, err, c.state.StrandGUID)
 		}
 	}

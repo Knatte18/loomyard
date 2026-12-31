@@ -77,6 +77,8 @@ const (
 	paneShellOnly
 	// paneEngine binds a pane whose foreground process is not its start shell.
 	paneEngine
+	// paneElsewhere binds a running pane that sits in another session of the server.
+	paneElsewhere
 )
 
 // openDetachedPane opens a detached window in e's session and returns its pane id.
@@ -105,6 +107,8 @@ func openPane(t *testing.T, e *Engine, kind paneKind) string {
 		mustTmuxOutput(t, e, "send-keys", "-t", paneID, "sleep 600", "Enter")
 		waitForPaneCommand(t, e, paneID, "sleep")
 		return paneID
+	case paneElsewhere:
+		return openSecondSessionPane(t, e)
 	}
 	return ""
 }
@@ -142,6 +146,7 @@ func addReclaimsADeadHoldersName(t *testing.T) {
 		holderDisplay  render.Display
 		pane           paneKind
 		withChild      bool
+		relaunching    bool
 		age            time.Duration
 		paused         bool
 		spec           AddSpec
@@ -187,6 +192,14 @@ func addReclaimsADeadHoldersName(t *testing.T) {
 			spec: hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
 		},
 		{
+			name: "HolderDownForARelaunchKeepsTheName", holderName: fixName, holderDisplay: ownWindowDisplayed, pane: paneNone, relaunching: true,
+			spec: hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
+		},
+		{
+			name: "HolderRunningInAnotherSessionKeepsTheName", holderName: fixName, holderDisplay: ownWindowDisplayed, pane: paneElsewhere,
+			age: 31 * time.Second, spec: hiddenSpec("fix", ""), wantName: "tc:tslug:fix-2", wantHeld: true,
+		},
+		{
 			name: "NumberedHolderIsNotReclaimedByARoleAdd", holderName: "tc:tslug:fix-2", holderDisplay: ownWindowDisplayed, pane: paneAbsent,
 			spec: hiddenSpec("fix", ""), wantName: fixName, wantHeld: true,
 		},
@@ -208,7 +221,7 @@ func addReclaimsADeadHoldersName(t *testing.T) {
 					t.Fatalf("pauserecord.Update: %v", err)
 				}
 			}
-			strands := []Strand{{GUID: holderGUID, Name: tt.holderName, PaneID: paneID, Display: tt.holderDisplay}}
+			strands := []Strand{{GUID: holderGUID, Name: tt.holderName, PaneID: paneID, Display: tt.holderDisplay, Held: tt.relaunching}}
 			if tt.withChild {
 				strands = append(strands, Strand{GUID: "child-guid", Name: "tc:tslug:child", Parent: holderGUID, Display: hidden})
 			}
@@ -325,7 +338,7 @@ func removeSparesAPaneOutsideThisSession(t *testing.T) {
 		t.Fatalf("SaveState: %v", err)
 	}
 
-	if _, err := e.RemoveStrand("copied", false); err != nil {
+	if _, err := e.RemoveStrand("copied", false, ""); err != nil {
 		t.Fatalf("RemoveStrand: %v", err)
 	}
 
@@ -379,7 +392,7 @@ func removeSoleStrandThenAdd(t *testing.T) {
 		t.Fatalf("AddStrand: %v", err)
 	}
 
-	removed, err := e.RemoveStrand(strand.GUID, false)
+	removed, err := e.RemoveStrand(strand.GUID, false, "")
 	if err != nil {
 		t.Fatalf("RemoveStrand(sole strand) = %v, want nil error (Selvage keeps the session alive, so emptying the strand table is never a last-pane-destroy)", err)
 	}

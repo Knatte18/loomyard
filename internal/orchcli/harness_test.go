@@ -64,7 +64,7 @@ func (f *fakeStrands) Strands() ([]reedengine.StrandStatus, error) {
 	return f.strands, nil
 }
 
-func (f *fakeStrands) RemoveStrand(guid string) error {
+func (f *fakeStrands) RemoveStrand(guid, _ string) error {
 	if f.onRemove != nil {
 		f.onRemove()
 	}

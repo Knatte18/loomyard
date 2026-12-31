@@ -44,6 +44,7 @@ func MendMovedAnchor(dotLymDir, anchorPath string, move movedpath.Move) (MendedA
 
 // takeIdentityRecords moves the identity records of the anchor former to the directory of the anchor present.
 // A strand that already has a record there keeps that one.
+// The former anchor's directory is then deleted, its removal log with it.
 func takeIdentityRecords(former, present string) error {
 	from, err := StrandIdentityDir(former)
 	if err != nil {

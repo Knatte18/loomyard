@@ -105,7 +105,11 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		// so its script and identity record are deleted.
 		// The removal is persisted when the add's own save succeeded, which leaves addErr nil, or when the tail's save did.
 		if addErr == nil || applyErr == nil {
-			e.deleteStrandIdentitiesLocked(removed.guids())
+			reason := "a new strand replaced it in its slot"
+			if addErr != nil && !postAddSaveFailed {
+				reason = "a replacement removed it, and the new strand could not be added"
+			}
+			e.settleRemovalLocked(removed.guids(), reason)
 		}
 		if postAddSaveFailed && applyErr != nil {
 			e.removeLaunchScripts([]string{strand.GUID})

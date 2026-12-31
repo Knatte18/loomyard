@@ -101,7 +101,7 @@ type strandOps interface {
 	Down() (reedengine.DownResult, error)
 	ResolveStrandGUID(name string) (string, error)
 	MarkRetiring(guid string, retiring bool) error
-	RemoveStrand(guid string, recursive bool) (reedengine.Removed, error)
+	RemoveStrand(guid string, recursive bool, reason string) (reedengine.Removed, error)
 	Status() (reedengine.StatusResult, error)
 }
 

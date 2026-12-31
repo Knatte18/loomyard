@@ -254,9 +254,15 @@ const ReedLaunchDirName = "reed-launch"
 // ReedIdentityDirName is the directory under the per-user lym state directory that holds reed's strand identity records.
 // It holds one directory per anchor, named by the anchor's hash.
 // Each holds one record per strand added from that anchor, named by the strand's GUID, with its lock beside it.
+// Each also holds the anchor's removal log.
 // A record places its strand: its name, worktree, starter and server, and the pane it is bound to.
 // A confined session can write its own worktree, so the records sit outside every worktree.
 const ReedIdentityDirName = "reed-identity"
+
+// ReedRemovalLogFileName is the name of the removal log in an anchor's directory of strand identity records.
+// The log says who removed each strand of the anchor and why.
+// Its leading dot keeps it apart from the records, which are named by GUID.
+const ReedRemovalLogFileName = ".removals.json"
 
 // AutorunApprovalDirName is the directory under the per-user lym state directory that holds the autorun approvals.
 // It holds one directory per anchor, named by the anchor's hash,

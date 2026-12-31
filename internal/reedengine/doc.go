@@ -78,6 +78,7 @@
 // The name is a birth attribute and the only lookup key; a lookup matches the full name or its role segment.
 // A role already held is numbered `-N`.
 // An ordinary add reclaims the name it asks for only from a holder that is dead, not hidden, childless and not paused.
+// A holder that is held for a relaunch, or whose pane sits in another session, is not dead and keeps its name.
 // The name is mirrored outward, never read back as truth.
 //
 // # Strand lifecycle
@@ -98,10 +99,16 @@
 // Every path that binds the strand's pane binds the record too.
 // Reconcile clearing a gone pane, a kill of the strand's pane, a hold and a server rebirth clear the binding.
 // The removal of the strand deletes the record once the removal is saved.
-// Down deletes the anchor's whole record directory.
+// Down deletes every record of the anchor.
 // When the hub is moved, MendMovedAnchor takes the records to the directory of the anchor's new path, with no binding.
-// StrandLossCause reads from the record whether a strand was most likely removed on request.
-// A lost or rebuilt reed.json leaves the record, and a strand whose record was never written reads as removed.
+//
+// Every removal of a saved strand is recorded in the anchor's removal log (removallog.go), beside the identity records.
+// A removal names the strand, the time, the reason, and the process that removed it by its strand, pid and command.
+// The log keeps the newest removals up to a cap and outlives Down;
+// the worktree's teardown and a move of the hub delete it.
+// StrandLossCause quotes the recorded removal of a strand.
+// With none recorded, an identity record that is left says that reed.json was lost or rebuilt.
+//
 // Apart from MendMovedAnchor, reed touches only a record of its own anchor and its own server,
 // so a GUID a session writes into reed.json reaches no record of another worktree.
 // The repair of a conflicting binding in reed.json leaves the record as it is.

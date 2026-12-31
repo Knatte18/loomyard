@@ -75,7 +75,7 @@ func testLaunchScriptCleanup(t *testing.T) {
 			strands: []Strand{hiddenStrand("a", ""), hiddenStrand("b", "")},
 			seeded:  []string{"a", "b"},
 			forget: func(e *Engine) error {
-				_, err := e.RemoveStrand("a", false)
+				_, err := e.RemoveStrand("a", false, "")
 				return err
 			},
 			wantDeleted: []string{"a"},
@@ -88,7 +88,7 @@ func testLaunchScriptCleanup(t *testing.T) {
 			},
 			seeded: []string{"parent", "child", "grandchild", "other"},
 			forget: func(e *Engine) error {
-				_, err := e.RemoveStrand("parent", true)
+				_, err := e.RemoveStrand("parent", true, "")
 				return err
 			},
 			wantDeleted: []string{"parent", "child", "grandchild"},
@@ -109,7 +109,7 @@ func testLaunchScriptCleanup(t *testing.T) {
 			name:    "RemoveWithoutAScriptSucceedsSilently",
 			strands: []Strand{hiddenStrand("a", "")},
 			forget: func(e *Engine) error {
-				_, err := e.RemoveStrand("a", false)
+				_, err := e.RemoveStrand("a", false, "")
 				return err
 			},
 		},
@@ -149,10 +149,12 @@ func testLaunchScriptCleanup(t *testing.T) {
 }
 
 func testDownRemovesStateAndLaunchDir(t *testing.T) {
-	e := newCleanupEngine(t, &ReedState{Strands: []Strand{hiddenStrand("a", "")}})
+	// Strand "b" has no identity record, as when the record's write failed.
+	e := newCleanupEngine(t, &ReedState{Strands: []Strand{hiddenStrand("a", ""), hiddenStrand("b", "")}})
 	// A sibling session keeps Down off the server teardown path.
 	installFakeTmux(t, e).answer("list-sessions", "sibling-session\n", nil)
 	seedLaunchScripts(t, e, "a")
+	writeIdentity(t, e, StrandIdentity{GUID: "a", Name: "a", Worktree: e.geom.AnchorPath, Socket: ServerSocketPath(e.Socket())})
 
 	if _, err := e.Down(); err != nil {
 		t.Fatalf("Down: %v", err)
@@ -165,5 +167,13 @@ func testDownRemovesStateAndLaunchDir(t *testing.T) {
 	}
 	if _, err := e.Down(); err != nil {
 		t.Fatalf("second Down: %v", err)
+	}
+	if _, found := readIdentity(t, e, "a"); found {
+		t.Error("identity record after Down is still there; want none")
+	}
+	for _, guid := range []string{"a", "b"} {
+		if cause := e.StrandLossCause(guid); !strings.Contains(cause, "session was brought down") {
+			t.Errorf("StrandLossCause(%q) after two Downs = %q; want the first Down named", guid, cause)
+		}
 	}
 }

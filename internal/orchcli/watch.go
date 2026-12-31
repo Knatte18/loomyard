@@ -311,7 +311,9 @@ A second watcher reports already_running and exits.`,
 			watcher.WatchOwner(orchengine.OwnerWatch{
 				Read: func() (string, bool, error) { return beamOwnerElsewhere(c.location) },
 				End:  c.endSubject,
-				Stop: c.strands.RemoveStrand,
+				Stop: func(guid string) error {
+					return c.strands.RemoveStrand(guid, "another machine owns the beam")
+				},
 				UnderAdopt: func() bool {
 					if underHold == nil {
 						built, slug, err := c.underAdoptWatch()

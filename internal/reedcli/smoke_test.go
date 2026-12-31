@@ -820,7 +820,7 @@ func (f *fakeStrandOps) MarkRetiring(guid string, retiring bool) error {
 }
 
 // RemoveStrand records the call and returns the preset result and error.
-func (f *fakeStrandOps) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
+func (f *fakeStrandOps) RemoveStrand(guid string, recursive bool, _ string) (reedengine.Removed, error) {
 	*f.calls = append(*f.calls, "remove "+guid)
 	return f.removed, f.removeErr
 }

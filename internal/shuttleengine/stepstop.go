@@ -140,7 +140,7 @@ func (r *Runner) stopStepRunsWhere(selects func(RunState) bool, listUntied bool)
 		if err != nil || !found || current.Outcome != runOutcomeRunning || current.Step == nil || !selects(current) {
 			continue
 		}
-		if err := r.stopRecorded(candidate.runDir, rs.StrandGUID, true); err != nil {
+		if err := r.stopRecorded(candidate.runDir, rs.StrandGUID, true, "the step that started its run was stopped or is gone"); err != nil {
 			report.Failed = append(report.Failed, StepStopFailure{Strand: name, Error: err.Error()})
 			continue
 		}

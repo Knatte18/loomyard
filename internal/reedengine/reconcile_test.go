@@ -27,6 +27,7 @@ func TestPlanReconcile(t *testing.T) {
 		live                     []LivePane
 		windows                  []windowPane
 		elsewhere                map[string]string
+		unread                   map[string]bool
 		recordBound              map[string]bool
 		selvagePaneID            string
 		wantCleared              []string
@@ -255,6 +256,11 @@ func TestPlanReconcile(t *testing.T) {
 			elsewhere: map[string]string{"%5": "other:2"},
 		},
 		{
+			name:    "OwnWindowStrandWhosePlacementIsUnreadKeepsItsBinding",
+			strands: []Strand{ownWindowTestStrand("o", "%5")},
+			unread:  map[string]bool{"%5": true},
+		},
+		{
 			name:        "OwnWindowStrandAbsentFromEveryListingIsCleared",
 			strands:     []Strand{ownWindowTestStrand("o", "%5")},
 			elsewhere:   map[string]string{"%9": "other:2"},
@@ -277,7 +283,7 @@ func TestPlanReconcile(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			policy := newReapPolicy(&ReedState{SelvagePaneID: tt.selvagePaneID}, tt.live)
-			gotPlan := planReconcile(tt.strands, tt.live, tt.windows, policy, tt.elsewhere, tt.recordBound)
+			gotPlan := planReconcile(tt.strands, tt.live, tt.windows, policy, tt.elsewhere, tt.unread, tt.recordBound)
 			if !slices.Equal(gotPlan.ownWindowsToEnd, tt.wantOwnWindowsToEnd) {
 				t.Errorf("planReconcile() ownWindowsToEnd = %v, want %v", gotPlan.ownWindowsToEnd, tt.wantOwnWindowsToEnd)
 			}

@@ -95,7 +95,7 @@ func startMidTurnCountingRun(t *testing.T, runner *shuttleengine.Runner, engine 
 	// A failed removal is only logged.
 	abandonAttempt := func(reason string) (*shuttleengine.Run, chan waitOutcome, bool) {
 		t.Logf("%s; retrying with a fresh run", reason)
-		if _, rerr := reedEngine.RemoveStrand(guid, false); rerr != nil {
+		if _, rerr := reedEngine.RemoveStrand(guid, false, ""); rerr != nil {
 			t.Logf("cleanup: remove strand %s after abandoned attempt (non-fatal): %v", guid, rerr)
 		}
 		return nil, nil, false

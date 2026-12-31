@@ -155,7 +155,7 @@ func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 	}
 	_, tracked := trackedStrand(strands, st.Strand)
 	if tracked {
-		if err := c.strands.RemoveStrand(st.Strand); err != nil {
+		if err := c.strands.RemoveStrand(st.Strand, "a stop or restart of the orch was asked for"); err != nil {
 			return false, "", err
 		}
 	}

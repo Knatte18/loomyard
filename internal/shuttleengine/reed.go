@@ -11,6 +11,7 @@ import (
 
 // ReedOps is the subset of reed's engine API that shuttle drives.
 // AddStrand and RemoveStrand register and tear down the strand a run's pane lives in.
+// RemoveStrand's reason is recorded, and StrandLossCause quotes it.
 // Status reports strand liveness.
 // StrandLossCause says why Status lists no strand under a guid it once listed.
 // SendText, SendKey, CapturePane, CapturePaneStyled and PasteSubmit are the pane-transport ops;
@@ -22,7 +23,7 @@ import (
 // shuttleengine depends on this interface, never on the concrete *reedengine.Engine directly.
 type ReedOps interface {
 	AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error)
-	RemoveStrand(guid string, recursive bool) (reedengine.Removed, error)
+	RemoveStrand(guid string, recursive bool, reason string) (reedengine.Removed, error)
 	EndStrandProcess(guid string) error
 	ReleaseStrandHold(guid string) error
 	RelaunchStrand(guid string, spec reedengine.RelaunchSpec) error

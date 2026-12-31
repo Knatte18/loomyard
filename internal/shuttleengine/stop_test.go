@@ -163,7 +163,7 @@ func TestStopStrand_UnrecordableStopRemovesNothing(t *testing.T) {
 
 			// The read row calls stopRecorded because FindRun skips an unreadable record;
 			// only a record that turns unreadable after the scan reaches that refusal.
-			if err := fx.Runner.stopRecorded(runDir, "strand-1", false); err == nil {
+			if err := fx.Runner.stopRecorded(runDir, "strand-1", false, "the test stops it"); err == nil {
 				t.Fatal("stopRecorded() error = nil; want the record failure")
 			}
 
