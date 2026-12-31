@@ -4,6 +4,7 @@
 package landingshed
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -46,6 +47,8 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 		// present are the files the task worktree holds, and directories the paths it holds as directories.
 		present     []string
 		directories []string
+		// content is the text of every present file, empty for text no definition file counts by.
+		content string
 		// mergedUnderLock are paths the merge under the lock adds to the change, moving the task head.
 		mergedUnderLock []string
 		// approvedAt is the head an approval listing listed is recorded at, empty for no approval.
@@ -62,6 +65,8 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 		{name: "AutorunFileMergedUnderTheLockHalts", changed: []string{"main.go"}, present: []string{".envrc"}, mergedUnderLock: []string{".envrc"}, want: shedengine.Stuck},
 		{name: "ApprovalWithTheFilesUnchangedLands", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".envrc"}, since: []string{"main.go"}, want: shedengine.Done},
 		{name: "ApprovalWithAFileChangedSinceHalts", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".envrc"}, since: []string{".envrc"}, want: shedengine.Stuck},
+		{name: "PlainSkillLands", changed: []string{".claude/skills/style/SKILL.md"}, present: []string{".claude/skills/style/SKILL.md"}, want: shedengine.Done},
+		{name: "ApprovalWithASkillsInlineCommandChangedSinceHalts", changed: []string{".envrc", ".claude/skills/style/SKILL.md"}, present: []string{".envrc", ".claude/skills/style/SKILL.md"}, content: "!`run`\n", approvedAt: approvedHead, listed: []string{".envrc", ".claude/skills/style/SKILL.md"}, since: []string{".claude/skills/style/SKILL.md"}, want: shedengine.Stuck, wantReason: []string{`".claude/skills/style/SKILL.md"`}},
 		{name: "ApprovalNotListingAFileHalts", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".idea/app.xml"}, want: shedengine.Stuck},
 		{name: "ApprovalOfADirectoryPathHaltsAtALaterHead", changed: []string{".envrc", ".vscode"}, present: []string{".envrc"}, directories: []string{".vscode"}, approvedAt: approvedHead, listed: []string{".envrc", ".vscode"}, since: []string{"evil/tasks.json"}, want: shedengine.Stuck},
 		{name: "ApprovalThatCannotBeComparedHaltsSayingSo", changed: []string{".envrc"}, present: []string{".envrc"}, approvedAt: approvedHead, listed: []string{".envrc"}, compareErr: errors.New("bad object"), want: shedengine.Stuck, wantReason: []string{approvedHead, "bad object", "could not be compared"}},
@@ -75,7 +80,7 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(full, []byte("run\n"), 0o644); err != nil {
+				if err := os.WriteFile(full, []byte(cmp.Or(tt.content, "run\n")), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}

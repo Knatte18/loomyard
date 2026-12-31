@@ -227,6 +227,7 @@
 // Finalize checks the change after each merge of the parent, lock-free or under the parent lock.
 // It halts one that adds or changes a file that an editor, direnv, Claude Code or Codex runs on its own
 // when it opens or enters the directory or starts a session there, such as a `.claude/settings.json` with a hook.
+// A skill, agent or command file is judged by its content, so one that holds plain instructions lands.
 // The change runs from the task's branch point to the task head, and a deleted file needs nothing.
 // The halt holds until the operator approves the files with `lym loom autorun-approve` from a host shell.
 // The approval names its task head and the files listed there.

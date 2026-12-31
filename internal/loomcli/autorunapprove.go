@@ -179,8 +179,9 @@ func (c *loomCLI) autorunApproveCmd() *cobra.Command {
 It approves, as they stand at the task head, the files the change adds or changes
 that an editor, direnv, Claude Code or Codex runs on its own, such as
 .vscode/tasks.json, .envrc, .claude/settings.json, .mcp.json and
-.codex/config.toml. Finalize halts such a change until the operator approves
-it, so review each file its halt names in the task worktree first.
+.codex/config.toml. A skill, agent or command file counts by its content.
+Finalize halts such a change until the operator approves it, so review each
+file its halt names in the task worktree first.
 
 Run it in the task worktree, then lym loom resume. It is
 refused in a lym agent session and while the worktree has uncommitted paths.

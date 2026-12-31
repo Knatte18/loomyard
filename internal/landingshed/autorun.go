@@ -6,9 +6,7 @@ package landingshed
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,17 +47,7 @@ func AutorunFilesChanged(worktreeRoot, base, head string, changed func(from, to 
 	if err != nil {
 		return nil, fmt.Errorf("read the paths that differ from %s to %s: %w", base, head, err)
 	}
-	var present []string
-	for _, path := range autorunfiles.Touched(paths) {
-		_, err := os.Lstat(filepath.Join(worktreeRoot, filepath.FromSlash(path)))
-		switch {
-		case err == nil:
-			present = append(present, path)
-		case !errors.Is(err, fs.ErrNotExist):
-			return nil, fmt.Errorf("read whether %s is in the worktree: %w", path, err)
-		}
-	}
-	return present, nil
+	return autorunfiles.Present(worktreeRoot, paths)
 }
 
 // autorunStop halts a landing whose change adds or changes an autorun file the operator has not approved as it stands.
@@ -111,7 +99,7 @@ func (fz *Finalize) autorunStop(ctx context.Context) *ending {
 		case err != nil:
 			logger.Warn("landingshed: could not compare the autorun files with the approved head, so the approval does not hold", "producer", finalizeName, "approved_head", approval.TaskHead, "cause", err)
 			uncompared = fmt.Sprintf("; the approval at head %s could not be compared with the task head: %v, so it must be given again with `lym loom autorun-approve`", approval.TaskHead, err)
-		case len(autorunfiles.Touched(since)) == 0 && listsEvery(approval.Paths, touched) && (approval.TaskHead == head || allRegularFiles(deps.WorktreeRoot, touched)):
+		case len(autorunfiles.Touched(since)) == 0 && !sharesPath(since, touched) && listsEvery(approval.Paths, touched) && (approval.TaskHead == head || allRegularFiles(deps.WorktreeRoot, touched)):
 			logger.Info("landingshed: the operator approved the change's autorun files as they stand", "producer", finalizeName, "files", touched, "approved_head", approval.TaskHead)
 			return nil
 		}
@@ -120,7 +108,7 @@ func (fz *Finalize) autorunStop(ctx context.Context) *ending {
 	for i, path := range touched {
 		quoted[i] = strconv.Quote(path)
 	}
-	return halt(ctx, finalizeName, fmt.Sprintf("the change adds or changes %s, which an editor, direnv, Claude Code or Codex runs or obeys on its own when it opens or enters the directory or starts a session there, outside every confinement, and the operator has not approved them as they stand%s; way forward: the operator reviews each in the task worktree %s and, to land them, runs `lym loom autorun-approve` there from a host shell, or removes the change to them from the task branch; then `lym loom resume`", strings.Join(quoted, ", "), uncompared, deps.WorktreeRoot))
+	return halt(ctx, finalizeName, fmt.Sprintf("the change adds or changes %s, which an editor, direnv, Claude Code or Codex runs or obeys on its own when it opens or enters the directory or starts a session there, outside every confinement, and the operator has not approved them as they stand%s; a skill, agent or command file is listed when it or its skill declares hooks, MCP servers, a Codex notify command or a tool or permission grant beyond reading, holds an inline command, belongs to a plugin skill, is a link or a nested repository, or has a header or TOML that does not parse, and correcting text that does not parse clears the halt; way forward: the operator reviews each in the task worktree %s and, to land them, runs `lym loom autorun-approve` there from a host shell, or removes the change to them from the task branch; then `lym loom resume`", strings.Join(quoted, ", "), uncompared, deps.WorktreeRoot))
 }
 
 // listsEvery reports whether listed names every path of paths, without regard to case.
@@ -128,6 +116,11 @@ func listsEvery(listed, paths []string) bool {
 	return !slices.ContainsFunc(paths, func(path string) bool {
 		return !slices.ContainsFunc(listed, func(name string) bool { return strings.EqualFold(name, path) })
 	})
+}
+
+// sharesPath reports whether a and b hold a path in common.
+func sharesPath(a, b []string) bool {
+	return slices.ContainsFunc(a, func(path string) bool { return slices.Contains(b, path) })
 }
 
 // allRegularFiles reports whether each of paths is a regular file in the worktree at root; an unreadable path is not.
