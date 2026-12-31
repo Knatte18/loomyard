@@ -86,8 +86,8 @@ func TestAHubsProgramsStartInItsCampWhichComesBackWhenItDies(t *testing.T) {
 	if err := tentengine.EnsureCamp(t.Context(), geometry); err != nil || daemonOf(t, hub) != first {
 		t.Errorf("EnsureCamp() with the camp up = %v; want nil and the same camp", err)
 	}
-	if out := status(t, prime); !strings.Contains(out, `"state":"running"`) || !strings.Contains(out, `"problems":[]`) || !strings.Contains(out, `"waiting":[]`) {
-		t.Errorf("lym tent status = %s; want a running camp and nothing that waits", out)
+	if out := status(t, prime); !strings.Contains(out, `"state":"running"`) || !strings.Contains(out, `"problems":[]`) || !strings.Contains(out, `"waiting":[]`) || !strings.Contains(out, `"outside":[]`) {
+		t.Errorf("lym tent status = %s; want a running camp, nothing that waits and no agent outside", out)
 	}
 
 	if err := proc.KillPID(first); err != nil {

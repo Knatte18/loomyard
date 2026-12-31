@@ -1,4 +1,4 @@
-// agenttent.go says what each kind of agent of a run may write, and builds the start of one in a tent from it.
+// agenttent.go says what each kind of agent may write, and builds the start of one in a tent from it.
 
 package hubgeom
 
@@ -50,9 +50,11 @@ type agentAccess struct {
 	// writesCode is whether it may write the whole code worktree, and so commit there.
 	writesCode bool
 	folders    []agentFolder
+	// outsideRuns is whether it works in no run, as the orch does.
+	outsideRuns bool
 }
 
-// agentAccesses holds the kinds of agent that work in a run, each with what it may write.
+// agentAccesses holds the kinds of agent, each with what it may write.
 // A kind that is not here starts in no tent.
 var agentAccesses = map[agentconfig.Role]agentAccess{
 	agentconfig.RoleDarn:             {writesCode: true, folders: []agentFolder{landingFolder, frictionFolder, markersFolder}},
@@ -80,6 +82,13 @@ var agentAccesses = map[agentconfig.Role]agentAccess{
 	agentconfig.RoleAnswerer:          {},
 	agentconfig.RoleTackler:           {},
 	agentconfig.RolePiecer:            {},
+
+	agentconfig.RoleOrch:      {outsideRuns: true, folders: []agentFolder{landingFolder}},
+	agentconfig.RoleAgent:     {outsideRuns: true, writesCode: true},
+	agentconfig.RoleTriage:    {outsideRuns: true},
+	agentconfig.RoleIntake:    {outsideRuns: true},
+	agentconfig.RoleBoardTidy: {outsideRuns: true},
+	agentconfig.RoleFriction:  {outsideRuns: true},
 }
 
 // paths returns the folders of l's worktree that f names.
@@ -114,7 +123,7 @@ func (f agentFolder) paths(l *lymcwd.Location) ([]string, error) {
 	panic(fmt.Sprintf("hubgeom: no agent folder %d", f))
 }
 
-// AgentTents settles l's worktree for the agents of a run in it, and implements shuttleengine.Tents.
+// AgentTents settles l's worktree for the agents that start in it, and implements shuttleengine.Tents.
 type AgentTents struct {
 	location *lymcwd.Location
 }
@@ -124,10 +133,16 @@ var _ shuttleengine.Tents = AgentTents{}
 // NewAgentTents returns the AgentTents of l's worktree.
 func NewAgentTents(l *lymcwd.Location) AgentTents { return AgentTents{location: l} }
 
+// Known reports whether an agent of kind can start in a tent.
+func (t AgentTents) Known(kind agentconfig.Role) bool {
+	_, known := agentAccesses[kind]
+	return known
+}
+
 // OfRun reports whether an agent of kind works in a run.
 func (t AgentTents) OfRun(kind agentconfig.Role) bool {
-	_, works := agentAccesses[kind]
-	return works
+	access, known := agentAccesses[kind]
+	return known && !access.outsideRuns
 }
 
 // PairCheck returns a check of l's worktree.
@@ -184,6 +199,7 @@ func (t AgentTents) Check(agent shuttleengine.TentAgent) error {
 // The tent can write what the agent's kind may, and carries the name that this process has from the agent's pane.
 // It gets the hub's environment variables, and of this process's own only those that lym and the engine need.
 // Those the engine needs come from this process alone.
+// The name is an orch's exactly when agent is one, since what lym runs outside for a tent follows its name.
 // The values pass in a file in envDir, a folder that this agent writes, which the start in the tent removes.
 func AgentTent(ctx context.Context, l *lymcwd.Location, agent shuttleengine.TentAgent, envDir string, program []string) ([]string, error) {
 	folders, err := agentTentFolders(l, agent)
@@ -193,6 +209,10 @@ func AgentTent(ctx context.Context, l *lymcwd.Location, agent shuttleengine.Tent
 	name, err := agentname.Parse(os.Getenv(agentname.StrandNameEnv))
 	if err != nil {
 		return nil, fmt.Errorf("the agent of a tent needs its name in %s: %w; way forward: start the agent through lym, which sets it", agentname.StrandNameEnv, err)
+	}
+	if agentname.MatchesRole(name.Role, agentname.RoleOrch) != (agent.Kind == agentconfig.RoleOrch) {
+		return nil, fmt.Errorf("an agent of the kind %q cannot start in a tent under the name %s, since an orch alone has an orch's name; "+
+			"way forward: start the agent under another name, or the orch with `lym beam start`", agent.Kind, name)
 	}
 	hubEnv, err := envconfig.LoadConfig(fabricengine.ConfigDirs(l))
 	if err != nil {

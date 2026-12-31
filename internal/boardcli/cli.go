@@ -587,14 +587,10 @@ Example:
 				}
 				fields := map[string]any{}
 				decodeErr := json.Unmarshal([]byte(args[0]), &fields)
-				if bodyFile != "" {
-					// Runs before the decode error is reported, so a "-" payload gets the stdin refusal.
-					if fields == nil {
-						fields = map[string]any{}
-					}
-					if err := applyBodyFile(fields, bodyFile, args[0], cmd.InOrStdin()); err != nil {
-						return outputError(out, err.Error())
-					}
+				// Runs before the decode error is reported, so a "-" payload gets the stdin refusal.
+				fields, err := applyUpsertBodyFile(fields, bodyFile, recordFile, args[0], cmd.InOrStdin())
+				if err != nil {
+					return outputError(out, err.Error())
 				}
 				if decodeErr != nil {
 					return outputError(out, fmt.Sprintf("invalid json: %v", decodeErr))
@@ -606,7 +602,7 @@ Example:
 				var record []byte
 				if recordFile != "" {
 					var err error
-					if record, err = readRecordFile(recordFile); err != nil {
+					if record, err = readRecordFile(recordFile, cmd.InOrStdin()); err != nil {
 						return outputError(out, err.Error())
 					}
 				}
@@ -631,7 +627,7 @@ Example:
 		},
 	}
 	upsertCmd.Flags().StringVar(&bodyFile, "body-file", "", `read the task's "body" from this file, or from stdin when "-"`)
-	upsertCmd.Flags().StringVar(&recordFile, "record-file", "", "replace the entry's stored decision record with this file in the same write; a path only, stdin is not read")
+	upsertCmd.Flags().StringVar(&recordFile, "record-file", "", `replace the entry's stored decision record with this file, or with stdin when "-", in the same write`)
 
 	// A typo'd wrapper (e.g. "taks") errors;
 	// an absent or empty tasks array also errors (nothing to upsert is a mistake).

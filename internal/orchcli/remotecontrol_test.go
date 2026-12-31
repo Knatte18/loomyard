@@ -306,10 +306,13 @@ func TestPaneStrandAmong(t *testing.T) {
 	tests := []struct {
 		name           string
 		pid            int
+		tentOf         string
 		firstErr       error
 		wantStrand     string
 		wantUnreadable bool
 	}{
+		{name: "TentOfTheSecondHubsOrch", pid: 30, tentOf: "oth:orch", firstErr: errors.New("no listing"), wantStrand: "oth:orch"},
+		{name: "TentOfNoLiveStrand", pid: 30, tentOf: "oth:gone:darn"},
 		{name: "PaneOfTheSecondHub", pid: 20, wantStrand: "oth:orch"},
 		{name: "PaneOfTheSecondHubBehindAnUnreadableFirst", pid: 20, firstErr: errors.New("no listing"), wantStrand: "oth:orch"},
 		{name: "NoPane", pid: 30},
@@ -326,7 +329,7 @@ func TestPaneStrandAmong(t *testing.T) {
 			}
 			noParent := func(int) (int, bool) { return 0, false }
 
-			strand, unreadable := paneStrandAmong(tt.pid, []string{"first", "second"}, hubStrands, noParent)
+			strand, unreadable := paneStrandAmong(tt.pid, []string{"first", "second"}, hubStrands, noParent, tt.tentOf)
 
 			if strand != tt.wantStrand || (unreadable != "") != tt.wantUnreadable {
 				t.Errorf("paneStrandAmong(%d) = (%q, %q); want strand %q, unreadable %v", tt.pid, strand, unreadable, tt.wantStrand, tt.wantUnreadable)

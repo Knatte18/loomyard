@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -45,5 +46,14 @@ func TestACallFromATentStartsNoTierOutsideOne(t *testing.T) {
 	// The run files of such a call lie where no tent can write.
 	if key := callKeyDir(frontCall{location: own, verb: verbTest, dir: own.WorktreePath()}); strings.HasPrefix(key, own.WorktreePath()+string(os.PathSeparator)) {
 		t.Errorf("callKeyDir() of a call from a tent = %q; want a folder outside the worktree", key)
+	}
+
+	// An orch's calls reach each worktree of its hub, and still no repository inside one.
+	t.Setenv(agentname.DoorEnv, hubgeom.HubDoorMark(hub))
+	if err := hubgeom.CheckDoorWorktree(own); err != nil {
+		t.Errorf("CheckDoorWorktree() of a worktree in the orch's hub = %v; want nil", err)
+	}
+	if err := hubgeom.CheckDoorWorktree(nested); err == nil {
+		t.Error("CheckDoorWorktree() of a repository inside a worktree of the orch's hub = nil; want a refusal")
 	}
 }

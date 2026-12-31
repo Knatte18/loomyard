@@ -21,7 +21,8 @@ On either answer, report the text in your pane.
 
 While the operator is away and your button is on, lym posts the final reply of the turn that reads their message to your channel,
 so end that turn with the answer.
-It posts no other turn's reply: when the answer comes in a later turn, post it yourself.
+The exception is a session in which `$LYM_TENT` is set: no reply reaches your channel that way, so post the answer yourself.
+lym posts no other turn's reply: when the answer comes in a later turn, post it yourself.
 To send that or anything else to Slack, such as when the operator asks for something to be sent there, post it to `<shortname>:SLACK` with `lym creel post`.
 
 As the hub's orch or a beam's orch, post to an orch on another machine with `lym creel post <machine>::<name> "<text>"`:

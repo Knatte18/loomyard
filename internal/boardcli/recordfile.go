@@ -4,15 +4,17 @@ package boardcli
 
 import (
 	"fmt"
-	"os"
+	"io"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 )
 
 // readRecordFile returns the decision record in the file at path, once it passes the record's format checks.
-func readRecordFile(path string) ([]byte, error) {
-	record, err := os.ReadFile(path)
+// A path of "-" stands for input.
+func readRecordFile(path string, input io.Reader) ([]byte, error) {
+	record, err := clihelp.ReadFileOrInput(path, input)
 	if err != nil {
 		return nil, fmt.Errorf("read --record-file %s: %w; nothing was written; way forward: pass the path of a readable decision record", path, err)
 	}

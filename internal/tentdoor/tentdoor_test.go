@@ -62,6 +62,7 @@ func TestJudgeAdmitsAnAgentsOwnWorkAlone(t *testing.T) {
 		darn    = "ly:mine:darn"
 		arbiter = "ly:mine:arbiter"
 		triage  = "ly:triage"
+		orch    = "ly:orch"
 	)
 	tests := []struct {
 		name string
@@ -101,13 +102,25 @@ func TestJudgeAdmitsAnAgentsOwnWorkAlone(t *testing.T) {
 		{name: "AKeeperOfTheBoard", caller: triage, words: []string{"board", "set-status", `{"slug":"theirs","status":null}`},
 			want: []string{"board", "set-status", `{"slug":"theirs","status":null}`}},
 		{name: "AFileToRead", words: []string{"board", "upsert", `{"slug":"new"}`, "--body-file", "/etc/passwd"}, wantRefusal: "/etc/passwd"},
-		{name: "AFileThatNoTentMayGive", words: []string{"board", "upsert", `{"slug":"mine"}`, "--record-file=-"}, wantRefusal: "--record-file"},
+		{name: "AFileOfAnOrchAlone", words: []string{"board", "upsert", `{"slug":"mine"}`, "--record-file=-"}, wantRefusal: "--record-file"},
+		{name: "ATaskByAHelperThatKeepsNoBoard", caller: "ly:friction", words: []string{"board", "upsert", `{"slug":"mine"}`}, wantRefusal: `"mine"`},
 
 		{name: "TheCallersOwnTask", caller: arbiter, words: []string{"loom", "circling", "accept", "mine"}, want: []string{"loom", "circling", "accept", "mine"}},
 		{name: "AnotherTasksRun", caller: arbiter, words: []string{"loom", "circling", "accept", "theirs"}, wantRefusal: "not your own task"},
 		{name: "ACommandOfAnotherRole", words: []string{"loom", "circling", "accept", "mine"}, wantRefusal: "the role darn"},
-		{name: "ARunsCommandFromNoRun", caller: triage, words: []string{"gate", "test"}, wantRefusal: "the role triage"},
-		{name: "AnOrch", caller: "ly:mine:orch", words: []string{"loom", "output-paths"}, wantRefusal: "the role orch"},
+		{name: "AGateOfAHelperThatBuildsNothing", caller: triage, words: []string{"gate", "test"}, wantRefusal: "the role triage"},
+		{name: "AGateOfAHelperThatWritesCode", caller: "ly:agent", words: []string{"gate", "test"}, want: []string{"gate", "test"}},
+		{name: "AnOrchsCommand", words: []string{"beam", "land", "mine"}, wantRefusal: "the role darn"},
+
+		{name: "AnOrchOnAnyRunOfItsHub", caller: orch, words: []string{"loom", "circling", "accept", "theirs"}, want: []string{"loom", "circling", "accept", "theirs"}},
+		{name: "AnOrchsGateInAnyWorktree", caller: orch, words: []string{"gate", "test", "-C", other}, want: []string{"gate", "test", "--dir=" + other}},
+		{name: "AnOrchsGateOutsideItsHub", caller: orch, words: []string{"gate", "test", "-C", "../.."}, wantRefusal: "outside your hub"},
+		{name: "AnOrchOnAnyEntry", caller: orch, words: []string{"board", "upsert", `{"slug":"theirs"}`, "--record-file=-"},
+			want: []string{"board", "upsert", "--record-file=-", `{"slug":"theirs"}`}},
+		{name: "AFileAnOrchNames", caller: orch, words: []string{"orch", "rules", "--from", "/etc/passwd"}, wantRefusal: "/etc/passwd"},
+		{name: "AFlagOfTheOperatorAlone", caller: orch, words: []string{"adopt", "--take-hold", "root"}, wantRefusal: "ask the operator"},
+		{name: "AnOrchsConfigWrite", caller: orch, words: []string{"config", "landing", "--set", "deploy=x"}, wantRefusal: "ask the operator"},
+		{name: "AnOrchsPush", caller: orch, words: []string{"fabric", "git-push", "--", "origin", "main"}, wantRefusal: "ask the operator"},
 		{name: "ACommandOffTheList", words: []string{"fabric", "push"}, wantRefusal: "not one of the commands"},
 		{name: "TheDoormanItself", words: []string{"tent", "doorman", "loom", "output-paths"}, wantRefusal: "not one of the commands"},
 		{name: "AFlagOffTheList", words: []string{"loom", "output-paths", "--json"}, wantRefusal: "unknown flag"},
@@ -131,7 +144,11 @@ func TestJudgeAdmitsAnAgentsOwnWorkAlone(t *testing.T) {
 			if tt.gatesOutside {
 				dirs = gatesOut
 			}
-			got, err := tentdoor.Judge(tentdoor.Caller{Name: name, Worktrees: []string{own, records}, Dir: tt.dir}, tt.words, tentdoor.Facts{
+			roots := []string{own, records}
+			if tt.caller == orch {
+				roots = []string{hub}
+			}
+			got, err := tentdoor.Judge(tentdoor.Caller{Name: name, Roots: roots, Dir: tt.dir}, tt.words, tentdoor.Facts{
 				GatesInTents: func() (bool, error) {
 					switches, err := tentconfig.LoadConfig(dirs)
 					return switches.Gates, err
@@ -176,7 +193,9 @@ func TestLeavingTurnsWhatACallReadsIntoItsInput(t *testing.T) {
 		{name: "ACallThatReadsWithAFlag", words: []string{"loom", "validate-plan", "--overlay"}, want: []string{"loom", "validate-plan", "--overlay=true"}, wantInput: "typed"},
 		{name: "ASwitchByItsNumber", words: []string{"loom", "validate-plan", "--overlay=1"}, want: []string{"loom", "validate-plan", "--overlay=1"}, wantInput: "typed"},
 		{name: "AFileThatIsNotThere", words: []string{"board", "upsert", "{}", "--body-file", body + ".gone"}, wantRefused: true},
-		{name: "AFlagNoTentMayGive", words: []string{"board", "upsert", "{}", "--record-file", body}, wantRefused: true},
+		{name: "AFlagNoTentMayGive", words: []string{"selfreport", "create", "A bug", "--attach", body}, wantRefused: true},
+		{name: "TwoFiles", words: []string{"board", "upsert", "{}", "--record-file", body, "--body-file", body}, wantRefused: true},
+		{name: "ASwitchNoTentMayGiveWithNoValue", words: []string{"adopt", "--take-hold"}, wantRefused: true},
 		{name: "ARead", words: []string{"board", "list"}},
 		{name: "Help", words: []string{"gate", "test", "--help"}},
 		{name: "AMistypedFlag", words: []string{"gate", "test", "--teir=1"}},

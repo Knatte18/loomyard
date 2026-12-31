@@ -4,6 +4,7 @@
 //
 // `lym tent status` runs from any worktree of the hub and changes nothing.
 // Its envelope carries the hub's switches, the camp, what waits for the operator's yes and what stops a tent.
+// It also names the agents that run outside a tent on this machine, or may, each with the reason.
 // Only the operator sets the switches, with `lym config tent`, and only the operator says yes, to tenter itself,
 // so the group has no verb for either.
 //
@@ -18,12 +19,16 @@
 // The label's hub and worktree must be those of the folder the tent was started in.
 // The process then goes on as the command itself, named as that agent and marked with `agentname.DoorEnv`,
 // so a call starts one lym outside and not two.
+// The mark holds the worktree whose code the agent may have run, and for an orch its whole hub.
+// What a command of an orch starts and leaves running, such as a dobby or a run's driver, inherits the mark.
 //
 // Tenter stops the command when the call is cut off or its tent ends.
 // A gate run that has detached goes on all the same, and the next call joins it.
 package tentcli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -43,8 +48,8 @@ func Command() *cobra.Command {
 		Long: `tent shows how the tents of the hub stand. A tent is where tenter, a program of
 its own, runs another program so that it sees only what a policy opens.
 With tent.gates on, the tests, builds and verify lines that lym runs start in one.
-With tent.agents naming kinds of agent, the agents of a run that are of those
-kinds do too. Linux only.`,
+With tent.agents naming kinds of agent, the agents of those kinds do too: those of
+a run, the orch and its helpers. Linux only.`,
 		RunE: clihelp.GroupRunE,
 	}
 	tent.AddCommand(statusCmd(), agentCmd())
@@ -63,6 +68,11 @@ Prints the switches of the tent config, how the hub's camp stands on this
 machine, what waits for your yes with the command to run and where, and what
 stops a tent from starting, each with its way forward. The words under asked
 are those of the agents that ask. Writes nothing; any caller may run it.
+
+Under outside stands each agent that runs outside a tent on this machine, with
+its kind, the name tent.agents takes for it, and why it is outside. An agent
+with no readable run record is listed with no kind, since lym cannot tell
+whether it is in a tent. A Codex session of lym shuttle open is not listed.
 
 A login, or a command the tents may have run outside, is listed once a start or
 a renewal of the camp has failed for it. It stays listed after the yes until lym
@@ -91,11 +101,17 @@ Example:
 				return fail(err)
 			}
 			status := tentengine.ReadStatus(ctx, hubgeom.TentGeometry(location.HubPath))
+			outside, err := agentsOutside(location.HubPath)
+			if err != nil {
+				status.Problems = append(status.Problems, fmt.Sprintf("the agents outside a tent are not all listed: %v; "+
+					"way forward: mend what it names, and run `lym tent status` again", err))
+			}
 			clihelp.SetExit(ctx, output.Ok(out, map[string]any{
 				"switches": map[string]any{tentconfig.GatesKey: switches.Gates, tentconfig.AgentsKey: switches.Agents, tentconfig.OutsideTiersKey: switches.OutsideTiers},
 				"camp":     status.Camp,
 				"waiting":  status.Waiting,
 				"problems": status.Problems,
+				"outside":  outside,
 			}))
 			return nil
 		},

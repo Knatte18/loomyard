@@ -363,8 +363,8 @@ func TestStart_NoStrandLaunchesAndSpawnsWatcher(t *testing.T) {
 	if spec.Model != "opus" || spec.Effort != "high" {
 		t.Errorf("model/effort = %q/%q; want opus/high", spec.Model, spec.Effort)
 	}
-	if len(spec.OutputFiles) != 1 || filepath.Dir(spec.OutputFiles[0]) != h.cli.paths.Dir || !strings.HasSuffix(spec.OutputFiles[0], ".never") {
-		t.Errorf("output files = %v; want one session-*.never sentinel under %s", spec.OutputFiles, h.cli.paths.Dir)
+	if len(spec.OutputFiles) != 1 || filepath.Dir(spec.OutputFiles[0]) != h.cli.paths.HandoffsDir || !strings.HasSuffix(spec.OutputFiles[0], ".never") {
+		t.Errorf("output files = %v; want one session-*.never sentinel under %s", spec.OutputFiles, h.cli.paths.HandoffsDir)
 	}
 
 	// An existing strand is not listed in these rows unless strands says so, and the fixed name addresses creel either way.
@@ -1246,15 +1246,23 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		},
 		{
 			name: "a session with no transcript here launches fresh from the last note with the carry-over, names the id it gave up and says so", recorded: "old-id", note: true, resumeErr: noTranscriptErr, carried: 2,
-			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id", wantAbandoned: "old-id", wantWarning: freshLaunchNote("old-id", 2),
+			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id", wantAbandoned: "old-id",
+			wantWarning: freshLaunchNote(abandonedFor("old-id", noTranscriptErr), 2),
 		},
 		{
 			name: "a session with no transcript here and no note launches the start stencil", recorded: "old-id", resumeErr: noTranscriptErr,
-			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceFresh, wantSaved: "minted-id", wantAbandoned: "old-id", wantWarning: freshLaunchNote("old-id", 0),
+			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceFresh, wantSaved: "minted-id", wantAbandoned: "old-id",
+			wantWarning: freshLaunchNote(abandonedFor("old-id", noTranscriptErr), 0),
+		},
+		{
+			name: "a session of a tent whose orch now starts outside one launches fresh from the last note", recorded: "old-id", note: true, resumeErr: needsTentErr,
+			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceLastHandoff, wantSaved: "minted-id", wantAbandoned: "old-id",
+			wantWarning: freshLaunchNote(abandonedFor("old-id", needsTentErr), 0),
 		},
 		{
 			name: "a start stencil says the operator is away", recorded: "old-id", resumeErr: noTranscriptErr, away: true,
-			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceFresh, wantSaved: "minted-id", wantAbandoned: "old-id", wantWarning: freshLaunchNote("old-id", 0),
+			wantStarts: 2, wantResumeID: "old-id", wantSource: orchengine.SourceFresh, wantSaved: "minted-id", wantAbandoned: "old-id",
+			wantWarning: freshLaunchNote(abandonedFor("old-id", noTranscriptErr), 0),
 		},
 		{
 			name: "a restart pointer says the operator is away", strands: corpse, recorded: recordedTestSessionID, away: true,
@@ -1393,6 +1401,9 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 
 // noTranscriptErr is a resume refusal for a session this machine holds no transcript of.
 var noTranscriptErr = fmt.Errorf("shuttle: resume check: claudeengine: no transcript for that session: %w", shuttleengine.ErrNoTranscript)
+
+// needsTentErr is a resume refusal for a session that began in a tent.
+var needsTentErr = fmt.Errorf("shuttle: resume check: %w", shuttleengine.ErrResumeNeedsTent)
 
 func TestStart_ResumeOverALiveHolder(t *testing.T) {
 	tiergate.Require(t, 0)

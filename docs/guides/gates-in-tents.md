@@ -1,6 +1,6 @@
 # Running gates and agents in tents
 
-`tent.gates` puts what lym runs of an agent's code in tents, and `tent.agents` [the agents of a run](#run-the-agents-of-a-run-in-tents).
+`tent.gates` puts what lym runs of an agent's code in tents, and `tent.agents` [the agents of a run](#run-the-agents-of-a-run-in-tents) and [the orch and its helpers](#run-the-orch-and-its-helpers-in-tents).
 
 With `tent.gates` on, the tests, builds and verify lines that lym runs on this machine start in tents of `tenter`.
 They then see only what the hub's policy opens.
@@ -70,6 +70,8 @@ Any other command is refused with its way forward.
   It runs when the work lands, or when an orch or you run it.
 - A gate goes out for the agent's own worktree alone.
   One for another worktree is refused, a repository inside the agent's own included.
+- An orch in a tent is the exception to the last two:
+  it may run every tier, in every worktree of its hub.
 - A gate that runs on after its call has ended is not stopped by `tenter up` or by the end of the agent's tent.
   The same command joins it again.
 - After an update of `tenter`, `lym` runs `tenter up` itself, once no command runs outside for a tent.
@@ -123,9 +125,9 @@ To turn it off, run `lym config tent --set agents='[]'`.
 
 - An agent that cannot start in a tent stops the run, and the stop says why.
 - A run with a Codex seat stops at that seat's start while the list names any kind, since `tenter` has no pack for Codex.
-- A kind that is no part of a run, such as `orch`, does not start at all while the list names it.
 - A conversation that began in a tent is resumed only in one.
   After you take its kind off the list, its run needs a new session.
+  The orch then starts a new session by itself, from its last handoff.
 - End a session that began outside a tent before you name its kind:
   a resume by `lym reed` replays the line the session was started with.
 - While the list names a kind, `shuttle.run_dir` must be empty or lie under `.lym`.
@@ -134,6 +136,30 @@ To turn it off, run `lym config tent --set agents='[]'`.
   It checks the links again when a run in a tent ends and before its gates, before each verify reads its record,
   before `lym reed` replays a stored line,
   and at the start of `lym gate test`, `card-verify` and `red-first`.
+
+### Run the orch and its helpers in tents
+
+The same list takes the agents outside the runs, each by its own name:
+`orch`, `agent` (your own agent), `triage`, `intake`, `board-tidy` and `friction`.
+It takes the policy and the packs above, and each kind starts in a tent at its next start.
+
+- `agent` can write the code worktree it works in.
+  The orch can write the folder of its handoffs and `_lym/landing` of its own worktree,
+  where a beam's change description lies, and the others only their own output.
+- The orch's commands over the board, beams and runs go out through the door, for any run of its hub.
+  What they start runs outside its tent: a run's agents are confined only when the list names their kinds too.
+- Some commands are yours while the orch is in a tent:
+  `lym config`, `lym fabric git-push`, `lym ide` and `lym adopt --take-hold`.
+  The orch is told to ask you.
+- Two steps of the orch are untried from a tent:
+  reading a pane with `tmux capture-pane`, and the `git fetch` of a beam's archive tags.
+- While you are away, the replies of an orch in a tent do not reach Slack.
+  Creel takes no command run outside a tent for the orch itself.
+  Mail the orch sends by hand, and what you send it from Slack, work as before.
+
+`lym tent status` lists under `outside` each agent that runs outside a tent on this machine, and why.
+It lists an agent with no readable run record too, though it cannot tell whether that one is in a tent,
+and it does not list a Codex session of `lym shuttle open`.
 
 ### What a tent does not stop
 

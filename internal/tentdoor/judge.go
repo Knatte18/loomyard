@@ -18,24 +18,43 @@ import (
 	"github.com/Knatte18/loomyard/internal/tentconfig"
 )
 
-// askParent is the way forward for a call the caller has no right to.
-const askParent = "way forward: ask your parent for it with `lym creel post --parent --expect-reply \"<what you need and why>\"`"
-
 // Caller is the agent whose tent sends a call, as the outside has made it out.
 type Caller struct {
 	Name agentname.Name
-	// Worktrees are the folders of the agent's own code and records worktrees, with their links followed.
-	Worktrees []string
+	// Roots are the folders whose paths the agent may name, with their links followed:
+	// its own code and records worktrees, and for an orch the folder of its hub.
+	Roots []string
 	// Dir is the folder the call is made in, with its links followed.
 	Dir string
 }
 
-// owns reports whether path, whose links are followed, is one of the caller's worktrees or lies in one.
+// IsOrch reports whether the caller is an orch.
+func (c Caller) IsOrch() bool {
+	return agentname.MatchesRole(c.Name.Role, agentname.RoleOrch)
+}
+
+// owns reports whether path, whose links are followed, is one of the caller's roots or lies in one.
 func (c Caller) owns(path string) bool {
-	return slices.ContainsFunc(c.Worktrees, func(root string) bool {
+	return slices.ContainsFunc(c.Roots, func(root string) bool {
 		relative, err := filepath.Rel(root, path)
 		return err == nil && filepath.IsLocal(relative)
 	})
+}
+
+// ground names the caller's roots in a refusal.
+func (c Caller) ground() string {
+	if c.IsOrch() {
+		return "your hub"
+	}
+	return "your own worktree"
+}
+
+// ask is what the caller does about a call it has no right to.
+func (c Caller) ask() string {
+	if c.IsOrch() {
+		return "ask the operator to run it in a shell outside any lym session"
+	}
+	return "ask your parent for it with `lym creel post --parent --expect-reply \"<what you need and why>\"`"
 }
 
 // Facts are what the judge reads of the hub, each only when a call needs it.
@@ -51,21 +70,25 @@ type Facts struct {
 func Judge(caller Caller, words []string, facts Facts) ([]string, error) {
 	row, rest, found := findRow(words)
 	if !found {
-		return nil, fmt.Errorf("tent: `lym %s` is not one of the commands that leave a tent; way forward: run it in the tent as it is, and when it does not work there, "+
-			"ask your parent to run it with `lym creel post --parent --expect-reply \"<what you need and why>\"`", strings.Join(words[:min(len(words), 2)], " "))
+		return nil, fmt.Errorf("tent: `lym %s` is not one of the commands that leave a tent; way forward: run it in the tent as it is, and when it does not work there, %s",
+			strings.Join(words[:min(len(words), 2)], " "), caller.ask())
 	}
 	if !row.roles.admits(caller.Name) {
-		return nil, fmt.Errorf("tent: the role %s may not use `lym %s`; %s", caller.Name.Role, row.Command, askParent)
+		return nil, fmt.Errorf("tent: the role %s may not use `lym %s`; way forward: %s", caller.Name.Role, row.Command, caller.ask())
 	}
 	read, err := readCall(row, rest)
 	if err != nil {
 		return nil, fmt.Errorf("tent: `lym %s`: %w; way forward: give only flags that leave a tent, which `lym %s --help` describes", row.Command, err, row.Command)
 	}
-	if err := read.refusedFlag(); err != nil {
+	most := Open
+	if caller.IsOrch() {
+		most = OrchOnly
+	}
+	if err := read.refusedFlag(most); err != nil {
 		return nil, err
 	}
 	if !caller.owns(caller.Dir) {
-		return nil, fmt.Errorf("tent: `lym %s` was called in %s, which lies outside your own worktree; way forward: call it in your own worktree", row.Command, caller.Dir)
+		return nil, fmt.Errorf("tent: `lym %s` was called in %s, which lies outside %s; way forward: call it in %[3]s", row.Command, caller.Dir, caller.ground())
 	}
 	if row.RunsCode {
 		inTents, err := facts.GatesInTents()
@@ -135,13 +158,16 @@ func (c call) judgeValue(caller Caller, facts Facts, dir, what string, kind Kind
 		}
 		path, err := followed(dir, value)
 		if err != nil {
-			return refuse(fmt.Sprintf("%q cannot be told to lie in your own worktree: %v", value, err), "name the path without links and without .. in its middle")
+			return refuse(fmt.Sprintf("%q cannot be told to lie in %s: %v", value, caller.ground(), err), "name the path without links and without .. in its middle")
 		}
 		if !caller.owns(path) {
-			return refuse(fmt.Sprintf("%q lies outside your own worktree", value), "name a path in your own worktree")
+			return refuse(fmt.Sprintf("%q lies outside %s", value, caller.ground()), "name a path in "+caller.ground())
 		}
 		return nil
 	case OwnSlug:
+		if caller.IsOrch() {
+			return c.judgeValue(caller, facts, dir, what, Word, value)
+		}
 		if value != caller.Name.Slug {
 			return refuse(fmt.Sprintf("%q is not your own task", value), "leave the slug out, or name "+caller.Name.Slug)
 		}
@@ -154,13 +180,11 @@ func (c call) judgeValue(caller Caller, facts Facts, dir, what string, kind Kind
 		return nil
 	case Entry, Entries:
 		return c.judgeEntries(caller, facts, kind, value)
-	case Refused:
-		return c.refusedFlag()
 	}
 	panic(fmt.Sprintf("tentdoor: %s has the kind %d, which is not judged", what, kind))
 }
 
-// judgeEntries refuses the JSON payload of an agent of a run that names another task's or project's entry.
+// judgeEntries refuses a JSON payload that names another task's or project's entry, unless the caller keeps the board.
 func (c call) judgeEntries(caller Caller, facts Facts, kind Kind, payload string) error {
 	// A map keeps the exact names of the keys, as the board reads them; a struct would take "SLUG" for "slug".
 	var object map[string]any
@@ -189,7 +213,7 @@ func (c call) judgeEntries(caller Caller, facts Facts, kind Kind, payload string
 				return fmt.Errorf("tent: the board cannot be read: %w; way forward: run the same command again", err)
 			}
 			if exists && found.Kind != boardengine.KindNote && found.Slug != caller.Name.Slug {
-				return fmt.Errorf("tent: `lym %s` would change %q, which is neither a note nor your own task; %s", c.row.Command, found.Slug, askParent)
+				return fmt.Errorf("tent: `lym %s` would change %q, which is neither a note nor your own task; way forward: %s", c.row.Command, found.Slug, caller.ask())
 			}
 		}
 	}

@@ -130,7 +130,7 @@
 // The release queue is the order in which its parent starts tasks.
 //
 // `upsert --body-file <path>` reads `body` from a file, or from stdin when the path is `-`.
-// `upsert --record-file <path>` also replaces an existing entry's stored decision record, from a file path only.
+// `upsert --record-file <path>` also replaces an existing entry's stored decision record, in the same two ways.
 // A file that fails the record checks writes nothing.
 //
 // `get --body` writes the entry's body alone, and `get --record` its stored decision record alone, both verbatim.

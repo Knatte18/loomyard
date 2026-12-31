@@ -40,6 +40,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackdeploy"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/tentengine"
 )
 
 // relayReexecLockWait is how long a relay that re-executed onto a replaced binary waits for the lock its old image released.
@@ -206,7 +207,9 @@ func liveHubGeometries() ([]slackengine.Geometry, error) {
 // hubPaneCaller describes this process for the pane check, against the strands of the hub at hubPath.
 func hubPaneCaller(hubPath string) paneCaller {
 	strands, err := creelcli.HubStrands(hubPath)
+	tentOf, _ := tentengine.DoorLabel(os.Getpid())
 	return paneCaller{
+		TentOf:     tentOf,
 		PID:        os.Getpid(),
 		Strands:    strands,
 		StrandsErr: err,

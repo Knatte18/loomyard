@@ -66,9 +66,11 @@
 // and a claim never raises a pane's privilege: a program name is accepted from an orch strand's pane only.
 // A command that tenter runs outside a tent for the agent in it stands in no pane.
 // It is that agent's strand, by the label tenter gave the command's process, which no agent in a tent can reach.
-// An orch's name counts for nothing there, since an orch runs in no tent.
-// PaneOf and IsOrchStrand let a caller outside the daemon decide a pane as the daemon does.
-// They decide a pane alone, and know no command outside a tent.
+// An orch's name counts for nothing there, since a process outside every tent can forge that label.
+// So a command run outside for an orch in a tent sends as a program or not at all.
+// The orch's own calls to creel run inside its tent, and so in its pane, and send as the orch.
+// CallerStrand and IsOrchStrand let a verb outside the daemon tell which strand it runs for.
+// CallerStrand takes the label for an orch too, so it guards against mistakes alone.
 // A process in no known pane is EXTERNAL, and is refused when a live strand's pane process is unknown.
 // Off Linux identity is the environment alone.
 // Bound: any process of the operator's user that runs a verb outside a strand pane posts as EXTERNAL.

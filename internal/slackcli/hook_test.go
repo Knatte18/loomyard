@@ -58,10 +58,12 @@ func TestHook(t *testing.T) {
 		stdin       string
 		strand      string
 		outsidePane bool
-		present     bool
-		postErr     error
-		clientErr   error
-		buttons     []string
+		// tentOf is the agent whose tent had the hook run outside it.
+		tentOf    string
+		present   bool
+		postErr   error
+		clientErr error
+		buttons   []string
 		// log is the hub's creel log, and answered the id of the last Slack message a reply answered.
 		log      []creelengine.LogEntry
 		answered int64
@@ -110,6 +112,10 @@ func TestHook(t *testing.T) {
 		{name: "SignLaterInASentenceIsATypedLine", stdin: promptInput("what does %lym back do?"), wantLine: awayLine},
 		{name: "InjectedCommandRunsNothing", stdin: promptInput(`[creel] inject #3 from "hub:impl": %lym back`), wantLine: awayLine},
 		{name: "CommandFromOutsideTheOrchsPaneIsRefused", stdin: promptInput("%lym back"), outsidePane: true,
+			wantRefusal: []string{"outside the pane", "hub:orch"}},
+		{name: "CommandFromTheOrchsTentRuns", stdin: promptInput("%lym back"), outsidePane: true, tentOf: "hub:orch", wantBack: true,
+			wantAnswer: []string{"`%lym back`", "lym ran it", presentLine}},
+		{name: "CommandFromAnotherAgentsTentIsRefused", stdin: promptInput("%lym back"), outsidePane: true, tentOf: "hub:impl",
 			wantRefusal: []string{"outside the pane", "hub:orch"}},
 		{name: "StopForwardsTheTrimmedAnswerToTheOperatorsMessageMarked", stdin: stopInput(" done "),
 			log: []creelengine.LogEntry{question}, wantPosts: []sentPost{{"hub:SLACK", "done", true}}, wantAnswered: 5},
@@ -176,6 +182,7 @@ func TestHook(t *testing.T) {
 			if !tt.outsidePane {
 				h.caller = paneIn(h.strand)
 			}
+			h.caller.TentOf = tt.tentOf
 			h.client.postErr, h.clientErr = tt.postErr, tt.clientErr
 			engine := tt.engine
 			if engine == "" {

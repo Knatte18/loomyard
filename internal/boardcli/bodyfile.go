@@ -10,9 +10,26 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 )
 
-// stdinPath is the --body-file value that reads stdin.
-// It is also the payload argument spelling, and the two may not both name stdin.
+// stdinPath is the --body-file and --record-file value that reads stdin.
+// It is also the payload argument spelling, and at most one of the three may name stdin.
 const stdinPath = "-"
+
+// applyUpsertBodyFile returns fields with "body" read as applyBodyFile reads it, or unchanged when bodyFile is empty.
+// A nil fields is replaced by a new map when bodyFile names a file.
+// It refuses a call whose recordFile and either bodyFile or payloadArg are "-", before it reads anything.
+func applyUpsertBodyFile(fields map[string]any, bodyFile, recordFile, payloadArg string, stdin io.Reader) (map[string]any, error) {
+	if recordFile == stdinPath && (bodyFile == stdinPath || payloadArg == stdinPath) {
+		return nil, fmt.Errorf("only one of the payload, --body-file and --record-file can read stdin; " +
+			"nothing was written; way forward: pass the others as an argument or a file")
+	}
+	if bodyFile == "" {
+		return fields, nil
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	return fields, applyBodyFile(fields, bodyFile, payloadArg, stdin)
+}
 
 // applyBodyFile sets fields["body"] from the file named by bodyFile, or from stdin when bodyFile is "-".
 // payloadArg is the raw payload argument, and stdin cannot supply both it and the body.

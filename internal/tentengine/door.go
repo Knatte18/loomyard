@@ -68,7 +68,7 @@ func RunOutside(words []string, input io.Reader, stdout, stderr io.Writer) (int,
 // DoorLabel returns the label of the tent that tenter started the process pid outside for.
 // It reports false for any process that the door process of a camp did not start itself.
 // Another process of the user can make itself look like the door process.
-// So the label may tell who a caller is, and never that it is an orch.
+// So the label may tell who a caller is in a check against mistakes, and never proves an orch's authority.
 func DoorLabel(pid int) (label string, ok bool) {
 	parent, ok := proc.ParentPID(pid)
 	if !ok {

@@ -29,10 +29,12 @@ func Leaving(words []string, input *os.File) (out Outgoing, leaves bool, err err
 	if err != nil {
 		return Outgoing{}, false, nil
 	}
-	if err := read.refusedFlag(); err != nil {
+	// The tent does not know whose it is, so a flag of an orch alone is judged outside.
+	if err := read.refusedFlag(OrchOnly); err != nil {
 		return Outgoing{}, true, err
 	}
 
+	twoInputs := fmt.Errorf("tent: `lym %s` takes one input from inside a tent; way forward: give one file or the input, and what is left in a call of its own", row.Command)
 	readsInput, content := row.ReadsInput, ""
 	for i, flag := range read.flags {
 		switch flag.Kind {
@@ -48,13 +50,16 @@ func Leaving(words []string, input *os.File) (out Outgoing, leaves bool, err err
 				readsInput = true
 			case "":
 			default:
+				if content != "" {
+					return Outgoing{}, true, twoInputs
+				}
 				content = flag.value
 				read.flags[i].value = inputPath
 			}
 		}
 	}
 	if readsInput && content != "" {
-		return Outgoing{}, true, fmt.Errorf("tent: `lym %s` takes one input from inside a tent; way forward: give either the file or the input, not both", row.Command)
+		return Outgoing{}, true, twoInputs
 	}
 
 	out = Outgoing{Words: read.words(), Input: input}

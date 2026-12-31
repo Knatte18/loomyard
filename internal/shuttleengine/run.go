@@ -746,7 +746,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		Model:                spec.Model,
 		CarriedInstructions:  carried,
 		TranscriptCopied:     transcriptCopied,
-		ForkSubagents:        spec.ForkSubagents, ForkTargetDir: spec.ForkTargetDir, InTent: spec.InTent, Workdir: r.paneCwd,
+		ForkSubagents:        spec.ForkSubagents, ForkTargetDir: spec.ForkTargetDir, InTent: spec.InTent, TentKind: spec.tentKind(), Workdir: r.paneCwd,
 	}
 	state.recordWaiter()
 	if err := saveRunState(runDir, state); err != nil {

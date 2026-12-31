@@ -23,6 +23,10 @@ import (
 // an agent it names cannot start in a tent, or one of the run cannot start at all while it names any.
 var ErrTentRefused = errors.New("shuttle: the tent switch refuses the start")
 
+// ErrResumeNeedsTent matches the refusal to resume outside a tent a conversation that began in one.
+// A caller that may start the session's work over tells this refusal from every other by errors.Is.
+var ErrResumeNeedsTent = errors.New("shuttle: the session began in a tent and is resumed only in one")
+
 // tentRefusal is an error that matches ErrTentRefused and reads as its cause.
 type tentRefusal struct{ error }
 
@@ -133,10 +137,13 @@ type TentSessions interface {
 	StartedInTent(sessionID string) (bool, error)
 }
 
-// Tents settles the worktree of a run for the agents that start in it, in a tent or beside one.
+// Tents settles a worktree for the agents that start in it, in a tent or beside one.
 // Each error names its way forward.
 type Tents interface {
-	// OfRun reports whether an agent of kind works in a run, and so can start in a tent.
+	// Known reports whether an agent of kind can start in a tent.
+	Known(kind agentconfig.Role) bool
+	// OfRun reports whether an agent of kind works in a run.
+	// While the tent switch names any kind, a run starts no agent on an engine without tents.
 	OfRun(kind agentconfig.Role) bool
 	// SettlePair undoes, or refuses, what an earlier agent changed that a start outside its tent would act on.
 	SettlePair() error
@@ -188,20 +195,17 @@ func (r *Runner) judgeTent(spec Spec, engine Engine, engineName string) (bool, e
 	}
 	key := configengine.KeyName(tentconfig.ModuleName, tentconfig.AgentsKey)
 	listed := slices.Contains(r.cfg.TentAgents, kind)
-	if r.tents == nil || !r.tents.OfRun(kind) {
+	if r.tents == nil || !r.tents.Known(kind) {
 		if !listed {
 			return false, nil
 		}
 		return false, fmt.Errorf("shuttle: %s names %q, and lym cannot start that agent in a tent here; "+
 			"way forward: the operator takes %q off %s with `lym config tent`", key, kind, kind, key)
 	}
-	if r.cfg.RunDir != "" && !liesInDotLym(r.cfg.RunDir) {
-		return false, fmt.Errorf("shuttle: %s is %q, and while %s names an agent the runs lie under %s, where an agent cannot move them; "+
-			"way forward: clear the key with `lym config shuttle`", keyName("run_dir"), r.cfg.RunDir, key, lymdirs.DotLymDirName)
-	}
-	if _, can := engine.(TentSessions); !can {
-		return false, fmt.Errorf("shuttle: the %s agent of this run is on the engine %q, which has no pack in tenter, and %s is on; "+
-			"way forward: set that agent's model to one of another engine, or the operator empties %s with `lym config tent`", kind, engineName, key, key)
+	if listed || r.tents.OfRun(kind) {
+		if err := r.checkTentGround(kind, engine, engineName, key); err != nil {
+			return false, err
+		}
 	}
 	if err := r.tents.SettlePair(); err != nil {
 		return false, err
@@ -213,6 +217,20 @@ func (r *Runner) judgeTent(spec Spec, engine Engine, engineName string) (bool, e
 		return false, fmt.Errorf("shuttle: the %s agent does not start, since %s puts it in a tent: %w", kind, key, err)
 	}
 	return true, nil
+}
+
+// checkTentGround refuses a run folder that an agent in a tent could move, and an engine whose sessions run in no tent.
+// key is the full name of the tent switch.
+func (r *Runner) checkTentGround(kind agentconfig.Role, engine Engine, engineName, key string) error {
+	if r.cfg.RunDir != "" && !liesInDotLym(r.cfg.RunDir) {
+		return fmt.Errorf("shuttle: %s is %q, and while %s names an agent the runs lie under %s, where an agent cannot move them; "+
+			"way forward: clear the key with `lym config shuttle`", keyName("run_dir"), r.cfg.RunDir, key, lymdirs.DotLymDirName)
+	}
+	if _, can := engine.(TentSessions); !can {
+		return fmt.Errorf("shuttle: the %s agent is on the engine %q, which has no pack in tenter, and %s is on; "+
+			"way forward: set that agent's model to one of another engine, or the operator empties %s with `lym config tent`", kind, engineName, key, key)
+	}
+	return nil
 }
 
 // liesInDotLym reports whether the run directory dir is a relative path under the anchor's `.lym`.
@@ -231,7 +249,7 @@ func (run *Run) settleRelaunch(spec Spec) (Spec, error) {
 		spec.InTent, err = r.startsInTent(spec, run.engine, run.engineName)
 		return spec, err
 	}
-	if len(r.cfg.TentAgents) == 0 || r.tents == nil || !r.tents.OfRun(spec.tentKind()) {
+	if len(r.cfg.TentAgents) == 0 || r.tents == nil || !r.tents.Known(spec.tentKind()) {
 		return spec, nil
 	}
 	return spec, r.tents.SettlePair()
@@ -239,6 +257,7 @@ func (run *Run) settleRelaunch(spec Spec) (Spec, error) {
 
 // checkTentResume refuses to go on outside a tent with a conversation that began in one.
 // What the agent read and wrote in the tent would then steer a session with the user's own rights.
+// The refusal matches ErrResumeNeedsTent.
 func checkTentResume(spec Spec, engine Engine) error {
 	if spec.InTent {
 		return nil
@@ -256,9 +275,9 @@ func checkTentResume(spec Spec, engine Engine) error {
 		}
 	}
 	if inTent {
-		return fmt.Errorf("session %q began in a tent and is resumed only in one; "+
+		return fmt.Errorf("%w: session %q; "+
 			"way forward: start the agent afresh, or the operator names its kind in %s with `lym config tent`",
-			spec.ResumeSessionID, configengine.KeyName(tentconfig.ModuleName, tentconfig.AgentsKey))
+			ErrResumeNeedsTent, spec.ResumeSessionID, configengine.KeyName(tentconfig.ModuleName, tentconfig.AgentsKey))
 	}
 	return nil
 }

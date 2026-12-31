@@ -714,7 +714,8 @@
 // A call from inside a tent, which `agentname.DoorEnv` marks, may start no such tier, by whatever flag, key or card.
 // It is refused before anything runs, and so is a detached run or a verify line that such a call starts.
 // Such a call is also refused every worktree but its agent's own, a repository inside that one included.
-// It is refused as well when it is found to be in no hub, whatever its path.
+// A call of an orch may start such a tier, in any worktree of its hub, and so may the runs the orch starts.
+// A call from inside a tent is refused as well when it is found to be in no hub, whatever its path.
 // The scope reader that runs cargo over a project's build config runs in the call's tent too.
 // The one of dotnet runs no program: it reads the project files.
 // The `go list` runs stay outside, since they build and run nothing of the project.

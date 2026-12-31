@@ -82,7 +82,7 @@ type BeamUpReport struct {
 	PromptSource string `json:"prompt_source,omitempty"`
 	// SessionID is the session a resume continued, empty for any other launch.
 	SessionID string `json:"session_id,omitempty"`
-	// AbandonedSession is the recorded session this machine holds no transcript of, which a fresh launch replaced.
+	// AbandonedSession is the recorded session that could not be resumed, which a fresh launch replaced.
 	AbandonedSession string `json:"abandoned_session,omitempty"`
 	// Hint names the way forward when the watcher was still stopping.
 	Hint            string `json:"hint,omitempty"`
@@ -204,12 +204,13 @@ func (s runnerSessionStarter) StartSession(spec shuttleengine.Spec) (startedSess
 // orchSpec builds the orchestrator run's spec as an interactive, focused run that awaits the operator.
 // It names the Claude engine and its prompt engine explicitly, so a Codex default engine never takes the orch role.
 // Its one output file is a sentinel that is never written, so the run never finishes on its own.
+// The sentinel lies in the handoffs folder, which an orch in a tent can therefore write.
 // It carries the configured permission mode verbatim, authorizes forks and lets the orch push its own branch by hand.
 // Its skills come from the orch role in agents.yaml and load before the prompt pointer of a fresh launch.
 // Its turn hook keeps the orch's away state in step with its prompts and forwards its answers to Slack.
 // A non-empty remoteControlName starts the session with remote control on under that name.
 func (c *orchCLI) orchSpec(prompt string, now time.Time, remoteControlName string) shuttleengine.Spec {
-	sentinel := filepath.Join(c.paths.Dir, "session-"+now.UTC().Format("20060102T150405Z")+".never")
+	sentinel := filepath.Join(c.paths.HandoffsDir, "session-"+now.UTC().Format("20060102T150405Z")+".never")
 	return shuttleengine.Spec{
 		Prompt:         prompt,
 		OutputFiles:    []string{sentinel},
@@ -770,7 +771,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 	remoteControlName := c.launchRemoteControlName(strand, hasStrand)
 	checkpoint, checkpointRead := c.launchRemoteControlCheckpoint(st.SessionID, remoteControlName)
 	started, source, abandoned, namesRole, err := c.launchOrch(st, note, remoteControlName)
-	report.AbandonedSession = abandoned
+	report.AbandonedSession = abandoned.id
 	if err != nil {
 		return "", "", err
 	}
@@ -778,7 +779,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 	if started.Warning != "" {
 		report.Warnings = append(report.Warnings, started.Warning)
 	}
-	if abandoned != "" {
+	if abandoned.id != "" {
 		report.Warnings = append(report.Warnings, freshLaunchNote(abandoned, started.Carried))
 	}
 	if warning := c.registerOrchProcess(started); warning != "" {
@@ -793,31 +794,49 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 	if remoteControlName != "" && checkpointRead {
 		c.markLaunchedRemoteControl(started, source == orchengine.SourceResume, st.SessionID, checkpoint)
 	}
-	logger.Info("orch: launched orchestrator session", "strandGUID", started.GUID, "sessionID", started.SessionID, "promptSource", source, "abandonedSessionID", abandoned)
+	logger.Info("orch: launched orchestrator session", "strandGUID", started.GUID, "sessionID", started.SessionID, "promptSource", source, "abandonedSessionID", abandoned.id)
 	if source == orchengine.SourceResume {
 		report.SessionID = started.SessionID
 	}
 	return started.GUID, source, nil
 }
 
+// abandonedSession is a recorded orch session that a fresh launch replaced; the zero value is none.
+type abandonedSession struct {
+	id string
+	// why says why the session could not be resumed, as a clause.
+	why string
+}
+
+// abandonedFor returns the session sessionID as given up for the failed resume err.
+// It is the zero value when err allows no fresh launch in its place.
+// A session of a tent is given up once its orch starts outside one, since its conversation goes on in a tent alone.
+func abandonedFor(sessionID string, err error) abandonedSession {
+	switch {
+	case errors.Is(err, shuttleengine.ErrNoTranscript):
+		return abandonedSession{id: sessionID, why: "this machine holds no transcript of it"}
+	case errors.Is(err, shuttleengine.ErrResumeNeedsTent):
+		return abandonedSession{id: sessionID, why: "it began in a tent and the orch now starts outside one"}
+	}
+	return abandonedSession{}
+}
+
 // launchOrch starts the orch session: the session st records, resumed with the restart pointer, else a fresh launch.
-// Only a resume refused because this machine holds no transcript of the session launches fresh instead,
-// and the session it gave up is named as abandoned.
+// Only a resume that abandonedFor gives the session up for launches fresh instead.
 // A fresh launch takes the last completed handoff, else the start stencil, and note joins its prompt.
 // A resume's restart prompt carries note too when its onResume is set.
 // Either launch starts with remote control on under remoteControlName when it is non-empty.
 // namesRole reports whether the launch's pointer names the role file, as every fresh launch's does.
-func (c *orchCLI) launchOrch(st orchengine.State, note launchNote, remoteControlName string) (started startedSession, source, abandoned string, namesRole bool, err error) {
+func (c *orchCLI) launchOrch(st orchengine.State, note launchNote, remoteControlName string) (started startedSession, source string, abandoned abandonedSession, namesRole bool, err error) {
 	if st.SessionID != "" {
 		started, reread, err := c.resumeOrch(st, remoteControlName, note.forResume())
 		if err == nil {
-			return started, orchengine.SourceResume, "", reread, nil
+			return started, orchengine.SourceResume, abandonedSession{}, reread, nil
 		}
-		if !errors.Is(err, shuttleengine.ErrNoTranscript) {
-			return startedSession{}, "", "", false, err
+		if abandoned = abandonedFor(st.SessionID, err); abandoned.id == "" {
+			return startedSession{}, "", abandoned, false, err
 		}
-		logger.Warn("orch: this machine holds no transcript of the recorded session; launching fresh", "sessionID", st.SessionID, "cause", err)
-		abandoned = st.SessionID
+		logger.Warn("orch: the recorded session cannot be resumed; launching fresh", "sessionID", st.SessionID, "cause", err)
 	}
 	prompt, source, err := orchengine.ChooseStartPrompt(c.stencilsDir, c.paths.RolePath, st, fileExists)
 	if err != nil {
@@ -883,10 +902,10 @@ func resumeFailure(sessionID string, err error) error {
 	return fmt.Errorf("orch: the recorded orch session %s could not be resumed: %w; way forward: fix the cause it names, such as a session that still holds it, then run `lym beam start` again", sessionID, err)
 }
 
-// freshLaunchNote says that the orch launched fresh because this machine holds no transcript of the session abandoned.
+// freshLaunchNote says that the orch launched fresh in place of the session abandoned, and why.
 // It counts the operator instructions the launch carried over from the session it replaced.
-func freshLaunchNote(abandoned string, carried int) string {
-	return fmt.Sprintf("this machine holds no transcript of the orch session %s, so the orch launched fresh, carrying over %d operator instruction(s) from its earlier session", abandoned, carried)
+func freshLaunchNote(abandoned abandonedSession, carried int) string {
+	return fmt.Sprintf("the orch session %s was not resumed, since %s, so the orch launched fresh, carrying over %d operator instruction(s) from its earlier session", abandoned.id, abandoned.why, carried)
 }
 
 // registerOrchProcess registers the provider process of the started orch session as this worktree's orch,

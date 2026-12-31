@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -181,6 +182,12 @@ echo "$CLAUDE_ENV_FILE $LYM_STRAND_NAME ${NOT_FOR_THE_TENT-unset} ${LYM_TENT_RUN
 		if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "review.md") {
 			t.Errorf("%s in a tent = exit %d, %s%s\nwant exit 0, %sand its output path", tt.kind, code, stdout, stderr, want)
 		}
+	}
+
+	// What runs outside for a tent follows the agent's name, so no other kind of agent starts under an orch's.
+	asOrch := append(slices.Clone(env), agentname.StrandNameEnv+"="+hubforge.TestShortname+":mine:orch")
+	if stdout, _, code, err := lymbin.RunWithEnvSplit(lym, own, asOrch, callTimeout, words("burler-fixer", "echo started")...); err != nil || code == 0 || strings.Contains(stdout, "started") {
+		t.Errorf("a fixer under an orch's name = exit %d, %s (%v); want a refusal", code, stdout, err)
 	}
 
 	liveness := func() shuttleengine.Liveness {

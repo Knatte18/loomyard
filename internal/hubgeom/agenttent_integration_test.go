@@ -48,15 +48,18 @@ func TestAgentTents_StartNoAgentWhereAnEarlierOneChangedThePair(t *testing.T) {
 	}
 	tents := hubgeom.NewAgentTents(l)
 
-	var outside []agentconfig.Role
+	var ofNoRun []agentconfig.Role
 	for _, kind := range append(slices.Clone(agentconfig.Roles()), tentconfig.KindBurlerFixer) {
+		if !tents.Known(kind) {
+			t.Errorf("Known(%q) = false; want every kind to be able to start in a tent", kind)
+		}
 		if !tents.OfRun(kind) {
-			outside = append(outside, kind)
+			ofNoRun = append(ofNoRun, kind)
 		}
 	}
-	slices.Sort(outside)
-	if want := []agentconfig.Role{"agent", "board-tidy", "friction", "intake", "orch", "triage"}; !reflect.DeepEqual(outside, want) {
-		t.Errorf("the kinds that start in no tent = %q; want %q", outside, want)
+	slices.Sort(ofNoRun)
+	if want := []agentconfig.Role{"agent", "board-tidy", "friction", "intake", "orch", "triage"}; !reflect.DeepEqual(ofNoRun, want) {
+		t.Errorf("the kinds that work in no run = %q; want %q", ofNoRun, want)
 	}
 
 	setTentAgents(t, l, "[burler]")
@@ -79,7 +82,7 @@ func TestAgentTents_StartNoAgentWhereAnEarlierOneChangedThePair(t *testing.T) {
 	if err := os.RemoveAll(loomengine.LandingDir(l)); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []agentconfig.Role{agentconfig.RolePRReviewer, tentconfig.KindBurlerFixer} {
+	for _, kind := range []agentconfig.Role{agentconfig.RolePRReviewer, tentconfig.KindBurlerFixer, agentconfig.RoleOrch} {
 		_ = tents.Check(shuttleengine.TentAgent{Engine: "claude", Kind: kind})
 		if _, err := os.Stat(loomengine.LandingDir(l)); err != nil {
 			t.Errorf("the landing folder after Check() of %s: %v", kind, err)
@@ -125,7 +128,9 @@ func TestAgentTents_StartNoAgentWhereAnEarlierOneChangedThePair(t *testing.T) {
 		kind   agentconfig.Role
 		want   string
 	}{
-		{"ANamedKindOfNoRun", []agentconfig.Role{agentconfig.RoleOrch}, "claude", "", agentconfig.RoleOrch, `takes "orch" off`},
+		{"ANamedKindThatIsNone", []agentconfig.Role{"stranger"}, "claude", "", "stranger", `takes "stranger" off`},
+		{"ANamedKindOfNoRunWithNoCamp", []agentconfig.Role{agentconfig.RoleOrch}, "claude", "", agentconfig.RoleOrch, "does not start"},
+		{"ANamedKindOfNoRunOnAnEngineWithNoPack", []agentconfig.Role{agentconfig.RoleTriage}, "codex", "", agentconfig.RoleTriage, "no pack in tenter"},
 		{"AnEngineWithNoPack", reviewers, "codex", "", agentconfig.RoleDarn, "no pack in tenter"},
 		{"ARunFolderOutsideTheWorktree", reviewers, "claude", elsewhere, agentconfig.RoleDarn, "run_dir"},
 		{"ARunFolderOutsideDotLym", reviewers, "claude", "docs/runs", agentconfig.RoleDarn, "run_dir"},
@@ -139,6 +144,9 @@ func TestAgentTents_StartNoAgentWhereAnEarlierOneChangedThePair(t *testing.T) {
 	if err := start(reviewers, "claude", "", agentconfig.RoleDarn); !errors.Is(err, launched) || launchedInTent {
 		t.Errorf("Start() of a kind the switch does not name = %v, in a tent: %v; want a launch outside one", err, launchedInTent)
 	}
+	if err := start(reviewers, "claude", elsewhere, agentconfig.RoleOrch); !errors.Is(err, launched) || launchedInTent {
+		t.Errorf("Start() of the orch while the switch names a reviewer = %v, in a tent: %v; want a launch outside one, wherever the runs lie", err, launchedInTent)
+	}
 	planted := filepath.Join(h.PairRecordsSibling(templatePrimeTaskA), "_lym", "planted")
 	if err := os.Symlink(".", planted); err != nil {
 		t.Fatal(err)
@@ -149,7 +157,8 @@ func TestAgentTents_StartNoAgentWhereAnEarlierOneChangedThePair(t *testing.T) {
 		folder string
 		want   string
 	}{
-		{"AKindOfNoRun", agentconfig.RoleOrch, filepath.Join(anchor, "_lym", "reviews"), "starts in no tent"},
+		{"AKindThatIsNone", "stranger", filepath.Join(anchor, "_lym", "reviews"), "starts in no tent"},
+		{"AnOrchsFileInTheCode", agentconfig.RoleOrch, filepath.Join(anchor, "docs"), "writes no code"},
 		{"AReviewersFileInTheCode", agentconfig.RoleBurler, filepath.Join(anchor, "docs"), "writes no code"},
 		{"AFolderThatHoldsLymsOwnFiles", agentconfig.RoleDarn, filepath.Join(anchor, "_lym"), "is no folder an agent"},
 		{"LoomsScratchFolder", agentconfig.RoleDarn, loomengine.LoomScratchDir(l), "is no folder an agent"},

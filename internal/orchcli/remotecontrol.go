@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tentengine"
 )
 
 const (
@@ -331,7 +332,8 @@ func pendingRemoteControlCommand(location *lymcwd.Location, signer, receiver str
 
 // callerStrand returns the strand whose pane runs this process, empty when none does.
 // It also returns what keeps a process in no known pane from being told from a strand's.
-// On Linux the strand comes from the process ancestry.
+// On Linux the strand comes from the process ancestry,
+// and a command run outside a tent counts as in the pane of the tent's agent.
 // It is sought among the strands of the hub at hubPath and of the hub $LYM_STRAND_NAME names.
 // Elsewhere it is the strand of the hub at hubPath that $LYM_STRAND_NAME names.
 func callerStrand(hubPath string) (strand, unreadable string) {
@@ -347,7 +349,8 @@ func callerStrand(hubPath string) (strand, unreadable string) {
 				hubs = append(hubs, claimedHub)
 			}
 		}
-		strand, unreadable = paneStrandAmong(os.Getpid(), hubs, creelcli.HubStrands, proc.ParentPID)
+		tentOf, _ := tentengine.DoorLabel(os.Getpid())
+		strand, unreadable = paneStrandAmong(os.Getpid(), hubs, creelcli.HubStrands, proc.ParentPID, tentOf)
 		if strand == "" && unreadable == "" {
 			unreadable = lookupFailure
 		}
@@ -363,11 +366,12 @@ func callerStrand(hubPath string) (strand, unreadable string) {
 }
 
 // paneStrandAmong returns the strand of any of hubs whose pane runs the process pid.
+// tentOf is the name of the agent whose tent had the process run outside it, empty for none.
 // With none found it returns what kept the first unreadable hub's strands from being told apart, if any did.
-func paneStrandAmong(pid int, hubs []string, hubStrands func(string) ([]creelengine.Strand, error), parentPID func(int) (int, bool)) (strand, unreadable string) {
+func paneStrandAmong(pid int, hubs []string, hubStrands func(string) ([]creelengine.Strand, error), parentPID func(int) (int, bool), tentOf string) (strand, unreadable string) {
 	for _, hubPath := range hubs {
 		strands, err := hubStrands(hubPath)
-		pane, failure := creelengine.PaneOf(pid, strands, err, parentPID)
+		pane, failure := creelengine.CallerStrand(pid, strands, err, parentPID, tentOf)
 		if pane != nil {
 			return pane.Name, ""
 		}

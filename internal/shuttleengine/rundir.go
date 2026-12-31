@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -210,6 +211,9 @@ type RunState struct {
 	RecordsSessionStarts bool `json:"recordsSessionStarts,omitempty"`
 	// InTent is true when the run's session starts in a tent, where the agent itself can write the run's events.
 	InTent bool `json:"inTent,omitempty"`
+	// TentKind is the kind of agent the tent switch knows the run by, empty when the start named no role.
+	// It is also empty in a record that predates the field.
+	TentKind agentconfig.Role `json:"tentKind,omitempty"`
 	// Workdir is the directory the run's sessions start in.
 	Workdir string `json:"workdir,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents.

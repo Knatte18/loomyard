@@ -37,8 +37,9 @@
 // A resume refused because a live process holds the session ends that process when it is this worktree's own orch.
 //
 // A start launches fresh with no session recorded,
-// or when the resume is refused because this machine holds no transcript of the session;
-// in the latter case the report names the session it gave up.
+// or when the resume is refused because this machine holds no transcript of the session.
+// So it does when the session began in a tent and the orch now starts outside one.
+// After a refused resume the report names the session it gave up.
 // ChooseStartPrompt picks the fresh prompt:
 // the resume stencil pointed at State.LastHandoff when that file exists, else the start stencil.
 // A PendingHandoff is never chosen, since an aborted cycle may have left it partial.
@@ -264,7 +265,7 @@
 // Leaving the orch session, as with Ctrl+C twice, ends it in its pane and leaves the strand tracked: StrandExited.
 // A watcher told a `WatchRestart` then relaunches the orch, the prime's and a beam's alike, through OrchRestart.Exited.
 // The relaunch resumes State.SessionID's session, so the orch keeps its conversation,
-// and it launches fresh from State.LastHandoff only where this machine holds no transcript of that session.
+// and it launches fresh from State.LastHandoff only where a start would.
 // RenderExitRelaunchNote joins either prompt, so the relaunched orch tells the operator how to end the beam
 // and the whole hub.
 // State.ExitRelaunch records that the session came from such a relaunch.

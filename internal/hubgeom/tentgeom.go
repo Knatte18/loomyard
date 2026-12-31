@@ -29,11 +29,23 @@ func TentGeometry(hubPath string) tentengine.Geometry {
 	}
 }
 
-// CheckDoorWorktree returns an error when this process runs outside a tent for an agent whose worktree is not l's.
+// HubDoorMark returns the value of `agentname.DoorEnv` for a call of an orch of the hub at hubPath.
+func HubDoorMark(hubPath string) string {
+	// A worktree's path has no such ending, so a repository inside a worktree never passes for a worktree of a hub.
+	return filepath.Clean(hubPath) + string(filepath.Separator)
+}
+
+// DoorOpensHub reports whether this process runs outside a tent for an orch of the hub at hubPath.
+func DoorOpensHub(hubPath string) bool {
+	return os.Getenv(agentname.DoorEnv) == HubDoorMark(hubPath)
+}
+
+// CheckDoorWorktree returns an error when this process runs outside a tent for an agent that may not have l's code run.
+// An orch may have the code of every worktree of its hub run, and any other agent that of its own alone.
 // A records worktree counts as the worktree it pairs with. The error names its way forward.
 func CheckDoorWorktree(l *lymcwd.Location) error {
 	own := os.Getenv(agentname.DoorEnv)
-	if own == "" {
+	if own == "" || DoorOpensHub(l.HubPath) {
 		return nil
 	}
 	code, err := fabricengine.CodeLocation(l)
@@ -41,8 +53,8 @@ func CheckDoorWorktree(l *lymcwd.Location) error {
 		return err
 	}
 	if code.WorktreePath() != own {
-		return fmt.Errorf("a call from inside a tent runs what an agent wrote in its own worktree %s alone, not in %s; "+
-			"way forward: call the command in your own worktree and not in a repository inside it", own, code.WorktreePath())
+		return fmt.Errorf("a call from inside a tent runs the code in %s alone, not in %s; "+
+			"way forward: call the command in your own worktree, or as an orch in a worktree of your hub, and not in a repository inside one", own, code.WorktreePath())
 	}
 	return nil
 }
@@ -52,7 +64,7 @@ func CheckDoorWorktree(l *lymcwd.Location) error {
 // It can write what the policy's packs open too, but never the folder that holds Dir.
 // It gets the hub's environment variables, no pack that serves an agent and no command that runs outside a tent.
 // The switch and the variables are read at the call, and the policy at each start.
-// A call from inside a tent gets an error for any worktree but its agent's own.
+// A call from inside a tent gets an error for a worktree whose code its agent may not have run.
 func GateTent(l *lymcwd.Location, also ...string) (*tentrun.Tent, error) {
 	if err := CheckDoorWorktree(l); err != nil {
 		return nil, err

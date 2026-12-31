@@ -5,6 +5,7 @@ package orchroute
 import (
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/orchengine"
@@ -25,7 +26,7 @@ func Paths(location *lymcwd.Location) orchengine.Paths {
 		StartLockPath:    filepath.Join(dir, "start.lock"),
 		CycleRequestPath: filepath.Join(dir, "cycle-request"),
 		ResumeMarkPath:   filepath.Join(dir, "resume-mark"),
-		HandoffsDir:      filepath.Join(dir, "handoffs"),
+		HandoffsDir:      agentdirs.Handoffs(dir),
 		WatchLogPath:     filepath.Join(dir, "watch.log"),
 		RolePath:         filepath.Join(dir, "role.md"),
 		NoteTemplatePath: filepath.Join(dir, "note-template.md"),

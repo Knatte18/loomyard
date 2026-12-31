@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
+	"github.com/Knatte18/loomyard/internal/tentengine"
 	"github.com/spf13/cobra"
 )
 
@@ -183,7 +184,8 @@ type orchCLI struct {
 	// or a run whose last move no launch followed.
 	// A nil renewAccount renews nothing.
 	renewAccount func(guid string, always bool) (shuttleengine.RunAccountRenewal, error)
-	// callerInPane reports whether this process runs below the pane process panePID; nil reads no pane as the caller's.
+	// callerInPane reports whether this process ends with the pane of this worktree's orch, whose pane process is panePID.
+	// A nil callerInPane reads no pane as the caller's.
 	callerInPane func(panePID int) bool
 	// startAccountCheck starts the detached check of the orch's account, which waits for this process to exit.
 	startAccountCheck func() error
@@ -238,6 +240,17 @@ Every verb runs from the hub's prime worktree or from a beam.`,
 	return parent
 }
 
+// runsForTentOfOrch reports whether the tent of the orch of the worktree at location had this process run outside it.
+// Such a process ends with the tent, and so with the orch's pane.
+func runsForTentOfOrch(location *lymcwd.Location) bool {
+	label, outside := tentengine.DoorLabel(os.Getpid())
+	if !outside {
+		return false
+	}
+	name, err := orchroute.FixedStrandName(location)
+	return err == nil && label == name
+}
+
 // wireCLI fills c for the worktree at location: the config, the reed engine, the runner, the paths and every seam.
 func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 	if err := fabricengine.RequireDrivableWorktree(location); err != nil {
@@ -283,7 +296,7 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 		return err
 	}
 	c.engines = engines
-	c.runner = shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
+	c.runner = hubgeom.NewRunner(location, reed, reedGeom, engines, shuttleCfg)
 	c.strands = newReedStrandOps(reed)
 	c.recordStop = c.runner.RecordInterruptedStop
 	c.paths = orchPaths(location)
@@ -330,7 +343,7 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 		return c.runner.AwaitRemoteControl(orchEngine, sessionID, checkpoint)
 	}
 	c.renewAccount = c.runner.RenewAccount
-	c.callerInPane = proc.IsAncestor
+	c.callerInPane = func(panePID int) bool { return proc.IsAncestor(panePID) || runsForTentOfOrch(location) }
 	c.startAccountCheck = func() error { return startAccountMove(location, os.Getpid(), true) }
 	c.spawnWatcher = c.spawnWatcherProcess
 	c.startLockWait = stopStartLockWait

@@ -5,6 +5,7 @@ package driftcli
 import (
 	"cmp"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -76,7 +77,7 @@ Example:
 					return nil, err
 				}
 				if entriesPath != "" {
-					if request.Entries, err = readEntriesFile(entriesPath); err != nil {
+					if request.Entries, err = readEntriesFile(entriesPath, cmd.InOrStdin()); err != nil {
 						return nil, err
 					}
 				}
@@ -95,7 +96,7 @@ Example:
 			})
 		},
 	}
-	cmd.Flags().StringVar(&entriesPath, "entries", "", "a YAML file of entries to add, shaped like expected.yaml")
+	cmd.Flags().StringVar(&entriesPath, "entries", "", `a YAML file of entries to add, shaped like expected.yaml, or "-" for stdin`)
 	cmd.Flags().StringVar(&reject, "reject", "", "why a drift a Weave batch reported as intended is refused, told to the batch's later attempts")
 	cmd.Flags().BoolVar(&restore, "restore", false, "write back the sealed expectation and the records that failed their check")
 	cmd.Flags().BoolVar(&discard, "discard", false, "set the whole expectation aside")
@@ -103,9 +104,9 @@ Example:
 	return cmd
 }
 
-// readEntriesFile reads the entries file of an amendment.
-func readEntriesFile(path string) (string, error) {
-	data, err := os.ReadFile(path)
+// readEntriesFile reads the entries file of an amendment, or input when path is "-".
+func readEntriesFile(path string, input io.Reader) (string, error) {
+	data, err := clihelp.ReadFileOrInput(path, input)
 	if err != nil {
 		return "", fmt.Errorf("drift amend refused: cannot read the --entries file %s: %w; way forward: pass a readable YAML file of entries shaped like expected.yaml", path, err)
 	}

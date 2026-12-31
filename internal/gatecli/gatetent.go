@@ -25,11 +25,13 @@ type gateTents struct {
 	tent *tentrun.Tent
 	// outside names the tiers that run outside it.
 	outside []string
+	// orchs says that the call comes from inside the tent of an orch of the hub.
+	orchs bool
 }
 
 // loadGateTents reads where the commands of a call at location run.
 // plainRoot is the root of the plain git worktree the call runs in, empty for any other call.
-// A call from inside a tent gets an error when it is in no hub or in a worktree that is not its agent's own.
+// A call from inside a tent gets an error when it is in no hub or in a worktree whose code its agent may not have run.
 func loadGateTents(location *lymcwd.Location, inHub bool, plainRoot string) (gateTents, error) {
 	if err := hubgeom.CheckDoorWorktree(location); err != nil {
 		return gateTents{}, err
@@ -46,7 +48,7 @@ func loadGateTents(location *lymcwd.Location, inHub bool, plainRoot string) (gat
 		return gateTents{}, err
 	}
 	switches, err := tentconfig.LoadConfig(fabricengine.ConfigDirs(location))
-	return gateTents{tent: tent, outside: switches.OutsideTiers}, err
+	return gateTents{tent: tent, outside: switches.OutsideTiers, orchs: hubgeom.DoorOpensHub(location.HubPath)}, err
 }
 
 // doorOutsideHubRefusal returns the refusal of a call found to be in no hub, and nil unless it is from inside a tent.
@@ -70,9 +72,10 @@ func (t gateTents) of(number int) *tentrun.Tent {
 
 // doorRefusal returns the refusal of a call from inside a tent whose plan runs a tier outside one, or "" for any other.
 // Such a run would give the code of the tent's agent all the rights of the user.
+// An orch writes no code, and the runs it starts inherit its mark, so its calls may start such a tier.
 func (t gateTents) doorRefusal(plan []tierRun) string {
 	at := slices.IndexFunc(plan, func(run tierRun) bool { return slices.Contains(t.outside, tierName(run.number)) })
-	if at < 0 || os.Getenv(agentname.DoorEnv) == "" {
+	if at < 0 || t.orchs || os.Getenv(agentname.DoorEnv) == "" {
 		return ""
 	}
 	return fmt.Sprintf("gate test: %s runs outside a tent, and no call from inside one may start it; "+

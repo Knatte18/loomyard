@@ -47,6 +47,7 @@ const (
 	conflictResolutionName = "conflict-resolution"
 	aheadCheckName         = "ahead-check"
 	replyDirName           = "reply"
+	handoffsName           = "handoffs"
 )
 
 // Plan returns the folder of a worktree's `_lym` directory that the planning agent writes the plan in.
@@ -54,6 +55,9 @@ func Plan(lymDir string) string { return filepath.Join(lymDir, PlanName) }
 
 // Parts returns the folder of a worktree's `_lym` directory that the planning agents write the parts of a task in.
 func Parts(lymDir string) string { return filepath.Join(lymDir, PartsName) }
+
+// Handoffs returns the folder of a worktree's orch directory that the orch writes its handoffs in.
+func Handoffs(orchDir string) string { return filepath.Join(orchDir, handoffsName) }
 
 // Discussion returns the folder of a worktree's `_lym` directory that the discussion's agents write in.
 func Discussion(lymDir string) string { return filepath.Join(lymDir, discussionName) }

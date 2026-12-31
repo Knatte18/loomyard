@@ -28,8 +28,8 @@
 // `BeamUp` records the orch session's id in orch's state and resumes it after a reboot, a `stop` or a dead strand.
 // `stop` records the session's run as interrupted.
 // That record keeps the run's directory, and the account the resume runs under, until that resume.
-// When this machine holds no transcript of the session, `BeamUp` launches fresh from the last handoff,
-// else the start stencil.
+// `BeamUp` launches fresh from the last handoff, else the start stencil, when the session cannot be resumed:
+// this machine holds no transcript of it, or it began in a tent and `tent.agents` no longer names the orch.
 // A context cycle asks the session for a handoff, following `.lym/orch/note-template.md`.
 // `lym orch refresh` requests a clear cycle and `lym orch distill` a compact cycle, whatever `orch.cycle_mode` says.
 //
@@ -37,7 +37,7 @@
 //
 // After each launch `BeamUp` registers the session's provider process under the orch role.
 // A resume the provider refuses because a live process holds the session ends the holder when the record names it.
-// A resume refused because this machine holds no transcript launches fresh, and the report's warnings say so.
+// The report's warnings name a session that a fresh launch replaced, and why.
 //
 // # The orch's account
 //
@@ -78,7 +78,7 @@
 //
 // An orch session ended in its pane, as with Ctrl+C twice, is relaunched by its watcher, in the prime and in a beam.
 // The relaunch resumes the recorded session, so the orch keeps its conversation;
-// it launches fresh from the last handoff only where this machine holds no transcript of that session.
+// it launches fresh from the last handoff only where `BeamUp` would.
 // Its prompt has the orch tell the operator that the stop button on the prime's status bar ends the whole hub.
 // In a beam it also has the orch say that the beam's stop button, `lym beam stop <slug>`, ends that beam.
 //

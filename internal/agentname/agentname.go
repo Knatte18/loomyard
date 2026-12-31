@@ -82,7 +82,8 @@ const (
 	// The process can set or clear it itself, so it may only take a right away and never give one.
 	TentEnv = "LYM_TENT"
 	// DoorEnv is the env key of a process that runs outside a tent for an agent inside one.
-	// Its value is the path of that agent's code worktree, and any value but an empty one marks the process.
+	// Its value is the path of that agent's code worktree, or for an orch that of its hub with a separator at the end.
+	// Any value but an empty one marks the process.
 	// What the process starts inherits the key, and it may only take a right away and never give one.
 	DoorEnv = "LYM_TENT_DOOR"
 

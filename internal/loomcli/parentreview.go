@@ -63,10 +63,12 @@ type parentReviewDeps struct {
 }
 
 // parentAnswerInput holds the flag values of one `parent-review answer` call.
+// A findingsFile of "-" stands for stdin.
 type parentAnswerInput struct {
 	ask          int
 	satisfied    bool
 	findingsFile string
+	stdin        io.Reader
 }
 
 // parentFindingsFile is the shape of an answer's --findings-file.
@@ -84,9 +86,9 @@ var (
 	parentFindingClasses    = []burlerengine.Class{burlerengine.ClassDesign, burlerengine.ClassScope, burlerengine.ClassDecision, burlerengine.ClassConsistency}
 )
 
-// readParentFindings reads the findings of the file at path, or returns the refusal text.
-func readParentFindings(path string) ([]burlerengine.ParentFinding, string) {
-	data, err := os.ReadFile(path)
+// readParentFindings reads the findings of the file at path, or of input when path is "-", or returns the refusal text.
+func readParentFindings(path string, input io.Reader) ([]burlerengine.ParentFinding, string) {
+	data, err := clihelp.ReadFileOrInput(path, input)
 	if err != nil {
 		return nil, fmt.Sprintf("read the --findings-file: %s; %s", err, parentReviewWayFindingsFile)
 	}
@@ -190,7 +192,7 @@ func parentReviewAnswerVerb(out io.Writer, slug string, deps parentReviewDeps, i
 	var findings []burlerengine.ParentFinding
 	if input.findingsFile != "" {
 		var refusal string
-		if findings, refusal = readParentFindings(input.findingsFile); refusal != "" {
+		if findings, refusal = readParentFindings(input.findingsFile, input.stdin); refusal != "" {
 			return refuse("%s", refusal)
 		}
 	}
@@ -375,13 +377,14 @@ Example:
   lym loom parent-review answer <slug> --ask 2 --findings-file findings.yaml`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			st.answer.stdin = cmd.InOrStdin()
 			clihelp.SetExit(cmd.Context(), parentReviewAnswerVerb(cmd.OutOrStdout(), st.slug, st.deps, st.answer))
 			return nil
 		},
 	}
 	answer.Flags().IntVar(&st.answer.ask, "ask", 0, "the number of the ask the answer is for, as the parent's request names it")
 	answer.Flags().BoolVar(&st.answer.satisfied, "satisfied", false, "the parent has no findings")
-	answer.Flags().StringVar(&st.answer.findingsFile, "findings-file", "", "a YAML file holding the parent's findings list")
+	answer.Flags().StringVar(&st.answer.findingsFile, "findings-file", "", `a YAML file holding the parent's findings list, or "-" for stdin`)
 
 	await := &cobra.Command{
 		Use:         parentReviewAwaitName + " [<slug>]",

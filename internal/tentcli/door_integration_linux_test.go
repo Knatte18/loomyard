@@ -183,6 +183,12 @@ func TestAScriptInATentGetsFromLymWhatItGetsOutside(t *testing.T) {
 		}
 	}
 
+	stdout, stderr, code, err := lymbin.RunWithEnvSplit("tenter", h.PrimeWorktree(), nil, callTimeout, "run", "--label", hubforge.TestShortname+":orch",
+		"env", agentname.TentEnv+"=1", lym, "gate", "test", "-C", own, "--tier", "1", ".", "--", "-run", "TestPasses")
+	if err != nil || code != 0 {
+		t.Errorf("an orch's gate in a task's worktree, of a tier outside tents = exit %d, %v, %s%s; want 0", code, err, stdout, stderr)
+	}
+
 	// The gate goes on when its call is cut, and the next call joins it.
 	slow := []string{"gate", "test", "--tier", "2", ".", "--", "-run", "TestPasses"}
 	cut := make(chan result, 1)

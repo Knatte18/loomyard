@@ -24,7 +24,7 @@ import (
 var agentFolderFuncs = []string{
 	"Hooks", "Markers", "Verdict", "Review", "DriftExpectation", "DriftJudgement", "RaddleProposal", "WeaverReports",
 	"Plan", "Parts", "Discussion", "Project", "Landing", "Friction", "DescribeReview",
-	"FixReview", "MergeFixer", "AheadAlign", "ConflictResolution", "AheadCheck", "FixerReply",
+	"FixReview", "MergeFixer", "AheadAlign", "ConflictResolution", "AheadCheck", "FixerReply", "Handoffs",
 }
 
 // fileWriters maps each function that writes a file to the index of its path argument.

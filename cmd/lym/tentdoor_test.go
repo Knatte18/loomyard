@@ -29,8 +29,8 @@ func TestEachCommandThatLeavesATentIsListedWithAllItsFlags(t *testing.T) {
 		for _, flag := range row.Flags {
 			takesNoValue := flag.Kind == tentdoor.Switch || flag.Kind == tentdoor.InputSwitch
 			listed = append(listed, flagLine(flag.Name, flag.Short, takesNoValue))
-			if (flag.Kind == tentdoor.Refused) != (flag.Instead != "") {
-				t.Errorf("%q: --%s says what to give instead only when it is refused, and always then", row.Command, flag.Name)
+			if (flag.Access != tentdoor.Open) != (flag.Instead != "") {
+				t.Errorf("%q: --%s says what to give instead only when some caller is refused it, and always then", row.Command, flag.Name)
 			}
 		}
 		slices.Sort(listed)

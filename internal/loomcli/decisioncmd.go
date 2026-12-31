@@ -1,9 +1,13 @@
 // decisioncmd.go builds the command tree of the `decision` loom group: each verb's help text, flags and entry call.
+// It also holds the types the flags are read into.
 
 package loomcli
 
 import (
+	"io"
+
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/spf13/cobra"
 )
 
@@ -84,6 +88,7 @@ Example:
   lym loom decision add <slug> --by parent --title "T" --decision "D" --rationale "R"`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			st.input.stdin = cmd.InOrStdin()
 			clihelp.SetExit(cmd.Context(), decisionVerb(cmd.OutOrStdout(), st.slug, st.deps, st.input))
 			return nil
 		},
@@ -95,7 +100,7 @@ Example:
 	add.Flags().StringVar(&st.input.patternEntry, "pattern-entry", "", "the PATTERN entry the decision adds, changes, removes or withdraws, as PATTERN-<id>")
 	add.Flags().StringVar(&st.input.patternAction, "pattern-action", "", "what the decision does to the entry: adds, changes, removes or withdraws")
 	add.Flags().StringVar(&st.input.patternText, "pattern-text", "", "the entry's new text, for adds or changes")
-	add.Flags().StringVar(&st.input.from, "from", "", "a JSON file of several decisions to record in one call, in place of the per-entry flags")
+	add.Flags().StringVar(&st.input.from, "from", "", `a JSON file of several decisions to record in one call, or "-" for stdin, in place of the per-entry flags`)
 	add.Flags().StringArrayVar(&st.input.dropsCreate, "drops-create", nil, "a Create target of a plan card the decision drops, as the card spells it; Weaver's done-check then skips it")
 	add.Flags().BoolVar(&st.input.amendsPlan, "amends-plan", false, "the decision amends the approved plan: also record it in the plan amendment record")
 
@@ -152,16 +157,43 @@ Example:
   lym loom decision replace <slug> --by parent --from record.md --title "Fold the cache calls" --base-sha256 <hex>`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			st.replace.stdin = cmd.InOrStdin()
 			clihelp.SetExit(cmd.Context(), decisionReplaceVerb(cmd.OutOrStdout(), st.slug, st.deps, st.replace))
 			return nil
 		},
 	}
 	replace.Flags().StringVar(&st.replace.by, "by", "", "who made the call: parent, operator or arbiter")
-	replace.Flags().StringVar(&st.replace.from, "from", "", "the file whose bytes become the decision record")
+	replace.Flags().StringVar(&st.replace.from, "from", "", `the file whose bytes become the decision record, or "-" for stdin`)
 	replace.Flags().StringVar(&st.replace.title, "title", "", "a short title of the change, carried by the notice and the commit")
 	replace.Flags().StringVar(&st.replace.baseSHA256, "base-sha256", "", "the sha256 of the committed record the file was built from")
 	replace.Flags().StringVar(&st.replace.why, whyFlag, "", whyFlagHelp)
 
 	group.AddCommand(add, replace, store, decisionRuleCmd(st))
 	return group
+}
+
+// decisionInput holds the flag values of one `decision add` call.
+// The three pattern fields are the optional PATTERN-change form and are all empty without it.
+// from names the batch file whose entries replace the per-entry fields, and is empty for a one-entry call.
+// A from of "-" stands for stdin.
+// amendsPlan marks a decision that amends the approved plan.
+// dropsCreate lists the Create targets of plan cards the call's one entry drops.
+// aheadAlign holds the entries of an in-process re-align call, the one call the ahead-align label is admitted to.
+// It is nil for every call made through the verb's flags.
+type decisionInput struct {
+	by, title, decision, rationale           string
+	patternEntry, patternAction, patternText string
+	from                                     string
+	stdin                                    io.Reader
+	amendsPlan                               bool
+	dropsCreate                              []string
+	aheadAlign                               []loomcore.DecisionEntry
+}
+
+// replaceInput holds the flag values of one `decision replace` call.
+// from names the file whose bytes become the record, and baseSHA256 the hex sha256 of the record the caller read.
+// A from of "-" stands for stdin.
+type replaceInput struct {
+	by, from, title, baseSHA256, why string
+	stdin                            io.Reader
 }

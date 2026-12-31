@@ -95,14 +95,14 @@ The operator has accepted these.
 
 - **Agents run with the user's own rights, for now, and so does what they build while `tent.gates` is off.**
   Source: the board project `goal-driven-projects`, in the design the operator decided on 2026-12-25 and 2026-12-26.
-  `tent.agents` is empty by default, and only the agents of a run whose kind it names start in tents.
+  `tent.agents` is empty by default, and only the agents whose kind it names start in tents, the orch and its helpers included.
   No Claude session has been tried in one.
   With `tent.gates` on, the tests, builds, formatters and verify lines that lym starts on this machine run in tents
   ([Running gates and agents in tents](guides/gates-in-tents.md)).
   The tiers that `tent.outside_tiers` names still run with the user's rights.
   So does each start that `cmd/lym/tentstart_test.go` lists with its reason.
   A program in a tent can have only the `lym` commands of `internal/tentdoor/table.go` run outside, for its own agent's work,
-  and only once the operator has said yes to the door
+  which for an orch is every run of its hub, and only once the operator has said yes to the door
   ([Let the tents have lym commands run outside](guides/gates-in-tents.md#let-the-tents-have-lym-commands-run-outside)).
 
 The source of each of the following is the operator's decision of 2026-12-26 on the board note
@@ -140,6 +140,7 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
 - **The orch's config writes.**
   The hub's orch can widen which hubs are trusted and change the commands lym runs,
   such as with `creel.trusted_hubs`, `landing.deploy` and the gate's commands.
+  An orch in a tent makes no config write.
 - **A hostile dependency.**
   On the user's own machine a build or test runs it with the user's rights, unless it runs in a tent.
 - **Trusted providers.**

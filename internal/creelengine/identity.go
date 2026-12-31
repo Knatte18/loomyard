@@ -102,7 +102,7 @@ func resolveSender(peerPID int, claim Claim, shortname string, strands []Strand,
 
 // strandBehindDoor returns the live strand whose tent asked for peerPID or for the nearest of its ancestors.
 // It returns nil when there is none.
-// It never returns an orch, which runs in no tent.
+// It never returns an orch: another process of the user can forge the label, and an orch's word gives the most.
 func strandBehindDoor(peerPID int, strands []Strand, parentPID func(int) (int, bool), doorLabel func(int) (string, bool)) *Strand {
 	var label string
 	_, found := firstAncestor(peerPID, parentPID, func(pid int) bool {
@@ -113,8 +113,13 @@ func strandBehindDoor(peerPID int, strands []Strand, parentPID func(int) (int, b
 	if !found || isOrchName(label) {
 		return nil
 	}
+	return liveStrand(strands, label)
+}
+
+// liveStrand returns the live strand of that name, or nil when there is none.
+func liveStrand(strands []Strand, name string) *Strand {
 	for i := range strands {
-		if strands[i].Live && strands[i].Name == label {
+		if strands[i].Live && strands[i].Name == name {
 			return &strands[i]
 		}
 	}
@@ -159,14 +164,24 @@ func externalFromClaim(claim Claim, shortname string) (Sender, error) {
 	return ExternalSender(shortname, claim.Terminal, claim.ParentProcess, claim.WorkingDir)
 }
 
-// PaneOf returns the live strand whose pane process is the nearest of pid and its ancestors,
-// or nil when there is none.
+// CallerStrand returns the live strand that the process pid runs for, or nil when there is none.
+// That is the one whose pane process is the nearest of pid and its ancestors.
+// For a process in no pane it is the one named tentOf, whose tent asked for the process; tentOf is empty for no tent.
 // The unreadable string says what keeps a process in no known pane from being told from a strand.
-// It is empty when every live strand's pane process is known.
+// It is empty when a strand is returned and when every live strand's pane process is known.
 // strands and strandsErr are the hub's strand listing and the error that came with it;
 // parentPID reads a process's parent.
-func PaneOf(pid int, strands []Strand, strandsErr error, parentPID func(int) (int, bool)) (*Strand, string) {
-	return paneOfPeer(pid, strands, strandsErr, parentPID)
+// The strand may be an orch even on tentOf's word, which the sender of a request never is.
+// So the answer guards against a mistaken call, and not against a process that forges its tent.
+func CallerStrand(pid int, strands []Strand, strandsErr error, parentPID func(int) (int, bool), tentOf string) (*Strand, string) {
+	pane, unreadable := paneOfPeer(pid, strands, strandsErr, parentPID)
+	if pane == nil && tentOf != "" {
+		pane = liveStrand(strands, tentOf)
+	}
+	if pane != nil {
+		return pane, ""
+	}
+	return nil, unreadable
 }
 
 // IsOrchStrand reports whether full names an orch strand, a role that matches orch or orch-N.

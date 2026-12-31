@@ -109,10 +109,10 @@ func readCall(row Row, rest []string) (call, error) {
 	return read, nil
 }
 
-// refusedFlag returns the refusal of the first flag that no call out of a tent may give.
-func (c call) refusedFlag() error {
+// refusedFlag returns the refusal of the first flag whose access is above most.
+func (c call) refusedFlag(most Access) error {
 	for _, flag := range c.flags {
-		if flag.Kind == Refused {
+		if flag.Access > most {
 			return fmt.Errorf("tent: `lym %s` takes no --%s from inside a tent; way forward: %s", c.row.Command, flag.Name, flag.Instead)
 		}
 	}

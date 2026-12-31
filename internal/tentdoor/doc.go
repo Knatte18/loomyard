@@ -16,9 +16,13 @@
 //
 // The caller is a Caller the outside has made out, never anything the call says.
 //   - A path must lie in the caller's own code or records worktree once its links are followed.
-//   - The slug of a worktree must be the caller's own.
-//   - An agent of a run writes the board's notes and the entry of its own task, and no other task's or project's.
+//     An orch works over the runs of its hub, so its paths may lie anywhere in the hub's folder.
+//   - The slug of a worktree must be the caller's own, unless the caller is an orch.
+//     Which runs an orch may steer is for the command itself to check, as it does outside a tent.
+//   - An agent writes the board's notes and the entry of its own task, and no other task's or project's.
+//     An orch and the helpers that keep the board write any entry.
 //     The board's own guards hold beside that.
+//   - A flag may be an orch's alone, or no caller's.
 //   - A command never gets the name of a file to read: inside the tent the file becomes the call's input.
 //     A command that takes no input gets an empty one.
 //   - A command that builds or runs what an agent wrote is refused while the hub's gates run outside tents,
@@ -31,12 +35,17 @@
 //   - `lym claude statusline` writes the account usage of the whole machine.
 //     The account and the stamp file it names come from the session's start,
 //     and nothing outside can tell whether a call names its own.
-//   - `lym shuttle run`, `lym config` and every push by hand are no agent's in a tent.
-//     Nor are the verbs of runs, beams and hubs that the list does not hold.
-//     Nor is any command of an orch, which starts in no tent.
+//   - `lym shuttle run`, `lym config` and every push by hand are no agent's in a tent, an orch's included.
+//     A config write can name a command that lym then runs outside every tent,
+//     and the arguments of a push can name a program for git to run.
+//     The operator does both for an orch in a tent.
+//   - `lym board approve-goal` is the operator's word, and every lym session is refused it.
+//   - The verbs of runs, beams and hubs that the list does not hold are refused as every unlisted command is.
 //
 // # Bounds
 //
+// The runs that an orch starts are confined by the hub's own switches and not by the orch's tent:
+// an agent whose kind `tent.agents` does not name starts outside one.
 // A link that changes between the judging of a path and its use is not noticed.
 // A command on the list runs with all the rights of the user, so a new row needs the care of a new door.
 package tentdoor

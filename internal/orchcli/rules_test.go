@@ -5,6 +5,7 @@ package orchcli
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -26,24 +27,34 @@ func TestWriteOrchRules_ReportsTheStoreOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name        string
-		warning     string
-		storeErr    error
-		wantCode    int
-		wantWarning string
-		wantError   string
+		name string
+		// from is the draft, "draft.md" when empty, and wantText the text stored, "rule" when empty.
+		from, wantText string
+		warning        string
+		storeErr       error
+		wantCode       int
+		wantWarning    string
+		wantError      string
 	}{
 		{name: "SyncWarningReachesTheEnvelope", warning: "sync did not start", wantWarning: "sync did not start"},
 		{name: "CleanSaveCarriesNoWarning"},
+		{name: "ADraftFromTheInput", from: "-", wantText: "typed rule"},
 		{name: "StoreErrorIsRefused", storeErr: errors.New("store refuses"), wantCode: 1, wantError: "store refuses"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			changeStore := func(string, func(*heddleengine.Store) error) (string, error) { return tt.warning, tt.storeErr }
-			if code := writeOrchRules(&out, dir, "draft.md", changeStore); code != tt.wantCode {
+			var store heddleengine.Store
+			changeStore := func(_ string, change func(*heddleengine.Store) error) (string, error) {
+				return tt.warning, errors.Join(tt.storeErr, change(&store))
+			}
+			from := cmp.Or(tt.from, "draft.md")
+			if code := writeOrchRules(&out, strings.NewReader("typed rule"), dir, from, changeStore); code != tt.wantCode {
 				t.Fatalf("writeOrchRules exit = %d; want %d; output: %s", code, tt.wantCode, out.String())
+			}
+			if entry, _ := store.Get(orchRulesSlug); entry.Text != cmp.Or(tt.wantText, "rule") {
+				t.Errorf("the stored rules = %q; want %q", entry.Text, cmp.Or(tt.wantText, "rule"))
 			}
 			var envelope map[string]any
 			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
@@ -158,7 +169,7 @@ func TestWriteOrchRules_RefusesBeforeTheStore(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			if code := writeOrchRules(&out, dir, tt.from, heddlecli.ChangeStore); code != 1 {
+			if code := writeOrchRules(&out, nil, dir, tt.from, heddlecli.ChangeStore); code != 1 {
 				t.Fatalf("writeOrchRules(%q) exit = %d; want 1; output: %s", tt.from, code, out.String())
 			}
 			var envelope map[string]any

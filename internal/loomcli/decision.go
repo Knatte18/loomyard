@@ -110,28 +110,6 @@ var errPlanUnparsed = errors.New("the plan does not parse")
 // decisionWayNoRecord is the way forward when a Discussion-Write run has no decision record.
 const decisionWayNoRecord = `way forward: the record exists once Discussion-Write has written it; "lym loom status <slug>" shows whether the run has reached that row, and "lym loom start" begins or resumes the run`
 
-// decisionInput holds the flag values of one `decision add` call.
-// The three pattern fields are the optional PATTERN-change form and are all empty without it.
-// from names the batch file whose entries replace the per-entry fields, and is empty for a one-entry call.
-// amendsPlan marks a decision that amends the approved plan.
-// dropsCreate lists the Create targets of plan cards the call's one entry drops.
-// aheadAlign holds the entries of an in-process re-align call, the one call the ahead-align label is admitted to,
-// and is nil for every call made through the verb's flags.
-type decisionInput struct {
-	by, title, decision, rationale           string
-	patternEntry, patternAction, patternText string
-	from                                     string
-	amendsPlan                               bool
-	dropsCreate                              []string
-	aheadAlign                               []loomcore.DecisionEntry
-}
-
-// replaceInput holds the flag values of one `decision replace` call.
-// from names the file whose bytes become the record, and baseSHA256 the hex sha256 of the record the caller read.
-type replaceInput struct {
-	by, from, title, baseSHA256, why string
-}
-
 // decisionEntries returns the entries input carries, or the refusal text when they are not a well-formed set.
 // The entries in input.aheadAlign must already be checked, and are returned as they are.
 func decisionEntries(input decisionInput) ([]loomcore.DecisionEntry, string) {
@@ -147,7 +125,7 @@ func decisionEntries(input decisionInput) ([]loomcore.DecisionEntry, string) {
 		WithdrawsAction: discussionparser.PatternActionWithdraws,
 	}
 	if facts.ReadsFrom() {
-		facts.Data, facts.ReadErr = os.ReadFile(input.from)
+		facts.Data, facts.ReadErr = clihelp.ReadFileOrInput(input.from, input.stdin)
 	}
 	return loomcore.DecisionEntries(facts)
 }
@@ -1225,7 +1203,7 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 			return refuse("--%s is empty; way forward: pass --from with the record file to write, --title naming the change and --base-sha256 with the sha256 of the record you read", flag.name)
 		}
 	}
-	file, err := os.ReadFile(input.from)
+	file, err := clihelp.ReadFileOrInput(input.from, input.stdin)
 	if err != nil {
 		return refuse("read the --from file: %s; way forward: pass the path of a readable record file, then re-run the verb", err)
 	}

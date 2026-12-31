@@ -91,7 +91,11 @@ func Admit(words []string) (Admission, error) {
 	if err != nil {
 		return Admission{}, fmt.Errorf("tent: the lock on the tents' door was not taken: %w; way forward: run the same command again", err)
 	}
-	if err := takeCallersEnvironment(caller.Name, location.WorktreePath()); err != nil {
+	mark := location.WorktreePath()
+	if caller.IsOrch() {
+		mark = hubgeom.HubDoorMark(location.HubPath)
+	}
+	if err := takeCallersEnvironment(caller.Name, mark); err != nil {
 		_ = held.Release()
 		return Admission{}, fmt.Errorf("tent: the command's environment cannot be set: %w; way forward: run the same command again", err)
 	}
@@ -132,12 +136,16 @@ func callerOfTent() (tentdoor.Caller, *lymcwd.Location, error) {
 	}
 
 	caller := tentdoor.Caller{Name: name}
-	for _, worktree := range []string{location.WorktreePath(), fabricengine.RecordsWorktree(location)} {
-		resolved, err := filepath.EvalSymlinks(worktree)
+	roots := []string{location.WorktreePath(), fabricengine.RecordsWorktree(location)}
+	if caller.IsOrch() {
+		roots = []string{location.HubPath}
+	}
+	for _, root := range roots {
+		resolved, err := filepath.EvalSymlinks(root)
 		if err != nil {
-			return refuse(fmt.Sprintf("the worktree %s cannot be read: %v", worktree, err))
+			return refuse(fmt.Sprintf("the folder %s cannot be read: %v", root, err))
 		}
-		caller.Worktrees = append(caller.Worktrees, resolved)
+		caller.Roots = append(caller.Roots, resolved)
 	}
 	cwd, err := lymcwd.Getwd()
 	if err == nil {
@@ -149,16 +157,15 @@ func callerOfTent() (tentdoor.Caller, *lymcwd.Location, error) {
 	return caller, location, nil
 }
 
-// takeCallersEnvironment gives this process the name of the agent it runs for, and the mark of a call from a tent.
-// The mark holds worktree, the agent's code worktree.
+// takeCallersEnvironment gives this process the name of the agent it runs for and the mark of a call from a tent.
 // It takes away what tenter said of the tent, so that nothing the command starts is taken for a doorman.
-func takeCallersEnvironment(name agentname.Name, worktree string) error {
+func takeCallersEnvironment(name agentname.Name, mark string) error {
 	for _, key := range []string{tentengine.FolderEnv, tentengine.WriteEnv, tentengine.LabelEnv, agentname.TentEnv} {
 		if err := os.Unsetenv(key); err != nil {
 			return err
 		}
 	}
-	if err := os.Setenv(agentname.DoorEnv, worktree); err != nil {
+	if err := os.Setenv(agentname.DoorEnv, mark); err != nil {
 		return err
 	}
 	return os.Setenv(agentname.StrandNameEnv, name.String())

@@ -41,7 +41,7 @@ func ReedEngine(l *lymcwd.Location) (*reedengine.Engine, reedengine.Geometry, er
 }
 
 // NewRunner returns the shuttle runner of the worktree at l over reed, whose geometry is geometry, and engines.
-// It starts the agents of a run in tents as the hub's switch says.
+// It starts agents in tents as the hub's switch says.
 func NewRunner(l *lymcwd.Location, reed *reedengine.Engine, geometry reedengine.Geometry, engines shuttleengine.EngineSet, config shuttleengine.Config) *shuttleengine.Runner {
 	runner := shuttleengine.NewRunner(reed, engines, geometry.AnchorPath, geometry.WorktreeRoot, config)
 	runner.SetTents(NewAgentTents(l))

@@ -27,6 +27,8 @@ type paneCaller struct {
 	GOOS string
 	// StrandName is the process's $LYM_STRAND_NAME, which places it in a strand's pane off Linux.
 	StrandName string
+	// TentOf is the name of the agent whose tent had the process run outside it, empty for none.
+	TentOf string
 }
 
 // paneRefusal refuses a caller that runs in a live strand's pane, unless allowOrch holds and that strand is an orch.
@@ -49,12 +51,13 @@ func paneRefusal(caller paneCaller, allowOrch bool, wayForward string) error {
 
 // callerPane returns the strand whose pane the caller sits in, empty when it sits in none.
 // It also returns what keeps a caller in no known pane from being told apart from a strand's process.
-// On Linux the strand comes from the process ancestry.
+// On Linux the strand comes from the process ancestry,
+// and a command run outside a tent counts as in the pane of the tent's agent.
 // Elsewhere it is the strand $LYM_STRAND_NAME names among the hub's.
 // The unreadable result is always empty there.
 func callerPane(caller paneCaller) (strand, unreadable string) {
 	if caller.GOOS == ancestryPlatform {
-		pane, unreadable := creelengine.PaneOf(caller.PID, caller.Strands, caller.StrandsErr, caller.ParentPID)
+		pane, unreadable := creelengine.CallerStrand(caller.PID, caller.Strands, caller.StrandsErr, caller.ParentPID, caller.TentOf)
 		if pane == nil {
 			return "", unreadable
 		}

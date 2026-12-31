@@ -6,7 +6,6 @@ package orchcli
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -64,27 +63,28 @@ carries slug and cleared, and a warning when the sync did not start.`, orchRules
 				clihelp.Abort(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
 				return nil
 			}
-			clihelp.Abort(cmd.Context(), writeOrchRules(cmd.OutOrStdout(), cwd, from, heddlecli.ChangeStore))
+			clihelp.Abort(cmd.Context(), writeOrchRules(cmd.OutOrStdout(), cmd.InOrStdin(), cwd, from, heddlecli.ChangeStore))
 			return nil
 		},
 	}
-	cmd.Flags().String("from", "", "file whose content replaces the orch rules")
+	cmd.Flags().String("from", "", `file whose content replaces the orch rules, or "-" for stdin`)
 	_ = cmd.MarkFlagRequired("from")
 	return cmd
 }
 
 // writeOrchRules stores the content of from, resolved against cwd when relative, as the orch rules entry of the hub cwd lies in.
+// A from of "-" stands for input.
 // changeStore applies the change to the store of the hub cwd lies in.
 // It returns 0 on success and 1 on any refusal.
-func writeOrchRules(out io.Writer, cwd, from string, changeStore func(cwd string, change func(*heddleengine.Store) error) (string, error)) int {
+func writeOrchRules(out io.Writer, input io.Reader, cwd, from string, changeStore func(cwd string, change func(*heddleengine.Store) error) (string, error)) int {
 	if from == "" {
 		return output.Err(out, "lym orch rules needs --from <file>")
 	}
 	draft := from
-	if !filepath.IsAbs(draft) {
+	if draft != "-" && !filepath.IsAbs(draft) {
 		draft = filepath.Join(cwd, draft)
 	}
-	data, err := os.ReadFile(draft)
+	data, err := clihelp.ReadFileOrInput(draft, input)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("cannot read --from %s: %v; way forward: name a readable draft file", draft, err))
 	}
