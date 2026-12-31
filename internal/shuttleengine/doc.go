@@ -69,6 +69,15 @@
 // Nor does it count the time a gate closure reports it waited, on GateResult.Waited.
 // A timed-out run keeps its strand, since its agent may still be live.
 //
+// # Tents
+//
+// Runner.SetTents tells a Runner how the agents of the kinds in Config.TentAgents start in tents.
+// A runner never told starts no agent of a named kind.
+// An engine offers to run its sessions in a tent through TentSessions;
+// while any kind is named, an agent of a run on an engine without it does not start.
+// A refused start matches ErrTentRefused.
+// A conversation that began in a tent is resumed only in one.
+//
 // # Notices
 //
 // Runner.SetNotifier gives a Runner an optional one-line notifier; nil, the default, holds silently.

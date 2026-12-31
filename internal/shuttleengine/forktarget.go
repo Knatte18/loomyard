@@ -1,5 +1,5 @@
 // forktarget.go records the git state of a run's target around its forks and compares it.
-// The marks lie in the run directory, so they outlive a session that is resumed.
+// The marks lie in the run directory's hook folder, so they outlive a session that is resumed.
 
 package shuttleengine
 
@@ -72,6 +72,7 @@ type forkWave struct {
 }
 
 // forkTargetRecord is the content of the run-directory file that holds the marks of the run's target.
+// The file lies where the session's hooks write, so the agent of the run can write the marks itself.
 type forkTargetRecord struct {
 	// Dir is the absolute root of the marked worktree.
 	Dir   string     `json:"dir"`
@@ -95,7 +96,7 @@ func takeForkTargetMark(dir string) forkTargetMark {
 // MarkForkStart marks the git worktree at dir as the target of the forks the run of runDir is about to spawn.
 // A call while earlier forks of the run still await their end mark keeps the mark taken for them.
 func MarkForkStart(runDir, dir string) error {
-	path := filepath.Join(runDir, forkTargetFileName)
+	path := filepath.Join(HookDir(runDir), forkTargetFileName)
 	return state.UpdateJSON(path, path+".lock", func(record forkTargetRecord, _ bool) (forkTargetRecord, error) {
 		if !record.open() {
 			record.Dir = dir
@@ -108,7 +109,7 @@ func MarkForkStart(runDir, dir string) error {
 // markForkEnd marks the target of the run of runDir once its forks have finished.
 // It does nothing for a run whose target was never marked or whose last end is marked already.
 func markForkEnd(runDir string) error {
-	path := filepath.Join(runDir, forkTargetFileName)
+	path := filepath.Join(HookDir(runDir), forkTargetFileName)
 	record, found, err := state.ReadJSON[forkTargetRecord](path, path+".lock")
 	if err != nil || !found || !record.open() {
 		return err
@@ -136,6 +137,9 @@ func (run *Run) auditForks(auditor ForkAuditor) (ForkAudit, error) {
 		}
 	}
 	audit.Target = compareForkTarget(run.runDir, run.record().OutputFiles)
+	if audit.Target == nil && len(audit.Forks) > 0 && run.record().ForkTargetDir != "" {
+		audit.Target = &ForkTarget{Uncompared: []string{"the marks of the target: none was taken"}}
+	}
 	return audit, nil
 }
 
@@ -156,7 +160,7 @@ func ignoredInForkTarget(dir string, outputFiles []string) func(rel string) bool
 // compareForkTarget compares the marks in runDir, nil when the run's target was never marked.
 // The run's own outputFiles, the lens reports beside them and scratch directories are left out.
 func compareForkTarget(runDir string, outputFiles []string) *ForkTarget {
-	path := filepath.Join(runDir, forkTargetFileName)
+	path := filepath.Join(HookDir(runDir), forkTargetFileName)
 	record, found, err := state.ReadJSON[forkTargetRecord](path, path+".lock")
 	if err != nil {
 		logger.Warn("shuttle: the marks of the forks' target are unreadable", "path", path, "error", err)

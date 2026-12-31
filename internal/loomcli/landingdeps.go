@@ -312,7 +312,7 @@ func landingDeps(
 		FailingTests:         failingTestsOf,
 		TraceFailure:         traceFailure,
 		VerifyDir:            verifytree.Dir(l.AnchorPath()),
-		VerifyHold:           verifytree.NewPauseHold(runner.PauseGeometry(), holdsParentLock(lock.Store, l.WorktreeName)),
+		VerifyHold:           pairVerifyHold(l, runner.PauseGeometry(), holdsParentLock(lock.Store, l.WorktreeName)),
 		Shuttle:              runner,
 		EnginesRun:           runner.EnginesRun,
 		// DriftVerdict and Rulings read the run's records at call time, so each renders what was recorded after bootstrap.

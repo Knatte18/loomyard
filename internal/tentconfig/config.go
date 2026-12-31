@@ -35,6 +35,11 @@ const (
 	OutsideTiersKey = "outside_tiers"
 )
 
+// KindBurlerFixer is the kind of agent that fixes what a review found.
+// It runs under the skills of agentconfig.RoleBurler and writes code, which the reviewers of that role never do,
+// so the switch names it by itself.
+const KindBurlerFixer agentconfig.Role = "burler-fixer"
+
 // tierNames is the grammar of a tier's name.
 var tierNames = regexp.MustCompile(`^tier(0|[1-9][0-9]*)$`)
 
@@ -42,7 +47,7 @@ var tierNames = regexp.MustCompile(`^tier(0|[1-9][0-9]*)$`)
 type Config struct {
 	// Gates reports whether what a gate runs starts in a tent.
 	Gates bool `yaml:"gates"`
-	// Agents are the kinds of agent that start in a tent.
+	// Agents are the kinds of agent that start in a tent, each a role lym starts or KindBurlerFixer.
 	Agents []agentconfig.Role `yaml:"agents"`
 	// OutsideTiers names the tiers that run outside a tent whatever Gates says, such as "tier7".
 	OutsideTiers []string `yaml:"outside_tiers"`
@@ -70,7 +75,7 @@ func ConfigSpec() configengine.Spec {
 
 // LoadConfig loads the tent module's hub-wide configuration under dirs.
 // A hub whose base file is absent resolves the template, which starts nothing in a tent.
-// A kind of agent that is no role lym starts gives an error marked configengine.ErrInvalid.
+// A word that is no kind of agent gives an error marked configengine.ErrInvalid.
 // So does a word that is no tier's name, and a switch on Windows.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
@@ -87,15 +92,15 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	return cfg, nil
 }
 
-// check refuses a kind of agent that is no role lym starts and an outside tier that is no tier's name.
+// check refuses a word that is no kind of agent and an outside tier that is no tier's name.
 // It also refuses any switch that is on where goos is Windows.
 func (c Config) check(goos string) error {
-	roles := agentconfig.Roles()
+	kinds := append(slices.Clone(agentconfig.Roles()), KindBurlerFixer)
 	for _, kind := range c.Agents {
-		if !slices.Contains(roles, kind) {
-			names := make([]string, len(roles))
-			for i, role := range roles {
-				names[i] = string(role)
+		if !slices.Contains(kinds, kind) {
+			names := make([]string, len(kinds))
+			for i, known := range kinds {
+				names[i] = string(known)
 			}
 			return fmt.Errorf("config key %q names %q, which is no kind of agent lym starts; way forward: the operator uses one of %s, with `lym config %s` from the prime",
 				configengine.KeyName(ModuleName, AgentsKey), kind, strings.Join(names, ", "), ModuleName)

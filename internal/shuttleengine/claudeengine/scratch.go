@@ -53,13 +53,15 @@ func (c *Claude) EndedScratchDirs(worktree string) ([]string, error) {
 		return nil, err
 	}
 	registries := c.registryDirs()
+	tents, tentErr := c.liveTents()
 	ended, live := map[string]bool{}, map[string]bool{}
 	for _, session := range sessions {
 		id := strings.TrimSuffix(session.ID, ".jsonl")
 		found := ended
 		_, held, err := sessionHolder(id, registries, proc.IsAlive, proc.StartTime)
+		_, inTent := tents[id]
 		// A session that ends during the read removes its registry entry.
-		if held || (err != nil && !errors.Is(err, fs.ErrNotExist)) {
+		if held || inTent || tentErr != nil || (err != nil && !errors.Is(err, fs.ErrNotExist)) {
 			found = live
 		}
 		for _, transcript := range append([]shuttleengine.TranscriptRef{session.TranscriptRef}, session.Forks...) {

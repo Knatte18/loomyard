@@ -342,6 +342,7 @@ func enterSession(hub, tmuxPath, sessionName string, timing watchdogTiming) (wat
 	}
 	cfg.Tmux = tmuxPath
 	eng := reedengine.New(cfg, geom, shuttleengines.EnvScrub())
+	eng.SetReplayCheck(hubgeom.PairCheck(location))
 
 	var rereadOrchDir func() (string, error)
 	orchDir, err := readOrchDir(geom)

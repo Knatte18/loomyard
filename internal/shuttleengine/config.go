@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shellguard"
+	"github.com/Knatte18/loomyard/internal/tentconfig"
 )
 
 // Config represents the resolved shuttle.yaml configuration.
@@ -102,6 +103,10 @@ type Config struct {
 	// It answers the skills of a spec's config role and the efforts of a launch and its subagents.
 	// No shuttle.yaml key sets it.
 	Agents agentconfig.Config `yaml:"-"`
+
+	// TentAgents are the kinds of agent the hub's tent.yaml starts in a tent, nil when it names none.
+	// No shuttle.yaml key sets it.
+	TentAgents []agentconfig.Role `yaml:"-"`
 }
 
 // withStrayLymDirs returns the config with StrayLymDirs naming worktreeRoot when anchorPath is another directory.
@@ -172,8 +177,29 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
+// templateRunDir is the run_dir line of the template, which a worktree's file may hold as copied.
+const templateRunDir = "${env:LYM_SHUTTLE_RUN_DIR:-}"
+
+// checkWorktreeRunDir refuses an absolute run directory that a hub worktree's tracked file chooses:
+// the orphan sweep removes folders under the run directory, and that file lands with its task.
+func checkWorktreeRunDir(dirs configengine.Dirs, spec configengine.Spec, runDir string) error {
+	if dirs.Board == "" || !filepath.IsAbs(runDir) {
+		return nil
+	}
+	value, path, set, err := configengine.TopLevelValue(dirs, spec, "run_dir")
+	if err != nil {
+		return err
+	}
+	worktreeFile, applies := configengine.LayerFile(dirs, spec, configengine.LayerWorktree)
+	if !set || !applies || path != worktreeFile || value == templateRunDir {
+		return nil
+	}
+	return configengine.MarkInvalid(fmt.Errorf("shuttle config: %s is the absolute path %q in the worktree's tracked file %s, which may not choose one; "+
+		"way forward: remove it with `lym config %s --layer worktree --unset run_dir`", keyName("run_dir"), runDir, path, spec.Name))
+}
+
 // LoadConfig returns the shuttle module configuration from the layer stack under dirs,
-// with environment variables resolved and agents.yaml under dirs in Agents.
+// with environment variables resolved, agents.yaml under dirs in Agents and the kinds tent.yaml names in TentAgents.
 // An absent config file in every layer resolves the embedded template.
 // module names the config file to read, so a caller may load a sibling file with shuttle's shape.
 func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
@@ -233,11 +259,22 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, fmt.Errorf("shuttle config: %s must be positive while %s is above 0, got %d; way forward: set it above 0 with lym config shuttle", keyName("edit_loop_window_s"), keyName("edit_loop_edits"), cfg.EditLoopWindowS)
 	}
 
+	if err := checkWorktreeRunDir(dirs, spec, cfg.RunDir); err != nil {
+		return Config{}, err
+	}
+
 	agents, err := agentconfig.Load(dirs)
 	if err != nil {
 		return Config{}, err
 	}
 	cfg.Agents = agents
+	tents, err := tentconfig.LoadConfig(dirs)
+	if err != nil {
+		return Config{}, err
+	}
+	if len(tents.Agents) > 0 {
+		cfg.TentAgents = tents.Agents
+	}
 
 	return cfg, nil
 }

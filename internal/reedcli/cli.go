@@ -120,6 +120,7 @@ func (c *reedCLI) wireLocation(location *lymcwd.Location) error {
 	c.eng = reedengine.New(cfg, reedGeom, shuttleengines.EnvScrub())
 	dirs := fabricengine.ConfigDirs(location)
 	c.eng.SetRevival(shuttleengines.CurrentSessionRevival(dirs, location.AnchorPath(), orchengine.RevivalFilter(dirs)))
+	c.eng.SetReplayCheck(hubgeom.PairCheck(location))
 	c.hubPath = location.HubPath
 	c.anchorPath = location.AnchorPath()
 	return nil

@@ -174,6 +174,9 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: cannot read the env config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
 	}
+	if err := hubgeom.PairCheck(location)(); err != nil {
+		return output.Err(out, fmt.Sprintf("%s: %v", redFirstVerb, err))
+	}
 	tent, err := hubgeom.GateTent(location)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: cannot read whether the tests run in a tent: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))

@@ -55,6 +55,9 @@ func (r *Runner) checkResume(spec Spec, engine Engine) (string, bool, error) {
 	if !ok {
 		return "", false, fmt.Errorf("shuttle: resume check: the engine does not implement the SessionResumer capability (CheckResume), so it cannot resume a session")
 	}
+	if err := checkTentResume(spec, engine); err != nil {
+		return "", false, fmt.Errorf("shuttle: resume check: %w", err)
+	}
 	copied := spec.TranscriptCopied
 	if carrier, ok := engine.(TranscriptCarrier); ok {
 		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)

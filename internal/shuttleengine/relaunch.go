@@ -55,6 +55,10 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	if plan.warning != "" {
 		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", plan.spec.ResumeSessionID, plan.warning)
 	}
+	plan.spec, err = run.settleRelaunch(plan.spec)
+	if err != nil {
+		return Result{}, false, err
+	}
 	startupEventsOffset := eventsSize(run.record().EventsPath)
 	launch, err := run.engine.Prepare(run.runDir, plan.spec, runner.cfg)
 	if err != nil {
@@ -69,7 +73,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	logger.Warn("shuttle: gate: the re-prompt's strand was gone; resumed the session in a fresh strand", "runDir", run.runDir, "oldStrandGUID", goneStrandGUID, "strandGUID", strand.GUID, "sessionID", launch.SessionID)
 
 	stopped, saveErr := run.recordLaunchedSession(launchedSession{
-		launch: launch, resumed: true, transcriptCopied: plan.copied,
+		launch: launch, resumed: true, transcriptCopied: plan.copied, inTent: plan.spec.InTent,
 		eventsOffset: startupEventsOffset, promptOffset: keepPromptOffset, newStrand: &strand,
 	})
 	if saveErr != nil {

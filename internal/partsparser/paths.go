@@ -6,11 +6,12 @@ import (
 	"path"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
 // DirName is the name of the parts directory, which sits under the worktree's `_lym` directory.
-const DirName = "parts"
+const DirName = agentdirs.PartsName
 
 // ArchivePrefix starts the name of every archive directory under the parts directory.
 const ArchivePrefix = "archive-"
@@ -23,7 +24,7 @@ const (
 
 // Dir returns the parts directory of the worktree at anchorPath.
 func Dir(anchorPath string) string {
-	return filepath.Join(anchorPath, lymdirs.LymDirName, DirName)
+	return agentdirs.Parts(filepath.Join(anchorPath, lymdirs.LymDirName))
 }
 
 // DirRel returns the worktree-relative parts directory token, `_lym/parts`, always forward-slash.

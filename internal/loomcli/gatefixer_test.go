@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,6 +60,7 @@ func testGateFixerInputs(t *testing.T) gateFixerInputs {
 		relevantPath:       filepath.Join(dir, "relevant.md"),
 		planDir:            filepath.Join(dir, "plan"),
 		lensReviewPath:     filepath.Join(dir, "plan", "lens-review.md"),
+		landingDir:         filepath.Join(dir, "landing"),
 	}
 }
 
@@ -242,12 +244,14 @@ func TestFixerSpec(t *testing.T) {
 		segment segmentcolor.Segment
 		want    []string
 		notWant []string
+		// folder is the folder of records the fixer edits.
+		folder string
 	}{
-		{"DarnVerify", "verify", false, "", segmentcolor.Darn, []string{darnCall, in.worktreeRoot, in.decisionRecordPath}, nil},
-		{"PlanUnforked", "plan", false, "", segmentcolor.Plan, []string{planCheckCommand, in.planDir, in.lensReviewPath}, []string{"--lens-review "}},
-		{"PlanForked", "plan", true, "", segmentcolor.Plan, []string{planLensReviewCheckCommand, in.lensReviewPath}, nil},
-		{"Discussion", "discussion", false, "", segmentcolor.Discussion, []string{discussionCheckCommand, in.supportLogPath, in.relevantPath}, nil},
-		{"DiscussionOverAMalformedPatternSection", "discussion", false, malformedRecord, segmentcolor.Discussion, []string{discussionCheckCommand, in.decisionRecordPath}, nil},
+		{"DarnVerify", "verify", false, "", segmentcolor.Darn, []string{darnCall, in.worktreeRoot, in.decisionRecordPath}, nil, in.landingDir},
+		{"PlanUnforked", "plan", false, "", segmentcolor.Plan, []string{planCheckCommand, in.planDir, in.lensReviewPath}, []string{"--lens-review "}, in.planDir},
+		{"PlanForked", "plan", true, "", segmentcolor.Plan, []string{planLensReviewCheckCommand, in.lensReviewPath}, nil, in.planDir},
+		{"Discussion", "discussion", false, "", segmentcolor.Discussion, []string{discussionCheckCommand, in.supportLogPath, in.relevantPath}, nil, filepath.Dir(in.decisionRecordPath)},
+		{"DiscussionOverAMalformedPatternSection", "discussion", false, malformedRecord, segmentcolor.Discussion, []string{discussionCheckCommand, in.decisionRecordPath}, nil, filepath.Dir(in.decisionRecordPath)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,6 +270,9 @@ func TestFixerSpec(t *testing.T) {
 			if spec.Role != gatefixer.RoleGateFixer || spec.Timeout != in.gate.FixerTimeout() || spec.ModelChoice != choice || spec.Segment != tt.segment {
 				t.Errorf("spec = role %q, timeout %v, choice %+v, segment %q; want role %q, timeout %v, choice %+v, segment %q",
 					spec.Role, spec.Timeout, spec.ModelChoice, spec.Segment, gatefixer.RoleGateFixer, in.gate.FixerTimeout(), choice, tt.segment)
+			}
+			if want := []string{tt.folder}; !slices.Equal(spec.TentFolders, want) {
+				t.Errorf("spec.TentFolders = %q; want %q", spec.TentFolders, want)
 			}
 			if want := in.engines.EngineName(choice); spec.PromptEngine != want {
 				t.Errorf("spec.PromptEngine = %q; want %q, the engine the fixer's model choice resolves to", spec.PromptEngine, want)

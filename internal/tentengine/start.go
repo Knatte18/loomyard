@@ -12,6 +12,7 @@ import (
 const (
 	writeFlag   = "--write"
 	withoutFlag = "--without"
+	labelFlag   = "--label"
 )
 
 // Start is a program to run in a tent.
@@ -23,6 +24,9 @@ type Start struct {
 	Writable []string
 	// WithoutPacks names the packs of the policy the tent is started without.
 	WithoutPacks []string
+	// Label is the full name of the agent the tent is for, empty for a tent of no agent.
+	// The commands that run outside for the tent are taken for that agent's.
+	Label string
 }
 
 // Command returns the command line that runs start in a tent of the hub, once the hub's camp is up.
@@ -56,6 +60,9 @@ func runArguments(start Start) []string {
 	}
 	for _, pack := range start.WithoutPacks {
 		args = append(args, withoutFlag, pack)
+	}
+	if start.Label != "" {
+		args = append(args, labelFlag, start.Label)
 	}
 	return append(args, start.Program...)
 }

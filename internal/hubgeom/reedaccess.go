@@ -35,7 +35,17 @@ func ReedEngine(l *lymcwd.Location) (*reedengine.Engine, reedengine.Geometry, er
 	if err != nil {
 		return nil, reedengine.Geometry{}, err
 	}
-	return reedengine.New(config, geometry, shuttleengines.EnvScrub()), geometry, nil
+	reed := reedengine.New(config, geometry, shuttleengines.EnvScrub())
+	reed.SetReplayCheck(PairCheck(l))
+	return reed, geometry, nil
+}
+
+// NewRunner returns the shuttle runner of the worktree at l over reed, whose geometry is geometry, and engines.
+// It starts the agents of a run in tents as the hub's switch says.
+func NewRunner(l *lymcwd.Location, reed *reedengine.Engine, geometry reedengine.Geometry, engines shuttleengine.EngineSet, config shuttleengine.Config) *shuttleengine.Runner {
+	runner := shuttleengine.NewRunner(reed, engines, geometry.AnchorPath, geometry.WorktreeRoot, config)
+	runner.SetTents(NewAgentTents(l))
+	return runner
 }
 
 // NewReedAccess returns the reed access of the worktree at l, under that worktree's own configs.
@@ -56,7 +66,7 @@ func NewReedAccess(l *lymcwd.Location, told shuttleengine.Worktree) (ReedAccess,
 		return ReedAccess{}, err
 	}
 	return ReedAccess{
-		Runner:        shuttleengine.NewRunner(reed, engines, geometry.AnchorPath, geometry.WorktreeRoot, config),
+		Runner:        NewRunner(l, reed, geometry, engines, config),
 		Reed:          reed,
 		Engines:       engines,
 		ShuttleConfig: config,

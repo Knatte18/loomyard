@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -224,22 +225,23 @@ func (r *Resolver) concludeResolved(ctx context.Context, conflicts []string, att
 	return Result{Outcome: OutcomeResolved}, nil
 }
 
-// clearStaleReports removes every resolution report an earlier call left in the scratch directory.
-// An absent scratch directory has nothing to clear.
+// clearStaleReports removes every resolution report an earlier call left in the report directory.
+// An absent report directory has nothing to clear.
 func (r *Resolver) clearStaleReports() error {
-	entries, err := os.ReadDir(r.deps.ScratchDir)
+	reportDir := agentdirs.ConflictResolution(r.deps.ScratchDir)
+	entries, err := os.ReadDir(reportDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("mergeresolve: list scratch directory %s: %w", r.deps.ScratchDir, err)
+		return fmt.Errorf("mergeresolve: list report directory %s: %w", reportDir, err)
 	}
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasPrefix(name, reportNamePrefix) || !strings.HasSuffix(name, ".md") {
 			continue
 		}
-		if err := os.Remove(filepath.Join(r.deps.ScratchDir, name)); err != nil {
+		if err := os.Remove(filepath.Join(reportDir, name)); err != nil {
 			return fmt.Errorf("mergeresolve: remove stale report %s: %w", name, err)
 		}
 	}

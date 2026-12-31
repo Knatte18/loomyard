@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lenses"
@@ -27,19 +28,6 @@ import (
 // A lower configured value is raised to it with one warning.
 const stepIdleTimeoutFloorMin = 1
 
-// discussionDirName is the name of the discussion phase's output directory under `_lym`.
-// loomengine is this segment's sole declarer.
-const discussionDirName = "discussion"
-
-// landingDirName is the name of the directory under `_lym` that holds the landing change description.
-// loomengine is this segment's sole declarer.
-const landingDirName = "landing"
-
-// projectDirName is the name of the directory under `_lym` that holds every beam's project record,
-// with one subdirectory per beam slug.
-// loomengine is this segment's sole declarer.
-const projectDirName = "project"
-
 // loomDirName is the relative-path segment loomengine joins onto lymdirs.LymDirName or lymdirs.DotLymDirName.
 // The joined path scopes every loom-owned path outside the shed run directory under its own subdirectory.
 // That subdirectory keeps loom's paths distinct from those of the other products that also configure Shed.
@@ -54,15 +42,11 @@ const reviewsDirName = "reviews"
 // loomengine is this segment's sole declarer.
 const amendmentRecordFileName = "amendment.yaml"
 
-// frictionDirName is the name of the Tier 2 friction leaf's directory under loom's durable run directory.
-// loomengine is this segment's sole declarer.
-const frictionDirName = "friction"
-
 // DiscussionDirRel returns the path of the discussion output directory, `_lym/discussion`,
 // relative to the worktree anchor.
 // It suits a fabric commit pathspec, which then names no directory segment loomengine owns.
 func DiscussionDirRel() string {
-	return filepath.Join(lymdirs.LymDirName, discussionDirName)
+	return agentdirs.Discussion(lymdirs.LymDirName)
 }
 
 // DiscussionDir returns the path to the Discussion phase's output directory for this worktree.
@@ -76,7 +60,7 @@ func DiscussionDir(l *lymcwd.Location) string {
 // LandingDirRel returns the path of the landing directory, `_lym/landing`, relative to the worktree anchor.
 // It suits a fabric commit pathspec, which then names no directory segment loomengine owns.
 func LandingDirRel() string {
-	return filepath.Join(lymdirs.LymDirName, landingDirName)
+	return agentdirs.Landing(lymdirs.LymDirName)
 }
 
 // LandingDir returns the path to the directory holding the landing change description for this worktree.
@@ -97,14 +81,11 @@ func DossierPath(l *lymcwd.Location) string {
 	return filepath.Join(LandingDir(l), dossierFileName)
 }
 
-// describeReviewDirName is the directory, inside the never-tracked landing directory, the Describe reviewer writes in.
-const describeReviewDirName = "describe-review"
-
 // DescribeReviewDir returns the directory that holds the files of the Describe row's review.
 // It lies at the mirrored, never-tracked landing path under the dot-lym directory, so none of them is committed.
 // It is AnchorPath-anchored.
 func DescribeReviewDir(l *lymcwd.Location) string {
-	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, landingDirName, describeReviewDirName)
+	return agentdirs.DescribeReview(agentdirs.Landing(filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName)))
 }
 
 // DiscussionDecisionRecordRel returns the worktree-anchor-relative path of the decision record.
@@ -141,7 +122,7 @@ func DiscussionRelevant(l *lymcwd.Location) string {
 // The slug keeps a beam's record apart from its members' own records and from an enclosing beam's;
 // a pair forked from a beam inherits every record the beam carries.
 func ProjectDirRel(slug string) string {
-	return filepath.Join(lymdirs.LymDirName, projectDirName, slug)
+	return agentdirs.Project(lymdirs.LymDirName, slug)
 }
 
 // ProjectDir returns the path of the directory holding the project record of the beam slug, in the worktree at l.
@@ -295,13 +276,13 @@ func PathsOutsideRunRecords(l *lymcwd.Location, runID string, paths []string) []
 // The notes are run records, so they live under the durable tree and are committed with the run.
 // Per the Cwd Resolution Invariant, no other package may construct this path.
 func LoomFrictionDir(l *lymcwd.Location) string {
-	return filepath.Join(LoomDurableDir(l), frictionDirName)
+	return agentdirs.Friction(LoomDurableDir(l))
 }
 
 // LoomFrictionDirRel returns the path of the friction directory, `_lym/loom/friction`, relative to the worktree anchor.
 // To look it up in a git tree, apply filepath.ToSlash to it.
 func LoomFrictionDirRel() string {
-	return filepath.Join(LoomDurableDirRel(), frictionDirName)
+	return agentdirs.Friction(LoomDurableDirRel())
 }
 
 // LoomFrictionArchivesRelPattern returns a git pathspec glob, relative to the worktree anchor:
@@ -316,7 +297,7 @@ func LoomFrictionArchivesRelPattern() string {
 // A name matches when it is the friction segment followed by "-" and at least one more character;
 // the friction directory itself is not an archive.
 func IsLoomFrictionArchive(name string) bool {
-	rest, ok := strings.CutPrefix(name, frictionDirName+"-")
+	rest, ok := strings.CutPrefix(name, filepath.Base(LoomFrictionDirRel())+"-")
 	return ok && rest != ""
 }
 

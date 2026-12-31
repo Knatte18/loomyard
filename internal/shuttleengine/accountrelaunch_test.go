@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -270,6 +271,18 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 	t.Parallel()
 
 	tests := []waitRelaunchRow{
+		{
+			name: "ARelaunchOfAKindTheSwitchNowNamesDoesNotStartOutsideATent",
+			setup: func(h *waitRelaunchHarness) {
+				h.fx.Runner.cfg.TentAgents = []agentconfig.Role{agentconfig.RoleBurler}
+				h.run.spec.TentKind = agentconfig.RoleBurler
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeDied || len(h.engine.prepared) != 0 {
+					t.Errorf("Wait() = outcome %q, error %v after %d relaunches; want the run died with none", h.result.Outcome, h.err, len(h.engine.prepared))
+				}
+			},
+		},
 		{
 			name: "ASwitchRelaunchesTheSessionInsideTheRun", finishes: true,
 			check: func(t *testing.T, h *waitRelaunchHarness) {

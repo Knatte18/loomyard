@@ -30,7 +30,7 @@ func TestLoadConfig_ReadsTheSwitchesAndRefusesInvalidOnes(t *testing.T) {
 	}{
 		{name: "NoFileStartsNothingInATent", want: Config{Agents: []agentconfig.Role{}, OutsideTiers: []string{}}},
 		{name: "Gates", hub: "gates: true\noutside_tiers: [tier6, tier10]\n", want: Config{Gates: true, Agents: []agentconfig.Role{}, OutsideTiers: []string{"tier6", "tier10"}}},
-		{name: "KindsOfAgent", hub: "agents: [burler, pr-reviewer]\n", want: Config{Agents: []agentconfig.Role{agentconfig.RoleBurler, agentconfig.RolePRReviewer}, OutsideTiers: []string{}}},
+		{name: "KindsOfAgent", hub: "agents: [burler, burler-fixer]\n", want: Config{Agents: []agentconfig.Role{agentconfig.RoleBurler, KindBurlerFixer}, OutsideTiers: []string{}}},
 		{name: "AnUnknownKind", hub: "agents: [burler, reviewer]\n", wantInvalid: `"tent.agents"`},
 		{name: "ATierByItsNumber", hub: "outside_tiers: [6]\n", wantInvalid: `"tent.outside_tiers"`},
 		{name: "AgentsOnInPlaceOfAList", hub: "agents: true\n", wantInvalid: "tent config"},

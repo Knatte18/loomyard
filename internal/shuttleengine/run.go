@@ -60,18 +60,18 @@ type Runner struct {
 	skillFilter func(skills []string) []string
 	// step is the shed step the runner's process runs, nil when it was told none; each run's record holds a copy.
 	step *StepTie
-	// holdsMu guards holds.
+	// tents settles the worktree for agents in tents; nil, the default, starts none in one.
+	tents Tents
+	// holds keeps one turn-start hold per strand guid, so repeated probes of a strand share one; holdsMu guards it.
 	holdsMu sync.Mutex
-	// holds keeps one turn-start hold per strand guid, so repeated probes of a strand share one hold.
-	holds map[string]*turnStartHold
+	holds   map[string]*turnStartHold
 	// activityFailures keeps one operator-activity failure episode per strand guid, shared by every send and probe.
 	activityFailures logger.EpisodeSet
-	// pauseWarnMu guards coverageReadWarned and statusReadWarned.
-	pauseWarnMu sync.Mutex
-	// coverageReadWarned is the last pause record error warned about by a send; a persistent error warns once.
+	// coverageReadWarned is the last pause record error, and statusReadWarned the last reed status error, a send warned of.
+	// A persistent error warns once; pauseWarnMu guards both.
+	pauseWarnMu        sync.Mutex
 	coverageReadWarned string
-	// statusReadWarned is the last reed status error warned about by a send; a persistent error warns once.
-	statusReadWarned string
+	statusReadWarned   string
 }
 
 // holdFor returns the turn-start hold the runner keeps for the strand guid, creating it on first use.
@@ -591,7 +591,7 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 		return nil, Result{}, err
 	}
 
-	spec, resumeWarning, transcriptCopied, err := r.checkStartResume(spec, engine)
+	spec, resumeWarning, transcriptCopied, err := r.placeStart(spec, engine, engineName)
 	if err != nil {
 		return nil, Result{}, err
 	}
@@ -746,7 +746,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		Model:                spec.Model,
 		CarriedInstructions:  carried,
 		TranscriptCopied:     transcriptCopied,
-		ForkSubagents:        spec.ForkSubagents, ForkTargetDir: spec.ForkTargetDir,
+		ForkSubagents:        spec.ForkSubagents, ForkTargetDir: spec.ForkTargetDir, InTent: spec.InTent, Workdir: r.paneCwd,
 	}
 	state.recordWaiter()
 	if err := saveRunState(runDir, state); err != nil {

@@ -77,6 +77,14 @@ type Engine struct {
 	// reviveRewrite rewrites a stored command line of a strand before a resume replays it;
 	// nil keeps the line.
 	reviveRewrite func(strand Strand, line string) string
+	// replayCheck refuses a resume that would replay stored lines; nil refuses none.
+	replayCheck func() error
+}
+
+// SetReplayCheck installs the check a resume passes before it replays any stored command line.
+// Its error ends the resume with no strand launched.
+func (e *Engine) SetReplayCheck(check func() error) {
+	e.replayCheck = check
 }
 
 // SetRevival installs the rewrite of each stored command line a resume replays.

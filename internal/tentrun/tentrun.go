@@ -56,10 +56,10 @@ const (
 	tenterLinePrefix = "tenter: "
 )
 
-// The scripts that take the directory of the start and then the program with its arguments.
+// The scripts that take the environment file and then the program with its arguments.
 // Each reads the environment, removes its file and becomes the program.
 const (
-	enterScript       = `. "$1/` + envFileName + `" && rm "$1/` + envFileName + `" && shift && exec "$@"`
+	enterScript       = `. "$1" && rm "$1" && shift && exec "$@"`
 	enterMergedScript = enterScript + ` 2>&1`
 )
 
@@ -179,7 +179,7 @@ func (t *Tent) Enter(ctx context.Context, cmd *exec.Cmd) (*Stay, error) {
 	} else {
 		cmd.Stderr = io.MultiWriter(cmd.Stderr, stay.said)
 	}
-	line, err := t.Command(ctx, slices.Concat([]string{"sh", "-c", script, "sh", dir}, cmd.Args))
+	line, err := t.Command(ctx, enterWords(script, stay.envFile(), cmd.Args))
 	if err != nil {
 		stay.close()
 		if ctx.Err() != nil {
@@ -225,6 +225,27 @@ func (s *Stay) close() {
 	if err := os.RemoveAll(s.dir); err != nil {
 		logger.Warn("tentrun: could not remove the directory of a start", "dir", s.dir, "cause", err)
 	}
+}
+
+// StartByFile writes env to a new file in dir that only its owner can read.
+// It returns the command line that starts program by that file.
+// The shell of that line takes its environment from the file, removes the file and becomes program.
+// The entries whose names a tent owns or no shell can export are left out of the file.
+func StartByFile(dir string, env, program []string) ([]string, error) {
+	file, err := os.CreateTemp(dir, envFileName+"-*")
+	if err != nil {
+		return nil, err
+	}
+	_, err = file.WriteString(exports(env))
+	if err = errors.Join(err, file.Close()); err != nil {
+		return nil, err
+	}
+	return enterWords(enterScript, file.Name(), program), nil
+}
+
+// enterWords returns the command line that runs script over envFile and program.
+func enterWords(script, envFile string, program []string) []string {
+	return slices.Concat([]string{"sh", "-c", script, "sh", envFile}, program)
 }
 
 // exports returns the shell lines that export the entries of env, the last of each name.

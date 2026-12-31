@@ -7,7 +7,6 @@ package landingshed
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -147,9 +146,7 @@ func newFixerRunFixture(t *testing.T) *fixerRunFixture {
 // reportFixed returns a turn that writes a report saying fixed.
 func (fx *fixerRunFixture) reportFixed(t *testing.T) func() {
 	return func() {
-		if err := os.WriteFile(filepath.Join(fx.deps.ScratchDir, fixerTestRow+"-fixer-report.md"), []byte(fixedReport), 0o644); err != nil {
-			t.Errorf("write fixer report: %v", err)
-		}
+		writeSessionReport(t, filepath.Join(fx.deps.ScratchDir, "merge-fixer", fixerTestRow+"-fixer-report.md"), fixedReport)
 	}
 }
 

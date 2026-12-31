@@ -96,6 +96,8 @@ type gateFixerInputs struct {
 	relevantPath       string
 	planDir            string
 	lensReviewPath     string
+	// landingDir holds the change description, which the Darn-Write fixer edits.
+	landingDir string
 }
 
 // gateFixerBody is one fixer body: the stencil joined behind the shared frame.
@@ -107,14 +109,19 @@ type gateFixerBody struct {
 	// patternChanges reads the declared PATTERN changes of the record at recordPath.
 	// It accepts a malformed section only for a fixer whose job is to mend that record.
 	patternChanges func(recordPath string) ([]string, error)
+	// folder returns the folder of records the fixer edits; nil for a fixer of code alone.
+	folder func(in gateFixerInputs) string
 }
 
 // gateFixerBodies maps the gate entry that carries a fixer to its body.
 var gateFixerBodies = map[string]gateFixerBody{
-	darnGateEntry:       {"gatefix-body-darn", segmentcolor.Darn, darnFixerValues, discussionparser.DeclaredPatternChanges},
-	planGateEntry:       {"gatefix-body-plan", segmentcolor.Plan, planFixerValues, discussionparser.DeclaredPatternChanges},
-	discussionGateEntry: {"gatefix-body-discussion", segmentcolor.Discussion, discussionFixerValues, discussionparser.DraftPatternChanges},
-	guardsGateEntry:     {"gatefix-body-guards", segmentcolor.Weaver, guardsFixerValues, discussionparser.DeclaredPatternChanges},
+	darnGateEntry: {"gatefix-body-darn", segmentcolor.Darn, darnFixerValues, discussionparser.DeclaredPatternChanges,
+		func(in gateFixerInputs) string { return in.landingDir }},
+	planGateEntry: {"gatefix-body-plan", segmentcolor.Plan, planFixerValues, discussionparser.DeclaredPatternChanges,
+		func(in gateFixerInputs) string { return in.planDir }},
+	discussionGateEntry: {"gatefix-body-discussion", segmentcolor.Discussion, discussionFixerValues, discussionparser.DraftPatternChanges,
+		func(in gateFixerInputs) string { return filepath.Dir(in.decisionRecordPath) }},
+	guardsGateEntry: {"gatefix-body-guards", segmentcolor.Weaver, guardsFixerValues, discussionparser.DeclaredPatternChanges, nil},
 }
 
 // darnFixerValues returns the values that fill the markers of the Darn-Write fixer's body.
@@ -314,6 +321,10 @@ func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shutt
 	}
 	notePath := friction.NotePath(in.frictionDir, "gate-fixer-"+strings.ToLower(req.Row))
 	engine := in.engines.EngineName(choice)
+	var folders []string
+	if body.folder != nil {
+		folders = []string{body.folder(in)}
+	}
 	return func(reportPath, replyPath string) (gatefixer.Spec, error) {
 		patternChanges, err := body.patternChanges(in.patternRecordPath)
 		if err != nil {
@@ -341,6 +352,7 @@ func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shutt
 			PromptEngine: engine,
 			ReportPath:   reportPath,
 			ReplyPath:    replyPath,
+			TentFolders:  folders,
 			Role:         gatefixer.RoleGateFixer,
 			RowName:      req.Row,
 			ModelChoice:  choice,

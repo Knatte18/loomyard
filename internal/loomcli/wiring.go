@@ -385,13 +385,6 @@ func amendmentPathspec(location *lymcwd.Location, tracked func(rel string) (bool
 	return nil
 }
 
-// commitDescription commits the landing directory of location's worktree through the fabric.
-// It uses the change-description subject, and a repeat commit over an unchanged directory is a no-op.
-func commitDescription(location *lymcwd.Location) error {
-	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.LandingDirRel()}, loomcore.RunCommitSubject(loomcore.RunCommitDescription, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
-	return err
-}
-
 // writeCarryOver writes entry into the decision record of location's worktree and commits the record alone.
 // An unchanged record commits nothing.
 func writeCarryOver(location *lymcwd.Location, entry discussionparser.CarryOver) error {
@@ -487,7 +480,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	runner := shuttleengine.NewRunner(reedEngine, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
+	runner := hubgeom.NewRunner(location, reedEngine, reedGeom, engines, shuttleCfg)
 	pauseGeom, err := hubgeom.PauseGeometry(location)
 	if err != nil {
 		return err
@@ -503,7 +496,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	runner.SetSkillFilter(hubgeom.TaskSkills(location, gateCfg.Languages))
 	weaverGeom := hubgeom.WeaverGeometry(location)
 	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, gateTentOf(location), nil)
-	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
+	weaverGeom.VerifyHold = pairVerifyHold(location, pauseGeom, nil)
 
 	// frictionDir is non-empty only when loom.friction.model is set: Tier 2 off is an empty path string, never a boolean.
 	// Resolving it once here keeps every consumer from re-checking loomCfg.Friction.Model and disagreeing about Tier 2.
@@ -671,7 +664,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// VerifyMergeBase and ReviewBase are nil for a standalone run, which records no parent branch.
 		VerifyMergeBase: verifyMergeBase,
 		ReviewBase:      verifyMergeBase,
-		VerifyHold:      verifytree.NewPauseHold(pauseGeom, nil),
+		VerifyHold:      pairVerifyHold(location, pauseGeom, nil),
 		GateConfig:      gateConfigSource(fabricengine.ConfigDirs(location)),
 		FormatStep:      formatStepOf(location),
 		// EntryLabels opens the board on a call, never at wire time.
@@ -707,6 +700,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			relevantPath:       loomengine.DiscussionRelevant(location),
 			planDir:            planDir,
 			lensReviewPath:     filepath.Join(planDir, planparser.LensReviewFileName),
+			landingDir:         loomengine.LandingDir(location),
 		}),
 		RunRecord:          func() string { return loomshed.RunRecordNote(anchorPath) },
 		GateTiers:          gateTiers,

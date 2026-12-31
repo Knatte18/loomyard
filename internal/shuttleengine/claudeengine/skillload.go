@@ -33,7 +33,7 @@ func (c *Claude) SkillLoadMessage(skills []string) string {
 // It is also unverified when the transcript has no matching load message or no skill listing.
 func (c *Claude) ClassifySkillLoad(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport {
 	var report shuttleengine.SkillLoadReport
-	scanTranscript(transcriptPathOf(turnEnd.Raw), func(data []byte) bool {
+	scanTranscript(c.transcriptNamedBy(turnEnd.Raw), func(data []byte) bool {
 		var found bool
 		report, found = classifyWindow(data, c.SkillLoadMessage(skills), skills)
 		return found

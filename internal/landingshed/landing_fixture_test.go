@@ -360,7 +360,7 @@ func (fx *finalizeGateFixture) call(t *testing.T) (shedengine.Outcome, shedengin
 
 // reportPath returns the path of the report the fixer session writes for Finalize.
 func (fx *finalizeGateFixture) reportPath() string {
-	return filepath.Join(fx.deps.ScratchDir, finalizeName+"-fixer-report.md")
+	return filepath.Join(fx.deps.ScratchDir, "merge-fixer", finalizeName+"-fixer-report.md")
 }
 
 // turn scripts a fixer turn that writes content as its report.
@@ -368,25 +368,32 @@ func (fx *finalizeGateFixture) reportPath() string {
 func (fx *finalizeGateFixture) turn(t *testing.T, content, head string) func() {
 	t.Helper()
 	return func() {
-		if err := os.WriteFile(fx.reportPath(), []byte(content), 0o644); err != nil {
-			t.Errorf("write fixer report: %v", err)
-		}
+		writeSessionReport(t, fx.reportPath(), content)
 		fx.head = head
 	}
 }
 
 // reviewPath returns the path of the report the fix review session writes for Finalize.
 func (fx *finalizeGateFixture) reviewPath() string {
-	return filepath.Join(fx.deps.ScratchDir, finalizeName+"-fix-review.md")
+	return filepath.Join(fx.deps.ScratchDir, "fix-review", finalizeName+"-fix-review.md")
+}
+
+// writeSessionReport writes content at path as a session does, with the folder of path made as its start makes it.
+func writeSessionReport(t *testing.T, path, content string) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Errorf("make the report folder: %v", err)
+		return
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Errorf("write the report: %v", err)
+	}
 }
 
 // review scripts a fix review turn that writes content as its report.
 func (fx *finalizeGateFixture) review(t *testing.T, content string) func() {
 	t.Helper()
 	return func() {
-		if err := os.WriteFile(fx.reviewPath(), []byte(content), 0o644); err != nil {
-			t.Errorf("write fix review report: %v", err)
-		}
+		writeSessionReport(t, fx.reviewPath(), content)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -191,8 +192,8 @@ type fixReviewOutcome struct {
 // Those are baseline..head and any earlier range capReason names.
 // capReason is why the change is over the caps.
 func runFixReview(deps Deps, gate verifyGate, row string, entry int, baseline, head, capReason string) (fixReviewOutcome, error) {
-	reportPath := filepath.Join(deps.ScratchDir, row+"-fix-review.md")
-	fixerReport := filepath.Join(deps.ScratchDir, row+"-fixer-report.md")
+	reportPath := filepath.Join(agentdirs.FixReview(deps.ScratchDir), row+"-fix-review.md")
+	fixerReport := filepath.Join(agentdirs.MergeFixer(deps.ScratchDir), row+"-fixer-report.md")
 	if _, err := os.Stat(fixerReport); err != nil {
 		fixerReport = ""
 	}

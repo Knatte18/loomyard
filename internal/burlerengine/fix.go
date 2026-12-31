@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
@@ -17,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/tentconfig"
 )
 
 // fixRolePrefix is the role prefix of the fix half's one seat.
@@ -119,12 +121,33 @@ func (p *Profile) fixTable(opts RunOpts, values map[string]string, skills []stri
 				Inputs:        []string{p.ReviewPath},
 				Outputs:       []string{p.FixerReportPath},
 				ConfigRole:    agentconfig.RoleBurler,
+				TentKind:      tentconfig.KindBurlerFixer,
+				TentFolders:   p.tentFolders(),
 				Skills:        skills,
 				Values:        values,
 				ForkSubagents: p.FixFan != "",
 			},
 		},
 	}
+}
+
+// tentFolders returns the folders of records that an overlay fix edits:
+// each directory among the target's paths, and the directory of each file there.
+// A fix of any other scope edits code alone and has none.
+func (p *Profile) tentFolders() []string {
+	if p.FixScope != FixScopeOverlay {
+		return nil
+	}
+	var folders []string
+	for _, path := range p.Target.Paths {
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
+			path = filepath.Dir(path)
+		}
+		if !slices.Contains(folders, path) {
+			folders = append(folders, path)
+		}
+	}
+	return folders
 }
 
 // Fix runs the fix half for p, tuned by opts, over the review whose accepted bytes hash to digest.

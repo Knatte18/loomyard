@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -38,19 +39,20 @@ type ConflictPaths struct {
 // buildConflictSpec returns the spec of the session numbered attempt, which resolves paths.
 // attempt is 1 for the first try and one higher for each retry.
 // The spec's one output file is the session's resolution report.
-// Its path is absolute, lies in the scratch directory and differs per attempt.
-// The scratch directory exists afterwards.
+// Its path is absolute, lies in a folder of its own in the scratch directory and differs per attempt.
+// That folder exists afterwards.
 func buildConflictSpec(deps Deps, paths ConflictPaths, attempt int) (shuttleengine.Spec, error) {
 	choice, err := shuttleengine.ResolveModelChoice(deps.ConflictSpec, deps.Registry)
 	if err != nil {
 		return shuttleengine.Spec{}, fmt.Errorf("mergeresolve: buildConflictSpec: conflict model-spec: %w", err)
 	}
 
-	if err := os.MkdirAll(deps.ScratchDir, 0o755); err != nil {
-		return shuttleengine.Spec{}, fmt.Errorf("mergeresolve: buildConflictSpec: create scratch directory %s: %w", deps.ScratchDir, err)
+	reportDir := agentdirs.ConflictResolution(deps.ScratchDir)
+	if err := os.MkdirAll(reportDir, 0o755); err != nil {
+		return shuttleengine.Spec{}, fmt.Errorf("mergeresolve: buildConflictSpec: create report directory %s: %w", reportDir, err)
 	}
 
-	reportPath := filepath.Join(deps.ScratchDir, fmt.Sprintf("%s%d.md", reportNamePrefix, attempt))
+	reportPath := filepath.Join(reportDir, fmt.Sprintf("%s%d.md", reportNamePrefix, attempt))
 
 	engine := deps.Shuttle.EngineName(choice)
 	prompt, err := RenderConflictPrompt(deps, paths, reportPath, engine)

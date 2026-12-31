@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // pauseCovered returns the parent lock seam that reports whether the hub's pause record covers a slug at call time.
@@ -93,6 +94,15 @@ func holdsParentLock(store *parentlock.Store, slug string) func() bool {
 		}
 		return err == nil && held
 	}
+}
+
+// pairVerifyHold returns the hold of a verify in l's worktree over the pause record geometry names.
+// It refuses a pair whose links are not its own, and lets a pause of the slug pass while exempt reports true;
+// a nil exempt lets none pass.
+func pairVerifyHold(l *lymcwd.Location, geometry pauserecord.Geometry, exempt func() bool) *verifytree.PauseHold {
+	hold := verifytree.NewPauseHold(geometry, exempt)
+	hold.Admit = hubgeom.PairCheck(l)
+	return hold
 }
 
 // loopLockOwner returns the seam that names the parent lock's owner for the run runID of the worktree l.

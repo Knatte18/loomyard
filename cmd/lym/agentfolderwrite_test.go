@@ -21,7 +21,11 @@ import (
 )
 
 // agentFolderFuncs are the functions of internal/agentdirs that return an agent's folder.
-var agentFolderFuncs = []string{"Hooks", "Markers", "Verdict", "Review", "DriftExpectation", "DriftJudgement", "RaddleProposal", "WeaverReports"}
+var agentFolderFuncs = []string{
+	"Hooks", "Markers", "Verdict", "Review", "DriftExpectation", "DriftJudgement", "RaddleProposal", "WeaverReports",
+	"Plan", "Parts", "Discussion", "Project", "Landing", "Friction", "DescribeReview",
+	"FixReview", "MergeFixer", "AheadAlign", "ConflictResolution", "AheadCheck", "FixerReply",
+}
 
 // fileWriters maps each function that writes a file to the index of its path argument.
 var fileWriters = map[string]int{
@@ -38,6 +42,12 @@ var agentFolderWriteAllowlist = []scankit.Entry{
 	{Key: "internal/driftengine/amend.go restoreFailed", Why: "puts back the sealed expectation, on the operator's word, after the agent ended"},
 	{Key: "internal/shuttleengine/claudeengine/batchingnudge.go seedBatchingNudgeState", Why: "seeds the batching record, which the goal places in the hook folder, before the session starts"},
 	{Key: "internal/shuttleengine/codexengine/batchingnudge.go seedBatchingNudgeState", Why: "seeds the batching record, which the goal places in the hook folder, before the session starts"},
+	{Key: "internal/loomshed/partcheck.go JoinParts", Why: "joins the parts' plans into the plan the planning agent would else write, after checking each part again"},
+	{Key: "internal/planparser/overlay.go RewriteRefs", Why: "corrects the references of a plan after its agent ended, and the plan is parsed again before use"},
+	{Key: "internal/weaverengine/reset.go restorePlanFiles", Why: "puts back the plan of a commit, on the operator's word, after the agent ended"},
+	{Key: "internal/shuttleparity/seats.go buildPartsPlan", Why: "writes a stand-in parts file into a stand-in worktree that no agent runs in"},
+	{Key: "internal/shuttleengine/forktarget.go MarkForkStart", Why: "the session's own hook writes the marks, confined as the session is"},
+	{Key: "internal/shuttleengine/forktarget.go markForkEnd", Why: "the session's own wait on its forks writes the marks, confined as the session is"},
 }
 
 // agentFolderScan holds what a scan of the source knows of the paths that lie in an agent's folder.

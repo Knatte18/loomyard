@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -197,5 +198,5 @@ func (s rowStore) reportPath(n int) string {
 
 // replyPath returns the path of the reply file of the fixer at position n in the set, counted from 1.
 func (s rowStore) replyPath(n int) string {
-	return filepath.Join(s.dir, fmt.Sprintf("reply-%d.md", n))
+	return filepath.Join(agentdirs.FixerReply(s.dir), fmt.Sprintf("reply-%d.md", n))
 }

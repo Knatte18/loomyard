@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -172,7 +173,7 @@ func newFixerRun(deps Deps, row string, gate verifyGate) fixerRun {
 // and any other end halts the row on its own reason.
 // That holds for a commit older than the session and for one the session made that was then pushed.
 func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, cap int, mergedTip string) (fixerOutcome, FixerAttempts, error) {
-	reportPath := filepath.Join(f.deps.ScratchDir, f.row+"-fixer-report.md")
+	reportPath := filepath.Join(agentdirs.MergeFixer(f.deps.ScratchDir), f.row+"-fixer-report.md")
 	attemptsPath := FixerAttemptsPath(f.deps.RecordsDir, f.row)
 	turnsLeft := cap - rec.Spent
 	turnLimit := time.Duration(f.deps.Config.FixerTimeoutMin) * time.Minute

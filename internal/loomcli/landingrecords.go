@@ -1,4 +1,5 @@
 // landingrecords.go builds the landing seams that write a run's measurements of its landed work.
+// It also commits the change description of the landing directory.
 
 package loomcli
 
@@ -9,6 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -42,4 +45,11 @@ func recordLandedSize(l *lymcwd.Location) func(from, to string) error {
 		}
 		return shedrun.WriteLandedSize(shedrun.UsageDir(l), shedrun.LandedSizeRecord{LinesAdded: size.LinesAdded, LinesDeleted: size.LinesDeleted, FilesChanged: size.FilesChanged})
 	}
+}
+
+// commitDescription commits the landing directory of location's worktree through the fabric.
+// It uses the change-description subject, and a repeat commit over an unchanged directory is a no-op.
+func commitDescription(location *lymcwd.Location) error {
+	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.LandingDirRel()}, loomcore.RunCommitSubject(loomcore.RunCommitDescription, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+	return err
 }

@@ -177,6 +177,13 @@ type Spec struct {
 	// The role's efforts apply to the launch and to the subagents the session spawns.
 	// Empty leaves Skills as the whole list.
 	ConfigRole agentconfig.Role
+	// TentKind is the kind of agent the tent switch knows the session by, empty when that is ConfigRole.
+	TentKind agentconfig.Role
+	// TentFolders are folders the session writes in while in a tent, beside those of its output files.
+	TentFolders []string
+	// InTent is whether the session starts in a tent.
+	// A start sets it by the hub's switch, whatever the caller gave.
+	InTent bool
 	// Skills names the provider-neutral skills shuttle loads into the fresh session, after ConfigRole's list.
 	// They all load in one turn, before the prompt is delivered.
 	Skills []string

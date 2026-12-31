@@ -106,6 +106,7 @@ func moveToEnd(ids []string, id string) []string {
 // signalsSinceLaunch returns the session signals of the run of rs since its latest launch.
 // It returns none for a run whose launch named no session.
 // It also returns none on an engine that reads no signals, and when the events cannot be read.
+// The signals of a run in a tent that name another run's session are left out.
 func signalsSinceLaunch(engine Engine, rs RunState) []SessionSignal {
 	parser, parses := engine.(SessionSignalParser)
 	if rs.SessionID == "" || !parses {
@@ -118,7 +119,7 @@ func signalsSinceLaunch(engine Engine, rs RunState) []SessionSignal {
 		return nil
 	}
 	signals, _ := parser.ParseSessionSignals(data)
-	return signals
+	return ownSignals(rs, signals)
 }
 
 // sessions returns the sessions the run has had, read anew at each call.

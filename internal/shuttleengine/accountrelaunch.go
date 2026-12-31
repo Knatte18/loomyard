@@ -260,6 +260,10 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	if err != nil {
 		return run.endFailedRelaunch(err, startPath)
 	}
+	spec, err = run.settleRelaunch(spec)
+	if err != nil {
+		return run.endFailedRelaunch(err, startPath)
+	}
 	launched, err := run.runner.prepareLaunch(run.engine, run.runDir, spec)
 	if err != nil {
 		return run.endFailedRelaunch(err, startPath)
@@ -267,7 +271,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 
 	eventsOffset := eventsSize(run.record().EventsPath)
 	stopped, err = run.recordLaunchedSession(launchedSession{
-		launch: launched, resumed: spec.ResumeSessionID != "", transcriptCopied: copied,
+		launch: launched, resumed: spec.ResumeSessionID != "", transcriptCopied: copied, inTent: spec.InTent,
 		eventsOffset: eventsOffset, promptOffset: movePromptOffset,
 	})
 	if err != nil {

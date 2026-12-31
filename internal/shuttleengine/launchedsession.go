@@ -2,7 +2,10 @@
 
 package shuttleengine
 
-import "github.com/Knatte18/loomyard/internal/reedengine"
+import (
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/reedengine"
+)
 
 // promptOffsetChoice is what happens to the record's prompt offset when a launched session is recorded.
 type promptOffsetChoice int
@@ -21,6 +24,8 @@ type launchedSession struct {
 	resumed bool
 	// transcriptCopied is whether the resume copied the session's transcript.
 	transcriptCopied bool
+	// inTent is whether the launch starts the session in a tent.
+	inTent bool
 	// eventsOffset is the events file's size at the launch.
 	eventsOffset int64
 	promptOffset promptOffsetChoice
@@ -37,7 +42,8 @@ func (run *Run) recordLaunchedSession(launched launchedSession) (stopped bool, e
 	if launched.resumed {
 		earlier = run.sessions().without(launched.launch.SessionID)
 	}
-	return run.updateRelaunchRecord(func(rs *RunState) {
+	stopped, err = run.updateRelaunchRecord(func(rs *RunState) {
+		rs.InTent = rs.InTent || launched.inTent
 		if launched.newStrand != nil {
 			rs.StrandGUID, rs.StrandName = launched.newStrand.GUID, launched.newStrand.Name
 		}
@@ -54,4 +60,19 @@ func (run *Run) recordLaunchedSession(launched launchedSession) (stopped bool, e
 			rs.PromptOffset = launched.eventsOffset
 		}
 	})
+	if err == nil && !stopped && launched.inTent {
+		run.keepInTent()
+	}
+	return stopped, err
+}
+
+// keepInTent stores in the run's launch spec that its session is in a tent, so a later relaunch starts it in one.
+// A failed save is only logged, since the run's record holds the same.
+func (run *Run) keepInTent() {
+	run.spec.InTent = true
+	spec := run.launchSpec()
+	spec.InTent = true
+	if err := saveLaunchSpec(run.runDir, spec); err != nil {
+		logger.Warn("shuttle: store that the run's session is in a tent failed (non-fatal)", "runDir", run.runDir, "error", err)
+	}
 }

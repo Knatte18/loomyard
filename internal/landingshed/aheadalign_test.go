@@ -154,15 +154,13 @@ func newAheadAlignFixture(t *testing.T) *aheadAlignFixture {
 
 // reportPath returns the report file the run's session writes.
 func (f *aheadAlignFixture) reportPath() string {
-	return filepath.Join(f.deps.ScratchDir, f.in.Row+"-ahead-align-report.yaml")
+	return filepath.Join(f.deps.ScratchDir, "ahead-align", f.in.Row+"-ahead-align-report.yaml")
 }
 
 // writeReport returns a turn that writes content as the report.
 func (f *aheadAlignFixture) writeReport(t *testing.T, content string) func() {
 	return func() {
-		if err := os.WriteFile(f.reportPath(), []byte(content), 0o644); err != nil {
-			t.Error(err)
-		}
+		writeSessionReport(t, f.reportPath(), content)
 	}
 }
 
@@ -245,7 +243,7 @@ func TestRunAheadAlign(t *testing.T) {
 		if len(f.seats.findings) != 1 || !strings.Contains(f.seats.findings[0], "no re-align report at") {
 			t.Errorf("re-prompts = %q; want the first check to find no report", f.seats.findings)
 		}
-		archived, err := filepath.Glob(filepath.Join(f.deps.ScratchDir, f.in.Row+"-ahead-align-report-*.yaml"))
+		archived, err := filepath.Glob(filepath.Join(f.deps.ScratchDir, "ahead-align", f.in.Row+"-ahead-align-report-*.yaml"))
 		if err != nil || len(archived) != 1 {
 			t.Fatalf("archived reports = %v, %v; want one", archived, err)
 		}

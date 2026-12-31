@@ -368,6 +368,7 @@ func envFileContentFor(goos string) string {
 }
 
 // buildLaunchCmd composes the pane-shell line that starts a claude session.
+// program is the shell text that starts Claude, and Claude's arguments follow it.
 // A fresh session is named with --session-id;
 // when resume is true the line takes over the existing session sessionID names with --resume instead,
 // and everything else on the line is identical, so the run's own settings file routes the adopted session's hooks.
@@ -385,12 +386,12 @@ func envFileContentFor(goos string) string {
 // The account's environment is applied outermost, so it wins over a value the pane's own environment holds.
 // An account that names a temp directory exports CLAUDE_CODE_TMPDIR with it.
 // One that names a state home exports XDG_STATE_HOME with it.
-func buildLaunchCmd(sh shell.Shell, bin, pointer, settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName string, account accountEnv, resume, skipPermissions, forkSubagents bool) string {
+func buildLaunchCmd(sh shell.Shell, program, pointer, settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName string, account accountEnv, resume, skipPermissions, forkSubagents bool) string {
 	sessionFlag := " --session-id "
 	if resume {
 		sessionFlag = " --resume "
 	}
-	cmd := sh.Invoke(bin)
+	cmd := program
 	if pointer != "" {
 		cmd += " " + sh.Quote(pointer)
 	}
@@ -685,6 +686,6 @@ var _ shuttleengine.SessionOpener = (*Claude)(nil)
 // buildResumeCmd composes the pane-shell line that reattaches an existing claude session by id, with no first message.
 // The resumed claude is a fresh process that inherits nothing from the launch,
 // so the line carries every flag and environment assignment the launch line of the same arguments carries.
-func buildResumeCmd(sh shell.Shell, bin, settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName string, account accountEnv, skipPermissions, forkSubagents bool) string {
-	return buildLaunchCmd(sh, bin, "", settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName, account, true, skipPermissions, forkSubagents)
+func buildResumeCmd(sh shell.Shell, program, settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName string, account accountEnv, skipPermissions, forkSubagents bool) string {
+	return buildLaunchCmd(sh, program, "", settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName, account, true, skipPermissions, forkSubagents)
 }

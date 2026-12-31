@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -246,7 +247,7 @@ func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAl
 	if deps.FixerSeats == nil {
 		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: no seat runner is wired for the ahead-align fixer", in.Row)
 	}
-	reportPath := filepath.Join(deps.ScratchDir, in.Row+"-ahead-align-report.yaml")
+	reportPath := filepath.Join(agentdirs.AheadAlign(deps.ScratchDir), in.Row+"-ahead-align-report.yaml")
 	findingsPath := filepath.Join(deps.ScratchDir, in.Row+"-ahead-align-findings.yaml")
 	attemptsPath := FixerAttemptsPath(deps.RecordsDir, in.Row)
 

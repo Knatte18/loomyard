@@ -1,5 +1,6 @@
-// Package tentcli builds the `lym tent` group, whose one verb shows how the tents of a hub stand.
-// It also holds both ends of the door by which an agent in a tent has some lym commands run outside it.
+// Package tentcli builds the `lym tent` group, whose one verb for a caller shows how the tents of a hub stand.
+// Its hidden verb `lym tent agent` is what an agent's launch line runs, and becomes the agent's tent.
+// The package also holds both ends of the door by which an agent in a tent has some lym commands run outside it.
 //
 // `lym tent status` runs from any worktree of the hub and changes nothing.
 // Its envelope carries the hub's switches, the camp, what waits for the operator's yes and what stops a tent.
@@ -34,7 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/tentengine"
 )
 
-// Command returns the cobra command for `lym tent`: the bare group and its status verb.
+// Command returns the cobra command for `lym tent`: the bare group and its verbs.
 func Command() *cobra.Command {
 	tent := &cobra.Command{
 		Use:   "tent",
@@ -42,10 +43,11 @@ func Command() *cobra.Command {
 		Long: `tent shows how the tents of the hub stand. A tent is where tenter, a program of
 its own, runs another program so that it sees only what a policy opens.
 With tent.gates on, the tests, builds and verify lines that lym runs start in one.
-No agent starts in a tent yet. Linux only.`,
+With tent.agents naming kinds of agent, the agents of a run that are of those
+kinds do too. Linux only.`,
 		RunE: clihelp.GroupRunE,
 	}
-	tent.AddCommand(statusCmd())
+	tent.AddCommand(statusCmd(), agentCmd())
 	return tent
 }
 

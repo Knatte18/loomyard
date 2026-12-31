@@ -13,6 +13,8 @@ import (
 
 // landingshedAllowedImports lists the only non-stdlib import paths that production code in this package may use.
 var landingshedAllowedImports = []string{
+	// joins a folder's name onto a directory the caller tells
+	"github.com/Knatte18/loomyard/internal/agentdirs",
 	"github.com/Knatte18/loomyard/internal/autorunfiles",
 	"github.com/Knatte18/loomyard/internal/state",
 	"github.com/Knatte18/loomyard/internal/beamsetting",

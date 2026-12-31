@@ -143,6 +143,9 @@ func (t cardTarget) runner() (runner cardverify.Runner, refusal string) {
 	}
 	runner.Worktree = t.location.WorktreePath()
 	if t.inHub {
+		if err := hubgeom.PairCheck(t.location)(); err != nil {
+			return cardverify.Runner{}, fmt.Sprintf("gate card-verify: %v", err)
+		}
 		tent, err := hubgeom.GateTent(t.location)
 		if err != nil {
 			return cardverify.Runner{}, fmt.Sprintf("gate card-verify: cannot read whether the line runs in a tent: %v; way forward: take the step it names, then re-run the same command", err)

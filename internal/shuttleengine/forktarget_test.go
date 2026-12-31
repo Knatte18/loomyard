@@ -76,8 +76,8 @@ func TestForkAuditNamesOnlyWhatChangedWhileTheForksRan(t *testing.T) {
 		filepath.Join(root, "outside.txt"), filepath.Join(target, "internal", "a.go"),
 	}}}}
 	audit, err := run.auditForks(engine)
-	if err != nil || audit.Target != nil {
-		t.Fatalf("auditForks() before any mark = target %+v, %v; want none", audit.Target, err)
+	if err != nil || audit.Target == nil || len(audit.Target.Uncompared) != 1 || len(audit.Target.Changes) != 0 {
+		t.Fatalf("auditForks() before any mark = target %+v, %v; want one that says nothing was compared", audit.Target, err)
 	}
 	if got := audit.Forks[0].TargetWritePaths; !slices.Equal(got, []string{"internal/a.go"}) {
 		t.Errorf("written paths in the target = %q; want internal/a.go alone", got)

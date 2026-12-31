@@ -28,6 +28,8 @@ type readRun struct {
 	engine string
 	// relaunchingAt is the RFC 3339 relaunching mark the record carries; empty leaves none.
 	relaunchingAt string
+	// inTent marks the run's session as one in a tent.
+	inTent bool
 }
 
 func TestReadSessionStates(t *testing.T) {
@@ -132,6 +134,15 @@ func TestReadSessionStates(t *testing.T) {
 			runs:          map[string]readRun{"run-a": {outcome: runOutcomeRunning, sessionID: "launch", events: "END@2026-10-08T07:05:00Z|post-clear\nSTART@2026-10-08T07:20:00Z\n"}},
 			want:          []wanted{{"hub:task:driver", SessionBusy, SessionCauseTurn, start.Add(20 * time.Minute)}},
 			wantSessionID: "post-clear",
+		},
+		{
+			name: "a run in a tent reads no signal that names another run's session",
+			runs: map[string]readRun{
+				"run-a": {outcome: runOutcomeRunning, inTent: true, events: startLine + "END@2026-10-08T07:05:00Z|anothers\n"},
+				"run-b": {outcome: string(OutcomeDone), sessionID: "anothers"},
+			},
+			want:          []wanted{{"hub:task:driver", SessionBusy, SessionCauseTurn, start}},
+			wantSessionID: "recorded-session",
 		},
 		{
 			name:          "liveness is looked up by the newest signal's session id, not the record's",
@@ -313,7 +324,7 @@ func writeReadRun(t *testing.T, root, name string, run readRun) {
 	state := RunState{
 		RunID: name, StrandGUID: "guid-" + name, StrandName: "hub:task:driver", SessionID: run.sessionID,
 		EventsPath: eventsPath, Outcome: run.outcome, PID: 4343, PromptOffset: run.promptOffset, Engine: run.engine,
-		RelaunchingAt: run.relaunchingAt,
+		RelaunchingAt: run.relaunchingAt, InTent: run.inTent, PromptPath: filepath.Join(runDir, promptFileName),
 	}
 	if run.outputExists {
 		output := filepath.Join(runDir, "report.md")

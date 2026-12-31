@@ -270,6 +270,8 @@ func seatSpec(table Table, seat Seat, prompt, promptEngine string) shuttleengine
 		Timeout:        timeout,
 		DeadlineNotice: deadlineNotice,
 		ConfigRole:     seat.ConfigRole,
+		TentKind:       seat.TentKind,
+		TentFolders:    slices.Clone(seat.TentFolders),
 		Skills:         slices.Clone(seat.Skills),
 		Display:        render.Display{Anchor: render.AnchorOwnWindow, Window: tableWindow(table), WindowSize: len(table.Seats)},
 	}

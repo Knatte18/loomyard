@@ -24,10 +24,11 @@
 // a process that re-execs itself keeps its children but not the goroutines that waited on them,
 // so the new image calls it before it starts a child of its own.
 //
-// The process readers are TreeSample, ResidentInCgroup, ListProcesses, ReadProcess, ListStats and PIDsWithEnv.
+// The process readers are TreeSample, ResidentInCgroup, ListProcesses, ReadProcess, ListStats, PIDsWithEnv and PIDsByEnv.
 // ResidentInCgroup lists the processes of a cgroup and its descendants with the memory each holds resident.
 // They, the signal senders and the cgroup readers work on Linux only.
-// On Windows TreeSample, ResidentInCgroup, ListProcesses, ListStats and PIDsWithEnv return errors.ErrUnsupported.
+// On Windows each of these returns errors.ErrUnsupported:
+// TreeSample, ResidentInCgroup, ListProcesses, ListStats, PIDsWithEnv and PIDsByEnv.
 // PathsInUse tells which of some paths a live process uses, so a caller can leave them in place.
 // It returns errors.ErrUnsupported on Windows too.
 // HasRunnableThread tells a process that waits for a CPU from an idle one, also on Linux only.

@@ -368,7 +368,7 @@ func TestBuildLaunchCmd(t *testing.T) {
 			if promptCacheTTL == "" {
 				promptCacheTTL = "5m"
 			}
-			got := buildLaunchCmd(sh, tt.bin, launchPointer(tt.promptPath), tt.settingsPath, tt.sessionID, tt.model, tt.effort, tt.appendPromptPath, envFilePath, promptCacheTTL, tt.remoteControlName, tt.account, false, !tt.interactive, tt.forkSubagents)
+			got := buildLaunchCmd(sh, sh.Invoke(tt.bin), launchPointer(tt.promptPath), tt.settingsPath, tt.sessionID, tt.model, tt.effort, tt.appendPromptPath, envFilePath, promptCacheTTL, tt.remoteControlName, tt.account, false, !tt.interactive, tt.forkSubagents)
 			if got != tt.want {
 				t.Errorf("buildLaunchCmd(...) = %q; want %q", got, tt.want)
 			}
@@ -955,7 +955,7 @@ func TestBuildResumeCmd(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := buildResumeCmd(shell.Pwsh(), "claude", `C:\run\settings.json`, "abc-123", tt.model, tt.effort, tt.appendPromptPath, pwshEnvFilePath, tt.ttl, tt.remoteControlName, accountEnv{}, !tt.interactive, tt.forkSubagents)
+			got := buildResumeCmd(shell.Pwsh(), shell.Pwsh().Invoke("claude"), `C:\run\settings.json`, "abc-123", tt.model, tt.effort, tt.appendPromptPath, pwshEnvFilePath, tt.ttl, tt.remoteControlName, accountEnv{}, !tt.interactive, tt.forkSubagents)
 			if got != tt.want {
 				t.Errorf("buildResumeCmd(...) = %q; want %q", got, tt.want)
 			}
@@ -976,7 +976,7 @@ func TestBuildResumeCmd(t *testing.T) {
 	for _, row := range accountRows {
 		t.Run(row.name, func(t *testing.T) {
 			want := row.lead + pwshEnvLead + `& 'claude' --resume 'abc-123' --settings 'C:\run\settings.json' --name "$env:LYM_STRAND_NAME"`
-			if got := buildResumeCmd(shell.Pwsh(), "claude", `C:\run\settings.json`, "abc-123", "", "", "", pwshEnvFilePath, "5m", "", row.account, false, false); got != want {
+			if got := buildResumeCmd(shell.Pwsh(), shell.Pwsh().Invoke("claude"), `C:\run\settings.json`, "abc-123", "", "", "", pwshEnvFilePath, "5m", "", row.account, false, false); got != want {
 				t.Errorf("buildResumeCmd(...) = %q; want %q", got, want)
 			}
 		})
@@ -988,7 +988,7 @@ func TestBuildResumeCmd_NoticePosix(t *testing.T) {
 	tiergate.Require(t, 0)
 	want := posixEnvLead + `CLAUDE_CODE_FORK_SUBAGENT='1' 'claude' --resume 'abc-123' --settings '/run/settings.json' --name "${LYM_STRAND_NAME}" --dangerously-skip-permissions --append-system-prompt-file '/run/append-system-prompt.txt'`
 
-	got := buildResumeCmd(shell.Posix(), "claude", "/run/settings.json", "abc-123", "", "", "/run/append-system-prompt.txt", posixEnvFilePath, "5m", "", accountEnv{}, true, true)
+	got := buildResumeCmd(shell.Posix(), shell.Posix().Invoke("claude"), "/run/settings.json", "abc-123", "", "", "/run/append-system-prompt.txt", posixEnvFilePath, "5m", "", accountEnv{}, true, true)
 	if got != want {
 		t.Errorf("buildResumeCmd(...) = %q; want %q", got, want)
 	}

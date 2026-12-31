@@ -9,8 +9,11 @@ outcome: >-
   open; a config load no longer reads the `.env` of a hub's worktree,
   while the per-task beam lookup, whose keys name no program, still does;
   the orphan sweep no longer removes folders no run made (run-dir-sweep-anywhere),
-  the hold on a landing now covers the .claude settings files, .claude/hooks/ and .mcp.json,
-  and the study's other proposed changes are left.
+  the hold on a landing now covers the .claude settings files, .claude/hooks/ and .mcp.json;
+  agents write in folders apart from lym's own, and an agent in a tent can write only those of its kind,
+  by `--write` at its start and with no `LYM_TENT_…` variable in the policy (docs/guides/gates-in-tents.md);
+  a start in a run refuses foreign links and renders the instruction files anew;
+  a missing protected name in the code worktree is still open to an agent that writes code.
 ```
 
 A policy can close almost all of lym's own state, with two `read` lines on the `_lym` and `.lym` folders of the records worktree.

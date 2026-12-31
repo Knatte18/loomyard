@@ -501,6 +501,41 @@ func TestLoadConfig_ModuleArgIsThreadedThrough(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_AWorktreesTrackedFileChoosesNoAbsoluteRunDirInAHub(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	absolute := filepath.Join(t.TempDir(), "runs")
+	tests := []struct {
+		name    string
+		runDir  string
+		inHub   bool
+		refused bool
+	}{
+		{name: "an absolute path in a hub", runDir: absolute, inHub: true, refused: true},
+		{name: "a relative path in a hub", runDir: ".lym/runs", inHub: true},
+		{name: "an absolute path outside a hub", runDir: absolute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dirs := configengine.Dirs{Anchor: t.TempDir()}
+			if tt.inHub {
+				dirs.Board = t.TempDir()
+			}
+			lines := strings.Split(shuttleengine.ConfigTemplate(), "\n")
+			lines[0] = "run_dir: " + tt.runDir
+			seedLymConfig(t, dirs.Anchor, "shuttle", strings.Join(lines, "\n"))
+
+			_, err := shuttleengine.LoadConfig(dirs, "shuttle")
+
+			if tt.refused && (!errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), "--unset run_dir")) || !tt.refused && err != nil {
+				t.Errorf("LoadConfig() error = %v; want a refusal that names the way forward: %v", err, tt.refused)
+			}
+		})
+	}
+}
+
 func TestConfig_StartAllowance(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

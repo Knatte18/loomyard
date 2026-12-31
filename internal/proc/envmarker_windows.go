@@ -9,6 +9,11 @@ func PIDsWithEnv(string) ([]int, error) {
 	return nil, errors.ErrUnsupported
 }
 
+// PIDsByEnv reports errors.ErrUnsupported on Windows, where no process's environment is readable by pid.
+func PIDsByEnv(string) (map[int]string, error) {
+	return nil, errors.ErrUnsupported
+}
+
 // StartedWithEnv reports false on Windows, where no process's environment is readable by pid.
 func StartedWithEnv(int, string) (string, bool) {
 	return "", false

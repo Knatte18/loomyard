@@ -117,7 +117,7 @@ func TestAppendJournal(t *testing.T) {
 		if got, want := weaverengine.AttemptReportPath(reports, 3, "slug", 2), filepath.Join(reports, "03-slug-a2.yaml"); got != want {
 			t.Errorf("AttemptReportPath() = %q; want %q", got, want)
 		}
-		if got, want := weaverengine.FixerReplyPath(reports, 4), filepath.Join(reports, "fix-4.md"); got != want {
+		if got, want := weaverengine.FixerReplyPath(reports, 4), filepath.Join(reports, "reply", "fix-4.md"); got != want {
 			t.Errorf("FixerReplyPath() = %q; want %q", got, want)
 		}
 	})

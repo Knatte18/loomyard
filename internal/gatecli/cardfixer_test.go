@@ -359,12 +359,12 @@ func TestRunWithFixer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"lym gate test --gate=card --card=3-core --card=4", "3-core, 4", rig.run.path(fixerReplyFile), "/work", noParent, earlierCommitsOfRig} {
+		for _, want := range []string{"lym gate test --gate=card --card=3-core --card=4", "3-core, 4", rig.run.path("reply/" + fixerReplyFile), "/work", noParent, earlierCommitsOfRig} {
 			if !strings.Contains(string(spec.Prompt), want) {
 				t.Errorf("the fixer's prompt lacks %q", want)
 			}
 		}
-		if spec.Role != gatefixer.RoleGateFixer || spec.ReplyPath != rig.run.path(fixerReplyFile) || spec.Timeout != time.Minute {
+		if spec.Role != gatefixer.RoleGateFixer || spec.ReplyPath != rig.run.path("reply/"+fixerReplyFile) || spec.Timeout != time.Minute {
 			t.Errorf("spec = role %q, reply %q, timeout %v; want the gate fixer role, the run's reply file and the kit's timeout", spec.Role, spec.ReplyPath, spec.Timeout)
 		}
 		if spec.PromptEngine != "claude" {

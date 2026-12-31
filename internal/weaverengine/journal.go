@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/runplan"
 )
@@ -20,10 +21,10 @@ func AttemptReportPath(reportsDir string, number int, slug string, attempt int) 
 	return filepath.Join(reportsDir, fmt.Sprintf("%s-a%d%s", stem, attempt, filepath.Ext(base)))
 }
 
-// FixerReplyPath returns the reply file of verify fixer number fixer, <reportsDir>/fix-<n>.md.
+// FixerReplyPath returns the reply file of verify fixer number fixer, fix-<n>.md in the reply folder of reportsDir.
 // It is the fixer's only output file.
 func FixerReplyPath(reportsDir string, fixer int) string {
-	return filepath.Join(reportsDir, fmt.Sprintf("fix-%d.md", fixer))
+	return filepath.Join(agentdirs.FixerReply(reportsDir), fmt.Sprintf("fix-%d.md", fixer))
 }
 
 // journalReadsLabel opens the list of files and spans a journal entry carries.

@@ -163,6 +163,7 @@ func copyFile(source, target string) error {
 // CheckResume implements shuttleengine.SessionResumer.
 // It checks that the session has a transcript for workdir under the directory a resume of runDir's session runs under.
 // It also checks that no live process holds the session according to the registries of every known config directory.
+// So it does that no live tent runs the session, which no registry outside the tent shows.
 // The string it returns is a warning that a live holder could not be ruled out.
 // It may record in runDir the account the resume runs under.
 func (c *Claude) CheckResume(sessionID, workdir, runDir string) (string, error) {
@@ -171,13 +172,29 @@ func (c *Claude) CheckResume(sessionID, workdir, runDir string) (string, error) 
 		return "", err
 	}
 	projectDir := projectDirUnder(filepath.Join(resolved, projectsDirName), workdir)
-	return checkResumable(sessionID, projectDir, c.registryDirs(), proc.IsAlive, proc.StartTime)
+	warning, err := checkResumable(sessionID, projectDir, c.registryDirs(), proc.IsAlive, proc.StartTime)
+	if err != nil {
+		return "", err
+	}
+	return warning, c.checkNoTentHolds(sessionID)
 }
 
 // SessionHolder implements shuttleengine.SessionHolderFinder.
 // It reads the session registries of every known config directory as one set.
+// The holder of a session in a tent is the process around the tent.
 func (c *Claude) SessionHolder(sessionID string) (int, bool, error) {
-	return sessionHolder(sessionID, c.registryDirs(), proc.IsAlive, proc.StartTime)
+	pid, held, err := sessionHolder(sessionID, c.registryDirs(), proc.IsAlive, proc.StartTime)
+	if held {
+		return pid, true, nil
+	}
+	tents, tentErr := c.liveTents()
+	if pid, held := tents[sessionID]; held {
+		return pid, true, nil
+	}
+	if tentErr != nil {
+		return 0, false, tentErr
+	}
+	return 0, false, err
 }
 
 // PaneSession returns the id of the live session that the process panePID or a descendant of it runs.

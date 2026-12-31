@@ -272,6 +272,7 @@ func (e *Engine) endMarkerOf(seat Seat) string {
 // It returns with that seat's EndedStep set and no line queued to the chair.
 // An advisor whose misnamed strand could not be stopped is still live.
 // Run then stops the chair and every started advisor and returns the error.
+// It does the same for any seat whose start the tent switch refuses, an error matching shuttleengine.ErrTentRefused.
 // The result carries the chair's outcome, gate and NotStarted as the chair's run reported them;
 // the engine judges nothing about finishing itself.
 // A seat that cannot be stopped is an error wrapping ErrSeatNotStopped.
@@ -311,7 +312,7 @@ func (e *Engine) Run(table Table) (Result, error) {
 			continue
 		}
 		handle, err := e.startSeat(table, seat, names, work)
-		if errors.Is(err, ErrSeatNotStopped) {
+		if errors.Is(err, ErrSeatNotStopped) || errors.Is(err, shuttleengine.ErrTentRefused) {
 			sender.stop()
 			stopErr := errors.Join(stopSeat(chair), stopAdvisors(advisors))
 			return Result{ChairOutputs: chairOutputs, Advisors: snapshot(advisors, sender)}, errors.Join(err, stopErr)

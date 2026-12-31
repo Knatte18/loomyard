@@ -445,6 +445,8 @@ func DirtyPaths(worktree string) ([]string, error) {
 // Detail then names the tier and its timeout, or the cause and what the line names.
 // The budget fields carry what the log's budget line states, whatever else marks the result.
 //
+// With a site.Hold that has an Admit, its error returns before anything is read.
+//
 // With a site.Hold, a covering pause holds Verify before its command,
 // and it stops a running command at the pause's grace end.
 // After the resume, the dirty and already-verified checks apply anew.
@@ -456,6 +458,11 @@ func DirtyPaths(worktree string) ([]string, error) {
 func Verify(ctx context.Context, p Paths, site Site, command string) (verified Result, err error) {
 	outage := farmOutage{wait: site.FarmWait}
 	defer func() { verified.FarmWaited = outage.waited }()
+	if site.Hold != nil && site.Hold.Admit != nil {
+		if err := site.Hold.Admit(); err != nil {
+			return Result{}, err
+		}
+	}
 	if site.Hold != nil {
 		if err := os.MkdirAll(filepath.Dir(p.Marker), 0o755); err != nil {
 			return Result{}, fmt.Errorf("verifytree: create verify directory: %w", err)

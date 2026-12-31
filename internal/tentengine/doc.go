@@ -43,7 +43,8 @@
 // lym's one such command is DoorCommand, whose doorman is `lym tent doorman`.
 // RunOutside makes the call from inside, and FolderEnv, WriteEnv and LabelEnv tell the doorman whose tent asks.
 // HoldDoor marks a call as running, so that no renewal of the camp cuts it.
-// DoorLabel tells which tent a process outside was started for.
+// DoorLabel tells which tent a process outside was started for, by the Start.Label of that tent.
+// The tent of an agent is labelled with the agent's name.
 // It goes by the process's parent, the door process, and by the environment tenter started it with.
 //
 // # What a camp must not inherit

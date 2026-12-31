@@ -645,9 +645,9 @@ func TestResolve_StaleReportFromEarlierCall_IsClearedAtEntry(t *testing.T) {
 	deps := newTestDeps(t, fake, nil)
 	writeConflictedFixture(t, deps, "a.txt", conflictedContent)
 
-	stale := filepath.Join(deps.ScratchDir, reportNamePrefix+"1.md")
-	if err := os.MkdirAll(deps.ScratchDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(ScratchDir): %v", err)
+	stale := filepath.Join(deps.ScratchDir, "conflict-resolution", reportNamePrefix+"1.md")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
+		t.Fatalf("MkdirAll(report folder): %v", err)
 	}
 	if err := os.WriteFile(stale, []byte("an earlier call's report\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile(stale report): %v", err)

@@ -157,10 +157,15 @@ func TestEngine_Run_StartFailureEndingTheRunStopsEveryStartedSeat(t *testing.T) 
 		wantText        string
 		chairStop       int
 		advisorsStarted bool
+		// refused is the number of the advisor whose start fails beside started ones, zero for none.
+		refused int
 	}{
 		{name: "the provider never came up", shuttle: func(f *fakeShuttle) { f.startErrs = map[string]error{chairRole: shuttleengine.ErrNotStarted} }, wantIs: shuttleengine.ErrNotStarted},
 		{name: "another start error", shuttle: func(f *fakeShuttle) { f.startErrs = map[string]error{chairRole: errors.New("no pane")} }, wantText: "no pane"},
 		{name: "a held strand name", shuttle: func(f *fakeShuttle) { f.strandNames = map[string]string{chairRole: "ly:task:multi-2"} }, wantText: `lym reed remove --name ly:task:multi"`, chairStop: 1},
+		{name: "an advisor the tent switch refuses", shuttle: func(f *fakeShuttle) {
+			f.startErrs = map[string]error{lastAdvisorRole: fmt.Errorf("advisor: %w", shuttleengine.ErrTentRefused)}
+		}, wantIs: shuttleengine.ErrTentRefused, chairStop: 1, advisorsStarted: true, refused: 2},
 		{name: "a held strand name and a failed stop", shuttle: func(f *fakeShuttle) {
 			f.strandNames = map[string]string{chairRole: "ly:task:multi-2"}
 			f.stopErrs = map[string]error{chairRole: errors.New("pane gone")}
@@ -191,8 +196,8 @@ func TestEngine_Run_StartFailureEndingTheRunStopsEveryStartedSeat(t *testing.T) 
 			}
 			for n := 1; n <= 2; n++ {
 				advisor, started := shuttle.handles[role(advisorName(n))]
-				if started != tt.advisorsStarted {
-					t.Fatalf("advisor %d started = %v, want %v", n, started, tt.advisorsStarted)
+				if want := tt.advisorsStarted && n != tt.refused; started != want {
+					t.Fatalf("advisor %d started = %v, want %v", n, started, want)
 				}
 				if started && advisor.stopCount() != 1 {
 					t.Errorf("advisor %d stopped %d times, want once", n, advisor.stopCount())

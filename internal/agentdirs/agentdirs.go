@@ -1,7 +1,8 @@
-// Package agentdirs names folders of a run that an agent writes in apart from the folders of lym's own files.
-// It also names the reports folder of the run's implementation.
-// It does not name every place an agent writes in,
-// so a policy that confines an agent cannot take its open folders from this package alone.
+// Package agentdirs names the folders of a worktree's records that an agent writes in.
+// Most hold no file of lym's own.
+// In those an agent writes whole, such as the plan's and the discussion's, lym changes or archives a file too.
+// An assisting reviewer's report lies under `.lym`, at the subpath that Review gives under `_lym`.
+// Every agent also writes scratch files and lym's trace logs, whose folders are no part of a run's records.
 // The package also knows where an earlier layout kept each agent's file, and moves such a file to its folder.
 package agentdirs
 
@@ -27,8 +28,71 @@ const (
 // WeaverReportsName is the name of the reports folder in Weaver's run directory.
 const WeaverReportsName = "reports"
 
+// The names of the folders an agent writes whole.
+const (
+	// PlanName is the folder of the plan.
+	PlanName = "plan"
+	// PartsName is the folder of the parts file and the parts' plans.
+	PartsName = "parts"
+
+	discussionName     = "discussion"
+	projectName        = "project"
+	landingName        = "landing"
+	frictionName       = "friction"
+	describeReviewName = "describe-review"
+
+	fixReviewName          = "fix-review"
+	mergeFixerName         = "merge-fixer"
+	aheadAlignName         = "ahead-align"
+	conflictResolutionName = "conflict-resolution"
+	aheadCheckName         = "ahead-check"
+	replyDirName           = "reply"
+)
+
+// Plan returns the folder of a worktree's `_lym` directory that the planning agent writes the plan in.
+func Plan(lymDir string) string { return filepath.Join(lymDir, PlanName) }
+
+// Parts returns the folder of a worktree's `_lym` directory that the planning agents write the parts of a task in.
+func Parts(lymDir string) string { return filepath.Join(lymDir, PartsName) }
+
+// Discussion returns the folder of a worktree's `_lym` directory that the discussion's agents write in.
+func Discussion(lymDir string) string { return filepath.Join(lymDir, discussionName) }
+
+// Project returns the folder of a worktree's `_lym` directory that holds the project record of the beam slug.
+func Project(lymDir, slug string) string { return filepath.Join(lymDir, projectName, slug) }
+
+// Landing returns the folder of a worktree's `_lym` directory that the writer leaves the change description in.
+// Under a worktree's `.lym` directory it is the folder above the one DescribeReview returns.
+func Landing(lymDir string) string { return filepath.Join(lymDir, landingName) }
+
+// Friction returns the folder of loom's durable directory that each agent of a run leaves its friction note in.
+func Friction(loomDir string) string { return filepath.Join(loomDir, frictionName) }
+
+// DescribeReview returns the folder of a landing directory that the reviewer of the change description writes in.
+func DescribeReview(landingDir string) string { return filepath.Join(landingDir, describeReviewName) }
+
 // WeaverReports returns the folder of Weaver's run directory that its agents write their reports in.
 func WeaverReports(weaverDir string) string { return filepath.Join(weaverDir, WeaverReportsName) }
+
+// FixReview returns the folder of loom's scratch directory that the review of a landing's fixes is written in.
+func FixReview(loomScratchDir string) string { return filepath.Join(loomScratchDir, fixReviewName) }
+
+// MergeFixer returns the folder of loom's scratch directory that a landing's fixer writes its report in.
+func MergeFixer(loomScratchDir string) string { return filepath.Join(loomScratchDir, mergeFixerName) }
+
+// AheadAlign returns the folder of loom's scratch directory that the re-align agent writes its report in.
+func AheadAlign(loomScratchDir string) string { return filepath.Join(loomScratchDir, aheadAlignName) }
+
+// ConflictResolution returns the folder of loom's scratch directory that a conflict's resolver writes its report in.
+func ConflictResolution(loomScratchDir string) string {
+	return filepath.Join(loomScratchDir, conflictResolutionName)
+}
+
+// AheadCheck returns the folder of loom's durable directory that the plan-ahead check writes its verdict in.
+func AheadCheck(loomDir string) string { return filepath.Join(loomDir, aheadCheckName) }
+
+// FixerReply returns the folder of a directory of lym's records that a fixer writes its reply in.
+func FixerReply(recordsDir string) string { return filepath.Join(recordsDir, replyDirName) }
 
 // ReviewRole names an agent's role in a round of a review segment, and the folder of that role's files.
 type ReviewRole string

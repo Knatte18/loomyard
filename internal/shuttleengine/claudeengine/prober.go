@@ -22,8 +22,16 @@ const interruptMarkerPrefix = "[Request interrupted by user"
 
 // ProcessLiveness reports the liveness of the session's process.
 // It reads the session registries of every known config directory as one set.
+// A session they do not prove alive lives by its tent when it was ever launched in one.
 func (c *Claude) ProcessLiveness(sessionID string) shuttleengine.Liveness {
-	return processLiveness(sessionID, c.registryDirs(), proc.IsAlive, proc.StartTime)
+	registered := processLiveness(sessionID, c.registryDirs(), proc.IsAlive, proc.StartTime)
+	if registered == shuttleengine.LivenessAlive {
+		return registered
+	}
+	if inTent := c.tentLiveness(sessionID); inTent != shuttleengine.LivenessUnproven {
+		return inTent
+	}
+	return registered
 }
 
 // processLiveness answers from the entries of every registry in registryDirs that name sessionID.
@@ -82,7 +90,7 @@ func writtenInOtherPIDNamespace(entry registryEntry, ownNamespace string) bool {
 func (c *Claude) TurnStartInterrupt(turnStart shuttleengine.SessionSignal) (time.Time, bool) {
 	var at time.Time
 	var interrupted bool
-	scanTranscript(transcriptPathOf(turnStart.Raw), func(data []byte) bool {
+	scanTranscript(c.transcriptNamedBy(turnStart.Raw), func(data []byte) bool {
 		var found bool
 		at, interrupted, found = newestEntryInterrupt(data)
 		return found
@@ -95,7 +103,7 @@ func (c *Claude) TurnStartInterrupt(turnStart shuttleengine.SessionSignal) (time
 // turnStart's UserPromptSubmit payload names that transcript in transcript_path.
 func (c *Claude) TurnStartProgress(turnStart shuttleengine.SessionSignal) shuttleengine.TurnProgress {
 	progress := shuttleengine.TurnProgressUnknown
-	scanTranscript(transcriptPathOf(turnStart.Raw), func(data []byte) bool {
+	scanTranscript(c.transcriptNamedBy(turnStart.Raw), func(data []byte) bool {
 		var found bool
 		progress, found = newestTurnProgress(data)
 		return found

@@ -208,6 +208,10 @@ type RunState struct {
 	// RecordsSessionStarts is the launch's declaration that it writes a session-start line.
 	// Startup needs that line beside the ready pane; a false value keeps pane-only startup.
 	RecordsSessionStarts bool `json:"recordsSessionStarts,omitempty"`
+	// InTent is true when the run's session starts in a tent, where the agent itself can write the run's events.
+	InTent bool `json:"inTent,omitempty"`
+	// Workdir is the directory the run's sessions start in.
+	Workdir string `json:"workdir,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
 	// ForkTargetDir is the spawning Spec's ForkTargetDir.

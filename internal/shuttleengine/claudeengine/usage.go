@@ -24,7 +24,7 @@ import (
 // The reading follows the session through a /clear.
 // It returns an unknown reading for a transcript with no usable entry.
 func (c *Claude) ContextTokens(turnEnd shuttleengine.Event) shuttleengine.ContextReading {
-	transcript, info, ok := openTranscript(transcriptPathOf(turnEnd.Raw))
+	transcript, info, ok := openTranscript(c.transcriptNamedBy(turnEnd.Raw))
 	if !ok {
 		return shuttleengine.ContextReading{}
 	}
@@ -59,7 +59,7 @@ func (c *Claude) CompactedSince(turnEnd shuttleengine.Event, since time.Time) (s
 	if json.Unmarshal(turnEnd.Raw, &payload) != nil {
 		return shuttleengine.CompactionBoundary{}, false
 	}
-	transcript, info, ok := openTranscript(transcriptPathOf(turnEnd.Raw))
+	transcript, info, ok := openTranscript(c.transcriptNamedBy(turnEnd.Raw))
 	if !ok {
 		return shuttleengine.CompactionBoundary{}, false
 	}

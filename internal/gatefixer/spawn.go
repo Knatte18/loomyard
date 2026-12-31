@@ -105,6 +105,8 @@ type Spec struct {
 	ReportPath string
 	// ReplyPath is the reply file the fixer writes as its final action, and the strand's only output file.
 	ReplyPath string
+	// TentFolders are the folders whose files the fixer edits, which a fixer in a tent must be able to write.
+	TentFolders []string
 	// Role is the strand's reed role, one of Roles.
 	Role string
 	// RowName is the name of the recipe row the fixer serves, which its session records as its kind; empty for no row.
@@ -147,6 +149,7 @@ func SpawnOrAttach(deps Deps, store Store, spec Spec) (*Record, bool, error) {
 		Prompt:       string(spec.Prompt),
 		PromptEngine: spec.PromptEngine,
 		OutputFiles:  []string{spec.ReplyPath},
+		TentFolders:  spec.TentFolders,
 		ModelChoice:  spec.ModelChoice,
 		ConfigRole:   agentconfig.RoleGateFixer,
 		Skills:       spec.Skills,

@@ -79,8 +79,9 @@ Its agents are trusted to mean well and expected to make mistakes.
 ## What it does not defend against
 
 - **An agent that works against the user.**
-  Since the tent around sessions was removed (`60beb0e38`), an agent and whatever it runs itself has the user's own rights:
-  files, logins and network.
+  An agent and whatever it runs itself has the user's own rights, files, logins and network,
+  unless `tent.agents` names its kind.
+  A tent has gaps of its own ([What a tent does not stop](guides/gates-in-tents.md#what-a-tent-does-not-stop)).
   What lym runs of an agent's code is confined only while `tent.gates` is on.
   The shell guards read the text of a command and are guardrails, not a barrier (`internal/shellguard/doc.go`).
   The checks that ask which session is calling stop a mistake, not a determined agent.
@@ -94,9 +95,10 @@ The operator has accepted these.
 
 - **Agents run with the user's own rights, for now, and so does what they build while `tent.gates` is off.**
   Source: the board project `goal-driven-projects`, in the design the operator decided on 2026-12-25 and 2026-12-26.
-  No agent starts in a tent yet, whatever `tent.agents` holds.
+  `tent.agents` is empty by default, and only the agents of a run whose kind it names start in tents.
+  No Claude session has been tried in one.
   With `tent.gates` on, the tests, builds, formatters and verify lines that lym starts on this machine run in tents
-  ([Running gates in tents](guides/gates-in-tents.md)).
+  ([Running gates and agents in tents](guides/gates-in-tents.md)).
   The tiers that `tent.outside_tiers` names still run with the user's rights.
   So does each start that `cmd/lym/tentstart_test.go` lists with its reason.
   A program in a tent can have only the `lym` commands of `internal/tentdoor/table.go` run outside, for its own agent's work,

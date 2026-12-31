@@ -108,7 +108,9 @@ func wireReed(location *lymcwd.Location, outside reedengine.Outside) (*reedengin
 	if err != nil {
 		return nil, reedengine.Geometry{}, err
 	}
-	return reedengine.NewOver(reedCfg, reedGeom, shuttleengines.EnvScrub(), outside), reedGeom, nil
+	reed := reedengine.NewOver(reedCfg, reedGeom, shuttleengines.EnvScrub(), outside)
+	reed.SetReplayCheck(hubgeom.PairCheck(location))
+	return reed, reedGeom, nil
 }
 
 // wireShuttle builds the engine and the runner of the worktree at location, from its configs and geometry.

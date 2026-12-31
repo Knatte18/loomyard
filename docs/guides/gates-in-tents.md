@@ -1,4 +1,6 @@
-# Running gates in tents
+# Running gates and agents in tents
+
+`tent.gates` puts what lym runs of an agent's code in tents, and `tent.agents` [the agents of a run](#run-the-agents-of-a-run-in-tents).
 
 With `tent.gates` on, the tests, builds and verify lines that lym runs on this machine start in tents of `tenter`.
 They then see only what the hub's policy opens.
@@ -71,6 +73,85 @@ Any other command is refused with its way forward.
 - A gate that runs on after its call has ended is not stopped by `tenter up` or by the end of the agent's tent.
   The same command joins it again.
 - After an update of `tenter`, `lym` runs `tenter up` itself, once no command runs outside for a tent.
+
+## Run the agents of a run in tents
+
+**No Claude session has run in a tent yet.**
+The policy below is a proposal and has not been tried.
+Try it with one reviewer in a hub you can do without before you turn it on where you work.
+
+With kinds of agent named in `tent.agents`, a run starts its agents of those kinds in tents, or does not start them.
+A reviewer can write only the folders of its own output in the records worktree.
+An agent that writes code can also write the code worktree.
+Both can write `.scratch` and lym's logs, and neither can write lym's own files under `_lym` and `.lym`.
+`agentAccesses` in `internal/hubgeom/agenttent.go` holds what each kind may write.
+
+1. Give `_tenter/policy.yaml` this content:
+
+   ```yaml
+   path: ..
+   write: [.]
+   exclude: [.env, ./_bolt/.lym/farm, ~/.claude]
+   packs: [claude, git, go, lym-door]
+   ```
+
+   - lym narrows `write` for each agent, so the policy names no folder of a task.
+   - Add each folder a `CLAUDE_CONFIG_DIR` of yours names to `exclude`.
+     It keeps a gate's tent out of the login, and the `claude` pack is to open it again for an agent.
+2. Give `_tenter/packs/lym-door.yaml` this content:
+
+   ```yaml
+   commands: [lym]
+   read: [~/.config/lym/machine.json]
+   sockets: [<the hub's creel socket folder>]
+   outside:
+     lym-outside: {doorman: lym tent doorman}
+   ```
+
+   The socket folder is the one under `/tmp/lym-<your user id>/creel` whose name starts with the hub's short name.
+   They stand in this pack since a gate's tent leaves it out.
+3. Run `tenter up` in the hub's folder, and answer yes to the login and to the command outside.
+4. In the hub's prime worktree, name the kinds. Begin with reviewers, which write only records:
+
+   ```sh
+   lym config tent --set agents='[burler, bouncer-seed, bouncer-judge, fix-review]'
+   ```
+
+   `burler-fixer` is the agent that fixes what a reviewer of the role `burler` found, and it writes code.
+
+To turn it off, run `lym config tent --set agents='[]'`.
+
+- An agent that cannot start in a tent stops the run, and the stop says why.
+- A run with a Codex seat stops at that seat's start while the list names any kind, since `tenter` has no pack for Codex.
+- A kind that is no part of a run, such as `orch`, does not start at all while the list names it.
+- A conversation that began in a tent is resumed only in one.
+  After you take its kind off the list, its run needs a new session.
+- End a session that began outside a tent before you name its kind:
+  a resume by `lym reed` replays the line the session was started with.
+- While the list names a kind, `shuttle.run_dir` must be empty or lie under `.lym`.
+- Before each start in a run, lym refuses a pair whose links `_lym`, `.lym` and `.scratch` are not its own,
+  and renders the instruction files anew.
+  It checks the links again when a run in a tent ends and before its gates, before each verify reads its record,
+  before `lym reed` replays a stored line,
+  and at the start of `lym gate test`, `card-verify` and `red-first`.
+
+### What a tent does not stop
+
+- **Links that lead out.**
+  An agent can leave a symbolic link in a folder it can write.
+  The link gives the agent nothing its policy does not open,
+  but a program outside that follows it reads or writes the file it leads to, with your rights.
+  Neither `tenter` nor lym looks for such links.
+- **The time between two checks of the pair's links.**
+  An agent that writes code can replace `_lym` or `.lym` while it runs,
+  and until the next check lym outside reads and writes where the new one leads.
+- **New files with a meaning of their own.**
+  An agent that writes code can make a `.env`, `.mcp.json` or `.claude` in the code worktree where there was none.
+- **Its own word.**
+  An agent can fake the events of its own run, such as the end of a turn or a usage limit,
+  and name another transcript of the same Claude account as its own.
+- **What it is there to write.**
+  Its code, findings and texts are judged by the reviews and gates alone.
 
 ## What to expect
 

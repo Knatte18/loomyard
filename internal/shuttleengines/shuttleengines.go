@@ -67,6 +67,9 @@ type entry struct {
 	// tenterPack is the name of the tenter pack that serves the engine's sessions.
 	// tenter ships no pack for codex, so its name is the one an operator's own pack takes.
 	tenterPack string
+	// tentEnv names the environment variables a session of the engine needs handed into its tent;
+	// nil for an engine whose sessions start in none.
+	tentEnv []string
 }
 
 // claudeScrub returns the claude engine's declared scrub.
@@ -86,6 +89,7 @@ var registry = map[string]entry{
 	"claude": {
 		scrub:          claudeScrub(),
 		tenterPack:     "claude",
+		tentEnv:        claudeengine.TentEnv(),
 		sessionPathDir: claudeengine.IsSessionPathDir,
 		accountEnv:     claudeengine.AccountEnvNames(),
 		constructor: func(cfg shuttleengine.Config, dirs configengine.Dirs, _ LaunchSeams, worktree shuttleengine.Worktree) shuttleengine.Engine {
@@ -316,6 +320,9 @@ func TenterPacks() []string {
 	}
 	return sortedKeys(names)
 }
+
+// TentEnv returns the names of the environment variables that a session of the engine named name needs in its tent.
+func TentEnv(name string) []string { return registry[name].tentEnv }
 
 // sortedKeys returns the keys of set in ascending order.
 func sortedKeys(set map[string]bool) []string {

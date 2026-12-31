@@ -16,12 +16,15 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/tentconfig"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // tentedTests is the test file of the fixture module.
@@ -243,5 +246,21 @@ func TestAGateRunsTheSameTestsWithTheSameVerdictInATentAsOutside(t *testing.T) {
 		if record.Outcome != gateslot.OutcomeNoVerdict {
 			t.Errorf("the refused run's outcome = %q; want no verdict", record.Outcome)
 		}
+	}
+
+	// While the switch names a kind of agent, a replaced link of the pair is refused before any record behind it is read.
+	pairs := []yamlengine.KV{{Key: tentconfig.AgentsKey, Value: "[burler]"}}
+	if err := configengine.Set(fabricengine.ConfigDirs(h.Location), tentconfig.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(prime, ".lym")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, records := gate("--tier", "0", "./calc"); code == 0 || len(records) != 0 || !strings.Contains(out, "the folder of its own pair") {
+		t.Errorf("the gate over a replaced link = exit %d with records %+v; want a refusal and no run: %s", code, records, out)
 	}
 }

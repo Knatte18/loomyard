@@ -60,6 +60,10 @@ const TentGatesDirName = "gates"
 // No tent can write it, so no program in one changes what a run was asked or what it printed.
 const TentRunsDirName = "runs"
 
+// TentSessionsDirName is the directory under TentDirName with one empty file per session launched in a tent.
+// No tent can write it, so no program in one hides that its conversation began there.
+const TentSessionsDirName = "sessions"
+
 // CreelDirName is the directory under the hub's board-level `.lym` that holds creel's journal and the daemon lock.
 const CreelDirName = "creel"
 

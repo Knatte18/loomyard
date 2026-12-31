@@ -99,6 +99,10 @@ type Seat struct {
 	// its skill list loads ahead of Skills.
 	// Empty leaves Skills as the whole list.
 	ConfigRole agentconfig.Role
+	// TentKind is the kind of agent the tent switch knows the seat by, empty when that is ConfigRole.
+	TentKind agentconfig.Role
+	// TentFolders are folders the seat writes in while in a tent, beside those of its outputs.
+	TentFolders []string
 	// Skills are the skills the seat's session is typed after ConfigRole's list.
 	Skills []string
 	// Values are the seat's own stencil marker values;

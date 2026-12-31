@@ -16,8 +16,12 @@ import (
 // and the delay between the record reads of its wait.
 const holdPollInterval = time.Second
 
-// PauseHold is the pause hold of a verify: when a covering pause stops the command and when the pause has lifted.
+// PauseHold is what holds a verify back.
+// It checks the verify's records before anything of them is read.
+// Its covering pause says when the command stops and when the pause has lifted.
 type PauseHold struct {
+	// Admit, when set, is asked before Verify reads what it kept; its error ends the call.
+	Admit func() error
 	// PastGrace reports whether a live entry covering the scope has passed its grace end.
 	PastGrace func() bool
 	// Wait blocks until no live entry covers the scope, calls held when it first waits, and returns ctx's error if ctx ends.

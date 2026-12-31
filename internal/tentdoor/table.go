@@ -150,6 +150,8 @@ var table = []Row{
 	{Command: "loom circling accept", roles: arbiter, Argument: OwnSlug, Flags: []Flag{whyFlag}},
 	{Command: "loom circling continue", roles: arbiter, Argument: OwnSlug, Flags: []Flag{{Name: "extra-round", Kind: Switch}, {Name: "in-scope", Kind: Word}, whyFlag}},
 
+	{Command: "loom sampler-done", roles: sampler},
+
 	{Command: "fabric merge-in", roles: sampler, Argument: Word},
 	{Command: "fabric merge", roles: sampler, Flags: []Flag{{Name: "abort", Kind: Switch}, {Name: "continue", Kind: Switch}}},
 	{Command: "fabric merge-stage", roles: sampler, Argument: OwnPath},

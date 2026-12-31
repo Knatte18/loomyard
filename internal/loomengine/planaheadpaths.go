@@ -7,6 +7,7 @@ package loomengine
 import (
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -81,7 +82,7 @@ func AheadSnapshotPlanDir(snapshotDir string) string {
 
 // AheadVerdictRel returns the worktree-anchor-relative path of the verdict file the plan-ahead check session writes.
 func AheadVerdictRel() string {
-	return filepath.Join(LoomDurableDirRel(), aheadVerdictFileName)
+	return filepath.Join(agentdirs.AheadCheck(LoomDurableDirRel()), aheadVerdictFileName)
 }
 
 // AheadVerdictPath returns the path of the plan-ahead check's verdict file in the worktree at l.

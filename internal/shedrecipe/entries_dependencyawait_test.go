@@ -58,6 +58,9 @@ func TestDependencyAwaitEntry_RealignFixer(t *testing.T) {
 		env.Landing.FixerSeats = &shedfake.SeatRunner{RunFn: func(table seatengine.Table) (seatengine.Result, error) {
 			values = table.Values
 			report := "entries:\n  - {title: T, decision: D, rationale: R, cards: [first-card], findings: [F1]}\n"
+			if err := os.MkdirAll(filepath.Dir(table.Chair().Outputs[0]), 0o755); err != nil {
+				return seatengine.Result{}, err
+			}
 			err := os.WriteFile(table.Chair().Outputs[0], []byte(report), 0o644)
 			return seatengine.Result{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}, err
 		}}

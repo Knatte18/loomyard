@@ -20,7 +20,9 @@ import (
 // The agent config package is admitted for its Role constants alone, which read no file and carry no geometry.
 // internal/logger carries no geometry and opens no seam.
 // Admitting it leaves the Told-Geometry Invariant's actual property intact.
+// The agent folder package only joins a folder's name onto a directory it is told.
 var mergeresolveAllowedImports = []string{
+	"github.com/Knatte18/loomyard/internal/agentdirs",
 	"github.com/Knatte18/loomyard/internal/fabricengine",
 	"github.com/Knatte18/loomyard/internal/fabriclayout",
 	"github.com/Knatte18/loomyard/internal/shuttleengine",

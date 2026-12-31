@@ -166,6 +166,7 @@ func readRunSessionState(rs RunState, engine Engine, now time.Time) RunSessionSt
 		eventsUnreadable = true
 	} else {
 		signals, _ = parser.ParseSessionSignals(data[max(0, min(rs.PromptOffset, int64(len(data)))):])
+		signals = ownSignals(rs, signals)
 	}
 
 	reading.SessionID = newestSessionID(rs, signals)

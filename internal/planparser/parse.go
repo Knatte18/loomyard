@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lazyregexp"
@@ -35,9 +36,7 @@ import (
 const overviewFileName = "00-overview.md"
 
 // PlanDirName is the last segment of the plan directory's worktree-relative token.
-// planparser is this segment's sole declarer, per the module-owned-constructors per-segment join
-// rule.
-const PlanDirName = "plan"
+const PlanDirName = agentdirs.PlanName
 
 // PlanDirRel returns the worktree-relative plan-directory token, `_lym/plan`, for relative plan-file pointers.
 // The token is forward-slash on every OS.
@@ -58,15 +57,15 @@ func ArchiveDirName(stamp, suffix string) string {
 }
 
 // PlanDir returns the absolute path to the plan directory for the worktree anchored at anchorPath.
-// The caller supplies the absolute directory lym is anchored at, which in a lym worktree is lymcwd.Location.AnchorPath() and never WorktreePath() — planparser is the sole declarer of this path and never resolves cwd itself.
+// The caller supplies the absolute directory lym is anchored at.
+// In a lym worktree that is lymcwd.Location.AnchorPath() and never WorktreePath().
 func PlanDir(anchorPath string) string {
-	return filepath.Join(anchorPath, lymdirs.LymDirName, PlanDirName)
+	return agentdirs.Plan(filepath.Join(anchorPath, lymdirs.LymDirName))
 }
 
-// PlanOverview returns the absolute path to the plan's overview file for the worktree anchored at
-// anchorPath. The caller supplies the absolute directory lym is anchored at, which in a lym worktree
-// is lymcwd.Location.AnchorPath() and never WorktreePath() — planparser is the sole declarer of this
-// path and never resolves cwd itself.
+// PlanOverview returns the absolute path to the plan's overview file for the worktree anchored at anchorPath.
+// The caller supplies the absolute directory lym is anchored at.
+// In a lym worktree that is lymcwd.Location.AnchorPath() and never WorktreePath().
 func PlanOverview(anchorPath string) string {
 	return filepath.Join(PlanDir(anchorPath), overviewFileName)
 }

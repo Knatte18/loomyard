@@ -183,6 +183,7 @@ func validateSessionID(id string) error {
 // It also names the model key, the launch id, and the run's activity stamp, which its hooks touch.
 // The launch id is the taken reservation's id, so the first activity stamp drops it, and otherwise the session id.
 // It also writes the launch manifest.
+// Both lines of a spec that sets InTent start the session in a tent, and the session is recorded as one of a tent.
 func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
 	if err := shuttleengine.CheckPromptEngine(spec, engineName); err != nil {
 		return shuttleengine.Launch{}, err
@@ -374,14 +375,17 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, fmt.Errorf("write append system prompt: %w", err)
 	}
 
-	bin := claudeBinary(claude)
 	sh := shell.ForGOOS()
+	program, err := c.program(sh, lymPath, claudeBinary(claude), spec, sessionID, runDir)
+	if err != nil {
+		return shuttleengine.Launch{}, err
+	}
 	// A spec that names skills launches with the load message as its first turn, and the pointer goes out after the skills as Launch.PromptLine.
 	launchArg, promptLine := pointer, ""
 	if loadsSkills {
 		launchArg, promptLine = skillLoadMessage, pointer
 	}
-	launchLine := buildLaunchCmd(sh, bin, launchArg, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, account, resume, skipPermissions, spec.ForkSubagents)
+	launchLine := buildLaunchCmd(sh, program, launchArg, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, account, resume, skipPermissions, spec.ForkSubagents)
 	if err := writeLaunchedAccount(runDir, launched); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("write the launched account: %w", err)
 	}
@@ -404,7 +408,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	}
 	return shuttleengine.Launch{
 		Cmd:        launchLine,
-		ResumeCmd:  buildResumeCmd(sh, bin, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, account, skipPermissions, spec.ForkSubagents),
+		ResumeCmd:  buildResumeCmd(sh, program, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, account, skipPermissions, spec.ForkSubagents),
 		SessionID:  sessionID,
 		PromptLine: promptLine,
 

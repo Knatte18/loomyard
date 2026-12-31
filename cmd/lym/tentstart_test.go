@@ -66,7 +66,7 @@ var tentStartOutside = map[string][]string{
 	"has `packages.Load` compile the worktree's packages, cgo included, for the plan check, only while the worktree has no gate tent": {
 		"internal/planglyph/typesload.go",
 	},
-	"starts tenter": {"internal/tentengine/camp.go", "internal/tentengine/door.go", "internal/tentengine/tenter.go"},
+	"starts tenter": {"internal/tentengine/camp.go", "internal/tentengine/door.go", "internal/tentengine/tenter.go", "internal/tentcli/become_unix.go"},
 	"is a tool or a kit for tests, which no lym command reaches": {
 		"cmd/testtiming/prebuild.go", "cmd/testtiming/redundancy.go", "cmd/testtiming/resources.go", "internal/gitkit/gitkit.go",
 		"internal/hubforge/hub.go", "internal/testcover/runner.go", "internal/testkit/execkit/execkit.go",

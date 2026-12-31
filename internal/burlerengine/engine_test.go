@@ -213,6 +213,9 @@ func flowFixSeat(t *testing.T) {
 			if spec.Segment != segmentcolor.Merge || spec.Interactive || spec.ForkSubagents != twill {
 				t.Errorf("spec segment %q interactive %v forks %v; want merge, not interactive, forking %v", spec.Segment, spec.Interactive, spec.ForkSubagents, twill)
 			}
+			if want := []string{root}; !slices.Equal(spec.TentFolders, want) {
+				t.Errorf("spec tent folders = %q; want %q, the folder of the overlay's target", spec.TentFolders, want)
+			}
 			if spec.ModelChoice != opts.Fix || spec.Timeout != opts.Timeout || spec.Round != opts.Round {
 				t.Errorf("spec model %+v timeout %v round %q; want the opts' fix choice, timeout and round", spec.ModelChoice, spec.Timeout, spec.Round)
 			}

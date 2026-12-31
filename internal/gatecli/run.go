@@ -99,6 +99,12 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		printLine(request.stderr, gateslot.Unjudged{Cause: gateslot.CauseConfigRefused, Named: err.Error()}.Line())
 		return output.Err(out, fmt.Sprintf("gate test: cannot read whether the gate runs in a tent: %v; way forward: take the step it names, then re-run the same command", err))
 	}
+	// The records of earlier passes lie behind the worktree's links.
+	if inHub && plainRoot == "" {
+		if err := hubgeom.PairCheck(location)(); err != nil {
+			return output.Err(out, fmt.Sprintf("gate test: %v", err))
+		}
+	}
 	if refusal := preTierExpiry(preCtx, runCtx, request, "loading the gate config"); refusal != "" {
 		return output.Err(out, refusal)
 	}

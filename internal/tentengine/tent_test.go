@@ -99,8 +99,8 @@ func TestTheStartOfATentIsBuiltFromWhatTenterLists(t *testing.T) {
 		}
 	}
 
-	start := Start{Program: []string{"go", "test", "--write"}, Writable: []string{"/w/a", "/w/b"}, WithoutPacks: []string{"claude"}}
-	want := []string{"run", "--write", "/w/a", "--write", "/w/b", "--without", "claude", "go", "test", "--write"}
+	start := Start{Program: []string{"go", "test", "--write"}, Writable: []string{"/w/a", "/w/b"}, WithoutPacks: []string{"claude"}, Label: "ly:a-task:darn"}
+	want := []string{"run", "--write", "/w/a", "--write", "/w/b", "--without", "claude", "--label", "ly:a-task:darn", "go", "test", "--write"}
 	if got := runArguments(start); !slices.Equal(got, want) {
 		t.Errorf("runArguments() = %q; want %q", got, want)
 	}

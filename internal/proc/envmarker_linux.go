@@ -43,41 +43,77 @@ const (
 // A process whose environment the caller may not read, or that ends during the scan, is skipped.
 // So is one that takes more than ten seconds to start its program.
 func PIDsWithEnv(entry string) ([]int, error) {
+	var pids []int
+	err := scanEnvirons(func(pid int, environ []byte) {
+		if environHolds(environ, entry) {
+			pids = append(pids, pid)
+		}
+	})
+	return pids, err
+}
+
+// PIDsByEnv returns the value of the variable name for every process whose environment holds it, by pid.
+// Only a process of the caller's own PID namespace counts, so none that a container or a tent holds does.
+// It skips the processes that PIDsWithEnv skips, and one whose namespace the caller may not read.
+func PIDsByEnv(name string) (map[int]string, error) {
+	own, known := PIDNamespace()
+	if !known {
+		return nil, errors.New("proc: the caller's own PID namespace cannot be read")
+	}
+	values := map[int]string{}
+	err := scanEnvirons(func(pid int, environ []byte) {
+		value, found := environValue(environ, name)
+		if !found {
+			return
+		}
+		if namespace, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/ns/pid"); err == nil && namespace == own {
+			values[pid] = value
+		}
+	})
+	return values, err
+}
+
+// scanEnvirons calls visit with the environment of each process, as NUL-terminated entries.
+// A process that takes too long to start its program is left out.
+func scanEnvirons(visit func(pid int, environ []byte)) error {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil, fmt.Errorf("proc: list /proc: %w", err)
+		return fmt.Errorf("proc: list /proc: %w", err)
 	}
-	var pids, starting []int
+	var starting []int
 	for _, dirEntry := range entries {
 		pid, err := strconv.Atoi(dirEntry.Name())
 		if err != nil {
 			continue
 		}
-		environ, recorded := readEnviron(pid)
-		switch {
-		case !recorded:
+		if environ, recorded := readEnviron(pid); recorded {
+			visit(pid, environ)
+		} else {
 			starting = append(starting, pid)
-		case environHolds(environ, entry):
-			pids = append(pids, pid)
 		}
 	}
 	for deadline := time.Now().Add(environRecordLimit); len(starting) > 0 && time.Now().Before(deadline); {
 		time.Sleep(environRecordPoll)
 		starting = slices.DeleteFunc(starting, func(pid int) bool {
 			environ, recorded := readEnviron(pid)
-			if recorded && environHolds(environ, entry) {
-				pids = append(pids, pid)
+			if recorded {
+				visit(pid, environ)
 			}
 			return recorded
 		})
 	}
-	return pids, nil
+	return nil
 }
 
 // StartedWithEnv returns the value of the variable name in the environment the process pid started with.
 // It reports false when that holds no such variable or cannot be read.
 func StartedWithEnv(pid int, name string) (string, bool) {
 	environ, _ := readEnviron(pid)
+	return environValue(environ, name)
+}
+
+// environValue returns the value of the variable name in environ, NUL-terminated entries, and whether it is there.
+func environValue(environ []byte, name string) (string, bool) {
 	for field := range bytes.SplitSeq(environ, []byte{0}) {
 		if value, found := bytes.CutPrefix(field, []byte(name+"=")); found {
 			return string(value), true

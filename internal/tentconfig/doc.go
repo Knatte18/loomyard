@@ -2,7 +2,11 @@
 //
 // `tent.gates` is on or off, and `tent.agents` lists the kinds of agent, by their role in agents.yaml.
 // Both are off in the template, and nothing starts in a tent while they are.
-// No start reads `tent.agents` yet: an agent starts outside a tent whatever it holds.
+//
+// `tent.agents` puts the sessions of a run that are of a named kind in a tent, or does not start them.
+// The kind `burler` names the reviewers of that role, and `burler-fixer` the agent that fixes what they found.
+// A kind that is no part of a run, such as `orch`, cannot start in a tent yet, so a hub that names one starts none of it.
+// A session with no role in agents.yaml, such as one of `lym shuttle run`, starts outside a tent whatever the list holds.
 //
 // `tent.gates` puts everything lym runs of what an agent can write in a tent:
 // the tiers and builds of a gate, a plan's verify lines, a drift capture, the formatters and a plan check's Go type load.

@@ -63,6 +63,11 @@ func scratchLinkTarget(l *lymcwd.Location, slug string) string {
 	return filepath.Join(RecordsWorktreePath(l, slug), l.AnchorRel, lymdirs.DotLymDirName, scratchTargetName)
 }
 
+// ScratchLinkTargetHere returns the folder that the `.scratch` link of l's worktree points at.
+func ScratchLinkTargetHere(l *lymcwd.Location) string {
+	return scratchLinkTarget(l, l.WorktreeName)
+}
+
 // withoutScratchLink returns names without the scratch link's name.
 // An on-disk junction scan finds that link beside the junctions although it is never one.
 func withoutScratchLink(names []string) []string {

@@ -39,7 +39,7 @@ func (e apiErrorEntry) isUsageLimit() bool {
 // The newest main-chain assistant entry that ends a turn or carries the API-error marker
 // decides whether the session stands on an API error, with that entry's final text.
 func (c *Claude) TurnEndActivity(turnEnd shuttleengine.Event) shuttleengine.TurnEndActivity {
-	transcriptPath := transcriptPathOf(turnEnd.Raw)
+	transcriptPath := c.transcriptNamedBy(turnEnd.Raw)
 	var activity shuttleengine.TurnEndActivity
 	modified, ok := scanTranscript(transcriptPath, func(data []byte) bool {
 		var found bool
@@ -195,7 +195,7 @@ func newestTurnEndError(data []byte) (apiError bool, text string, limit shuttlee
 // last written after the main chain's previous turn end, has a usage-limit entry as its newest assistant entry.
 // A transcript with no previous turn end counts every fork.
 func (c *Claude) TurnEndUsageLimited(turnEnd shuttleengine.Event) bool {
-	transcriptPath := transcriptPathOf(turnEnd.Raw)
+	transcriptPath := c.transcriptNamedBy(turnEnd.Raw)
 	var reading turnLimitReading
 	_, ok := scanTranscript(transcriptPath, func(data []byte) bool {
 		var settled bool

@@ -79,4 +79,21 @@ func TestATentCarriesTheEnvironmentInAndTellsARefusedStartFromAFailedProgram(t *
 			}
 		})
 	}
+
+	// A start by file takes the environment from the file, which its command line names alone.
+	dir := t.TempDir()
+	words, err := tentrun.StartByFile(dir, []string{"HANDED=it's here"}, []string{"sh", "-c", `printf %s "$HANDED"`})
+	if err != nil {
+		t.Fatalf("StartByFile() error = %v; want nil", err)
+	}
+	if slices.ContainsFunc(words, func(word string) bool { return strings.Contains(word, "it's here") }) {
+		t.Errorf("the command line %q holds the value; want it in the file alone", words)
+	}
+	out, err := exec.CommandContext(t.Context(), words[0], words[1:]...).CombinedOutput()
+	if err != nil || string(out) != "it's here" {
+		t.Errorf("the program printed %q, %v; want the handed value", out, err)
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Errorf("the folder holds %v, %v; want the file removed", left, err)
+	}
 }

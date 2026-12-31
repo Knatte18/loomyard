@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
@@ -277,7 +278,7 @@ func (d detachRun) markFixerEnded(store keyFixerStore, outcome fixerOutcome) {
 // The fixer's record is marked dead only once the stop succeeds.
 func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateTree func() *cobra.Command, seams detachSeams, kit cardFixerKit, store keyFixerStore, first detachExit) detachExit {
 	d.writePhase(runPhase{State: phaseFixing})
-	reportPath, replyPath := d.path(fixerReportFile), d.path(fixerReplyFile)
+	reportPath, replyPath := d.path(fixerReportFile), filepath.Join(agentdirs.FixerReply(d.dir), fixerReplyFile)
 	report, err := os.ReadFile(d.path(stderrFile))
 	if err == nil {
 		err = fsx.AtomicWriteBytes(reportPath, []byte(gateslot.WithoutBudgetLines(string(report))))

@@ -12,6 +12,11 @@ func (e *Engine) launchPlannedStrandsLocked(st *ReedState, toLaunch []Strand) (i
 	for _, s := range toLaunch {
 		launch[s.GUID] = true
 	}
+	if len(toLaunch) > 0 && e.replayCheck != nil {
+		if err := e.replayCheck(); err != nil {
+			return 0, err
+		}
+	}
 	launched := 0
 	for i := range st.Strands {
 		strand := &st.Strands[i]
