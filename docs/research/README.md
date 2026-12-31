@@ -205,6 +205,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 - [hindsight-20261229-062100](hindsight/hindsight-20261229-062100/report.md) — a night of fault fixes, from 2026-12-28 21:00 to 2026-12-29 06:21 UTC, with six proposals.
   Outcome: proposals 1, 2, 5 and 6 are built (`triage-waits-and-drafts`), and so is proposal 4 (`farm-old-faults`); proposal 3 is dropped.
+- [hindsight-20261230-050000](hindsight/hindsight-20261230-050000/report.md) — a hunt for faults in the language support and its fixes, from 2026-12-29 17:00 to 2026-12-30 05:00 UTC, with seven proposals.
+  Outcome: open; nothing has yet acted on the study.
 
 ## loom — planning and agent instructions
 
