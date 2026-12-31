@@ -5,6 +5,7 @@ package relayengine
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -48,6 +49,9 @@ type Deps struct {
 	// An unknown listing, such as one that has not yet succeeded, drops no entry for its run,
 	// and nil is always unknown.
 	Runs func() (slugs []string, known bool)
+	// Strands lists every strand of the hub, live or not.
+	// While it fails, or is nil, no agent counts as ended.
+	Strands func() ([]creelengine.Strand, error)
 	// StencilsDir is the directory the relay reads its stencils from.
 	StencilsDir string
 	// Paths holds the relay's files.
@@ -176,6 +180,7 @@ func (m *Relay) dispatch(ctx context.Context, item Item, orch string) error {
 // It mails orch one line naming the file and records a hub event for it.
 // A question goes out as a question and enters the relay record;
 // any other item carries its topic.
+// A strand's post enters the relay record too, so a reply to it finds its sender.
 // A forward carries the item's run, or its slug when the item's tags name none.
 func (m *Relay) send(item Item, orch string, in instruction) error {
 	path, err := writeForward(m.deps.StencilsDir, m.deps.Paths, item, in)
@@ -194,12 +199,20 @@ func (m *Relay) send(item Item, orch string, in instruction) error {
 		if err != nil {
 			return fmt.Errorf("ask %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)
 		}
-		entry := relayEntry{OriginalID: item.ID, Asker: item.Sender, Run: item.Slug, Kind: string(item.Kind), Path: path}
+		guid, ended := m.senderIdentity(item.Sender)
+		entry := relayEntry{
+			OriginalID: item.ID, Asker: item.Sender, StrandGUID: guid, SenderEnded: ended,
+			Run: item.Slug, Kind: string(item.Kind), Path: path,
+		}
 		if err := m.addForward(forwardID, entry); err != nil {
 			return fmt.Errorf("record the forward of question #%d: %w: %w", item.ID, errSentUnrecorded, err)
 		}
-	} else if _, err := m.deps.Creel.PostTagged(orch, line, tags); err != nil {
-		return fmt.Errorf("mail %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)
+	} else {
+		forwardID, err := m.deps.Creel.PostTagged(orch, line, tags)
+		if err != nil {
+			return fmt.Errorf("mail %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)
+		}
+		m.keepPost(forwardID, item)
 	}
 	m.record(item.Slug, fmt.Sprintf("mailed %s the %s item with its %s instruction", orch, item.Kind, in.label),
 		fmt.Sprintf("the %s verdict of the item's kind", in.label))
@@ -215,6 +228,15 @@ func forwardLine(item Item, path string) string {
 		return fmt.Sprintf("%s %s: %s", forwardLinePrefix, item.Kind, path)
 	}
 	return fmt.Sprintf("%s %s %s: %s", forwardLinePrefix, item.Kind, item.Slug, path)
+}
+
+// forwardLineSlug returns the slug a line mailed to the orch names, empty for a line that names none.
+func forwardLineSlug(line string) string {
+	head, _, _ := strings.Cut(line, ": ")
+	if fields := strings.Fields(head); len(fields) == 3 && fields[0] == forwardLinePrefix {
+		return fields[2]
+	}
+	return ""
 }
 
 // record appends a lym-settle hub event of the relay for entry slug, and does nothing without a recorder.

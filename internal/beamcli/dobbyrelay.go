@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -65,6 +66,7 @@ func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dir
 			return autonomy.reading(slug)
 		},
 		Runs:        lastListedRunSlugs(runs),
+		Strands:     creelcli.NewHubDelivery(prime.HubPath, reedengine.Outside{}).Strands,
 		StencilsDir: fabriclayout.StencilsDir(prime.HubPath),
 		Paths:       relayengine.PathsAt(worktree.AnchorPath()),
 		Record: func(draft hubevents.Draft) {

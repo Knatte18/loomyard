@@ -193,6 +193,7 @@ func (w *relayWorld) newRelay() *relayengine.Relay {
 			return stopclass.Reading{Level: w.level, Read: true}
 		},
 		Runs:        func() ([]string, bool) { return w.listedRuns, !w.runsUnknown },
+		Strands:     w.del.Strands,
 		StencilsDir: w.stencil,
 		Paths:       w.paths,
 		Record:      func(draft hubevents.Draft) { w.events = append(w.events, draft) },
@@ -531,8 +532,9 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 
 	// A run post carrying no run is forwarded as a run post tagged with the run of its asker's strand.
 	w.post("which queue?", true)
-	if _, err := store.PostWith(creelengine.StrandSender(askerStrand), relaySender, "p finished its batch",
-		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand}}); err != nil {
+	untagged, err := store.PostWith(creelengine.StrandSender(askerStrand), relaySender, "p finished its batch",
+		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand}})
+	if err != nil {
 		t.Fatalf("PostWith(untagged run post) = %v; want nil", err)
 	}
 	w.tick(module)
@@ -540,6 +542,58 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	runPost := lineOpening(t, orchMail, "[relay] run-post p: ")
 	if runPost.Run != runSlug {
 		t.Errorf("the forward of an untagged run post carries run %q; want %q", runPost.Run, runSlug)
+	}
+
+	// Each of the orch's replies to the run post reaches the post's sender.
+	replyAsOrch := func(id int64, text string) {
+		t.Helper()
+		if _, err := store.ReplyWith(creelengine.StrandSender(orchStrand), id, text); err != nil {
+			t.Fatalf("ReplyWith(orch, #%d) = %v; want nil", id, err)
+		}
+		w.tick(module)
+	}
+	for _, answer := range []string{"do not split the batch", "and keep the schema"} {
+		replyAsOrch(runPost.ID, answer)
+		if mail := w.readAll(askerStrand); !slices.ContainsFunc(mail, func(message creelengine.Message) bool {
+			return message.ReplyTo == untagged.ID && strings.Contains(message.Body, answer)
+		}) {
+			t.Errorf("the sender's mail = %+v; want a reply to #%d quoting %q", mail, untagged.ID, answer)
+		}
+	}
+
+	// The orch is told of a reply that reaches nobody, with the strand to post to:
+	// one to a question already answered, and one to a post whose sender has ended.
+	const noticePrefix = "[relay] notice p: "
+	const reviewerStrand = "ly:p:reviewer"
+	w.readAll(orchStrand)
+	replyAsOrch(forward.ID, "use v3 after all")
+	late := forwardFileOf(t, w.forwardOf(noticePrefix), noticePrefix)
+	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(reviewerStrand))
+	replyAsOrch(runPost.ID, "stop the batch")
+	ended := forwardFileOf(t, w.forwardOf(noticePrefix), noticePrefix)
+	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand))
+	for _, told := range []struct{ got, strand, reply string }{
+		{late, askerStrand, "use v3 after all"},
+		{ended, reviewerStrand, "stop the batch"},
+	} {
+		if !strings.Contains(told.got, "was not delivered") || !strings.Contains(told.got, told.strand) || !strings.Contains(told.got, told.reply) {
+			t.Errorf("the notice of an undelivered reply lacks the strand %s or the reply %q:\n%s", told.strand, told.reply, told.got)
+		}
+	}
+
+	// A post forwarded once its sender's strand is gone never reaches a later strand of the name.
+	w.post("p is done", false)
+	del.SetStrands(creelfake.HookStrand(orchStrand))
+	w.tick(module)
+	orphan := lineOpening(t, w.readAll(orchStrand), "[relay] run-post p: ")
+	del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand))
+	w.readAll(askerStrand)
+	replyAsOrch(orphan.ID, "do not stop yet")
+	if mail := w.readAll(askerStrand); len(mail) != 0 {
+		t.Errorf("the later strand's mail = %+v; want nothing about a post it never sent", mail)
+	}
+	if got := forwardFileOf(t, w.forwardOf(noticePrefix), noticePrefix); !strings.Contains(got, "do not stop yet") {
+		t.Errorf("the notice of the reply to an ended sender's post lacks the reply:\n%s", got)
 	}
 
 	// Past the retention bound the run post's forward file goes,
@@ -780,18 +834,19 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 		t.Fatalf("PostWith(question with no fallback) = %v; want nil", err)
 	}
 	w.tickAt(module, start.Add(8*time.Minute))
-	replied := 0
+	var replies []int64
 	for _, forward := range w.readAll(orchStrand) {
 		if !strings.HasPrefix(forward.Body, "[relay] question p: ") {
 			continue
 		}
-		if _, err := w.store.ReplyWith(creelengine.StrandSender(orchStrand), forward.ID, "use the default"); err != nil {
+		posted, err := w.store.ReplyWith(creelengine.StrandSender(orchStrand), forward.ID, "use the default")
+		if err != nil {
 			t.Fatalf("ReplyWith(orch, #%d) = %v; want nil", forward.ID, err)
 		}
-		replied++
+		replies = append(replies, posted.ID)
 	}
-	if replied != 2 {
-		t.Fatalf("the orch holds %d question forwards; want 2", replied)
+	if len(replies) != 2 {
+		t.Fatalf("the orch holds %d question forwards; want 2", len(replies))
 	}
 	hidden := w.stencil + "-hidden"
 	if err := os.Rename(w.stencil, hidden); err != nil {
@@ -804,6 +859,25 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 	}
 	w.tickAt(module, start.Add(11*time.Minute))
 	assertSettled(t, w, question)
+
+	// The notices of the dropped replies need the stencils too, so they go out once those are back.
+	if err := os.Rename(hidden, w.stencil); err != nil {
+		t.Fatalf("os.Rename(%q) = %v; want nil", hidden, err)
+	}
+	w.tickAt(module, start.Add(12*time.Minute))
+	const noticePrefix = "[relay] notice p: "
+	var notices []string
+	for _, message := range w.readAll(orchStrand) {
+		if strings.HasPrefix(message.Body, noticePrefix) {
+			notices = append(notices, forwardFileOf(t, message, noticePrefix))
+		}
+	}
+	for _, reply := range replies {
+		want := fmt.Sprintf("your reply #%d ", reply)
+		if !slices.ContainsFunc(notices, func(notice string) bool { return strings.Contains(notice, want) }) {
+			t.Errorf("the orch's notices = %q; want one holding %q", notices, want)
+		}
+	}
 
 	for _, id := range []int64{blocked, untagged.ID, stranded.ID} {
 		want := fmt.Sprintf("dropped %s's message #%d", askerStrand, id)

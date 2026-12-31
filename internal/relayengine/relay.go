@@ -42,20 +42,41 @@ type relayEntry struct {
 	OriginalID int64 `json:"original_id"`
 	// Asker is the strand that asked the original.
 	Asker string `json:"asker"`
+	// StrandGUID is the identity of that strand, empty when it was unknown at the forward.
+	StrandGUID string `json:"strand_guid,omitempty"`
+	// SenderEnded reports that the asker had already ended at the forward.
+	SenderEnded bool `json:"sender_ended,omitempty"`
 	// Run is the slug of the run the original concerns, empty for none.
 	Run string `json:"run,omitempty"`
 	// Kind is the kind of the original item.
 	Kind string `json:"kind"`
 	// Path is the forward file that asked the question, removed with the entry; empty in an entry that names none.
 	Path string `json:"path,omitempty"`
+	// Moved reports that the orch was told creel moved the original to it.
+	// The entry then stays only so that a reply to the forward gets the right step.
+	Moved bool `json:"moved,omitempty"`
+}
+
+// targetAt returns whom a reply to the question's forward was meant for, with the original standing at standing.
+func (e relayEntry) targetAt(standing originalState) replyTarget {
+	target := replyTarget{Run: e.Run, Strand: e.Asker, GUID: e.StrandGUID, Ended: e.SenderEnded}
+	if standing == originalMoved {
+		target.OpenQuestion = e.OriginalID
+	}
+	return target
 }
 
 // relayRecord is the relay's tolerant record under its directory.
 type relayRecord struct {
 	// Forwards maps the id of each question forwarded to the orch to the original it stands for.
 	Forwards map[int64]relayEntry `json:"forwards,omitempty"`
-	// Sent lists the ids of mailbox messages the relay sent on whose read is not yet acknowledged.
+	// Posts maps the id of each strand's post forwarded to the orch to the post it stands for.
+	// An entry outlives a reply, so each of the orch's replies reaches the sender.
+	Posts map[int64]forwardedPost `json:"posts,omitempty"`
+	// Sent lists the ids of mailbox messages the relay sent on or settled whose read is not yet acknowledged.
 	Sent []int64 `json:"sent,omitempty"`
+	// Owed lists the notices of undelivered replies that are still to be sent.
+	Owed []owedNotice `json:"owed_notices,omitempty"`
 	// Dropped lists the ids of mailbox messages the relay dropped whose read is not yet acknowledged,
 	// so a later read of them skips them.
 	Dropped []int64 `json:"dropped,omitempty"`
@@ -134,6 +155,23 @@ func (m *Relay) removeForward(forwardID int64) error {
 	return nil
 }
 
+// settleReply drops the entry of the forward reply answers and lists reply in the sent list, in one write.
+// The forward file the entry names goes with it.
+// Its error marks the reply as sent.
+func (m *Relay) settleReply(reply creelengine.Message) error {
+	var path string
+	err := m.updateRecord(func(record *relayRecord) {
+		path = record.Forwards[reply.ReplyTo].Path
+		delete(record.Forwards, reply.ReplyTo)
+		record.Sent = append(record.Sent, reply.ID)
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSentUnrecorded, err)
+	}
+	removeForwardFile(path)
+	return nil
+}
+
 // forwardsOriginal reports whether a forward or an answerer of the relay record stands for the question originalID.
 func (m *Relay) forwardsOriginal(originalID int64) (bool, error) {
 	record, err := m.readRecord()
@@ -144,7 +182,7 @@ func (m *Relay) forwardsOriginal(originalID int64) (bool, error) {
 		return true, nil
 	}
 	for _, entry := range record.Forwards {
-		if entry.OriginalID == originalID {
+		if entry.OriginalID == originalID && !entry.Moved {
 			return true, nil
 		}
 	}
@@ -171,41 +209,57 @@ func (m *Relay) originalStateOf(id int64) (originalState, error) {
 	return originalHeld, nil
 }
 
-// relay answers entry's original with the orch's reply at now, and removes the entry.
+// relay answers entry's original with the orch's reply at now, removes the entry and lists the reply as sent.
 // A settled, moved or removed original takes no answer, so the reply is dropped.
 // A reply creel refuses is dropped as well, since a refusal repeats on every retry and would block the mailbox.
+// The orch is told of each drop.
 // A relayed answer starts the asker's wait.
-func (m *Relay) relay(_ context.Context, now time.Time, reply creelengine.Message, entry relayEntry) error {
+func (m *Relay) relay(ctx context.Context, now time.Time, reply creelengine.Message, entry relayEntry) error {
 	standing, err := m.originalStateOf(entry.OriginalID)
 	if err != nil {
 		return err
 	}
-	if standing != originalHeld {
-		logger.Info("relayengine: a reply answers an original the relay no longer holds, so it is dropped",
-			"original", entry.OriginalID, "forward", reply.ReplyTo)
-		m.record(entry.Run, fmt.Sprintf("dropped the orch's reply to the forward of question #%d", entry.OriginalID),
-			"the original is settled, moved to the orch or gone")
-		return m.removeForward(reply.ReplyTo)
+	switch standing {
+	case originalMoved:
+		return m.dropAnswer(ctx, reply, entry, standing, fmt.Sprintf("creel moved question #%d to you", entry.OriginalID))
+	case originalSettled, originalGone:
+		return m.dropAnswer(ctx, reply, entry, standing, fmt.Sprintf("question #%d is settled or gone", entry.OriginalID))
 	}
-	instruction, err := m.replyInstruction(reply.From)
+	text, err := m.answerText(reply)
 	if err != nil {
 		return err
 	}
-	text := instruction + "\n\n" + forwardfile.Quote(reply.From, reply.Body)
 	if _, err := m.deps.Creel.Reply(entry.OriginalID, text); err != nil {
 		if !creelengine.IsDaemonRefusal(err) {
 			return fmt.Errorf("reply to #%d for %s: %w", entry.OriginalID, entry.Asker, err)
 		}
-		logger.Warn("relayengine: creel refused the relay of the orch's reply, so it is dropped",
-			"original", entry.OriginalID, "forward", reply.ReplyTo, "error", err)
-		m.record(entry.Run, fmt.Sprintf("dropped the orch's reply to the forward of question #%d", entry.OriginalID),
-			fmt.Sprintf("creel refused the relay: %v", err))
-		return m.removeForward(reply.ReplyTo)
+		return m.dropAnswer(ctx, reply, entry, standing, fmt.Sprintf("creel refused the relay: %v", err))
 	}
 	m.record(entry.Run, fmt.Sprintf("relayed %s's answer to question #%d to %s", reply.From, entry.OriginalID, entry.Asker),
 		"the orch answered the forward of the question")
 	m.startWait(entry.Asker, entry.Run, now)
-	return m.removeForward(reply.ReplyTo)
+	return m.settleReply(reply)
+}
+
+// dropAnswer drops the orch's reply to the forward of entry's question for the reason why.
+// It removes the entry and lists the reply as sent.
+// standing is where the question's original stands.
+// The orch is told first, so a failure to tell it leaves the entry for the retry.
+func (m *Relay) dropAnswer(ctx context.Context, reply creelengine.Message, entry relayEntry, standing originalState, why string) error {
+	if err := m.tellUndelivered(ctx, reply, entry.targetAt(standing), why); err != nil {
+		return err
+	}
+	m.record(entry.Run, fmt.Sprintf("dropped the orch's reply to the forward of question #%d", entry.OriginalID), why)
+	return m.settleReply(reply)
+}
+
+// answerText returns the text a relayed reply carries: the instruction naming its author, and the reply quoted as data.
+func (m *Relay) answerText(reply creelengine.Message) (string, error) {
+	instruction, err := m.replyInstruction(reply.From)
+	if err != nil {
+		return "", err
+	}
+	return instruction + "\n\n" + forwardfile.Quote(reply.From, reply.Body), nil
 }
 
 // replyInstruction renders the instruction a relayed answer opens with, naming author as the answer's writer.
@@ -222,7 +276,8 @@ func (m *Relay) replyInstruction(author string) (string, error) {
 }
 
 // settleForwards ends the entries of the relay record whose question will take no answer.
-// An original settled, removed or moved to the orch, or whose run left this dobby, drops its entry.
+// An original settled or removed, or whose run left this dobby, drops its entry.
+// An original moved to the orch mails it one information line, and keeps its entry until its run leaves this dobby.
 // A forward creel settled unanswered settles its original unanswered and mails the orch one information line.
 func (m *Relay) settleForwards(ctx context.Context) error {
 	record, err := m.readRecord()
@@ -266,12 +321,7 @@ func (m *Relay) settleForward(ctx context.Context, forwardID int64, entry relayE
 		m.record(entry.Run, fmt.Sprintf("dropped the forward of question #%d", entry.OriginalID), "its original is settled")
 		return m.removeForward(forwardID)
 	case originalMoved:
-		if err := m.removeForward(forwardID); err != nil {
-			return err
-		}
-		m.record(entry.Run, fmt.Sprintf("dropped the forward of question #%d", entry.OriginalID), "creel moved its original to the orch")
-		return m.mailInformation(ctx, entry, fmt.Sprintf(
-			"question #%d from %s now stands with you, and the forward that asked it needs no answer of its own", entry.OriginalID, entry.Asker))
+		return m.settleMoved(ctx, forwardID, entry, runs, runsKnown)
 	}
 
 	if entry.Run != "" && runsKnown && !slices.Contains(runs, entry.Run) {
@@ -288,6 +338,24 @@ func (m *Relay) settleForward(ctx context.Context, forwardID int64, entry relayE
 		}
 	}
 	return nil
+}
+
+// settleMoved tells the orch once that the original of entry now stands with it.
+// The entry of a run that left this dobby is dropped.
+func (m *Relay) settleMoved(ctx context.Context, forwardID int64, entry relayEntry, runs []string, runsKnown bool) error {
+	if entry.Run != "" && runsKnown && !slices.Contains(runs, entry.Run) {
+		return m.removeForward(forwardID)
+	}
+	if entry.Moved {
+		return nil
+	}
+	entry.Moved = true
+	if err := m.updateRecord(func(record *relayRecord) { record.Forwards[forwardID] = entry }); err != nil {
+		return err
+	}
+	m.record(entry.Run, fmt.Sprintf("closed the forward of question #%d", entry.OriginalID), "creel moved its original to the orch")
+	return m.mailInformation(ctx, entry, fmt.Sprintf(
+		"question #%d from %s now stands with you, and the forward that asked it needs no answer of its own", entry.OriginalID, entry.Asker))
 }
 
 // settleOriginal settles the held original of entry unanswered and drops the entry.

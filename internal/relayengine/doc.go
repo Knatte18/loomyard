@@ -13,6 +13,8 @@
 // It reads the relay's creel mailbox.
 // It forwards each post and question to the orch the post names, or to the dobby's orch.
 // It settles the forwards creel gave up on and drops the entries whose original needs no answer.
+// The entry of a question creel moved to the orch stays while its run does,
+// so a late reply to its forward is answered with the step that answers the question.
 // It marks every original it holds as tended, which keeps them with the relay through creel's fallback sweep.
 //
 // A mailbox message whose handling fails holds back the messages behind it.
@@ -25,11 +27,13 @@
 // A dropped orch reply settles its forward's held original unanswered, so its asker waits no more.
 // It drops the forward's entry even when creel refuses the settle.
 // A dropped question with a fallback stays open for creel's fallback sweep.
+// The orch is told of a dropped reply of its.
+// A notice that does not reach it stays in the relay record, and Tick retries it until the notice's run leaves the dobby.
 // Each drop is recorded as a hub event, worded as sent where the message went out but recording that it did failed.
 //
 // The relay record maps each forwarded question's id to its original.
-// It also lists the mailbox messages sent on whose read is not yet acknowledged, so a later read skips them.
-// A message whose listing failed to be written after it went out is forwarded again.
+// It also lists the mailbox messages sent on or settled whose read is not yet acknowledged, so a later read skips them.
+// A message whose listing failed to be written after it went out is handled again.
 // After a read that succeeds, both that list and the list of dropped messages lose some ids:
 // those of messages no longer unread in the mailbox, also of those that left it some other way.
 // A message creel keeps unread but leaves out of a read stays listed.
@@ -39,6 +43,16 @@
 // The reply holds an instruction naming the orch as the answer's author, and under it the answer quoted as data.
 // An original that is settled, moved to the orch or gone takes no reply, and the answer is dropped.
 // Only the instruction is the relay's text: a quoted message and a relayed answer are data under it.
+//
+// The relay record also maps each forwarded post of a strand to that strand, until the post's run leaves the dobby.
+// A post about no run stays until creel's log of it is gone.
+// Every reply of the orch to such a forward goes to the strand, as an answer to a question does.
+// A sender that had already ended at the forward takes none, and neither does a later strand of its name.
+// It starts no wait, since the sender of a post may not be waiting.
+// A reply of the orch that reaches nobody is told to the orch in a notice, whatever it answers.
+// The notice gives the reason, the reply's text and the step to take.
+// Where creel moved the question to the orch, the step is to answer it.
+// Elsewhere it is to post to the sender while its strand stands, and else to the agents of the run that run now.
 //
 // A question goes to an answerer first; a question no answerer starts on goes to the orch.
 // A raddle agent's question goes straight to the orch.
@@ -79,6 +93,10 @@
 // The batch is a hub event for the batched report.
 // A held-turn notice mailed instead, past the hour, ends the wait and drops the notice batched.
 // A post or question of the agent's own ends the wait and drops the notice batched.
+// The end of the agent's strand ends the wait and drops the notice batched too.
+// A strand missing from the listing counts as ended only on the second tick in a row.
+// A new strand under its name ends the wait at once,
+// and a notice batched while the listing was unknown is then mailed, since it may be the new strand's.
 // A wait that lasts an hour after the answer ends on the next tick, and its newest batched notice goes to the orch.
 // The relay does not read the answer's words.
 // An answer followed by silence counts as a wait, and the bound catches a stall.

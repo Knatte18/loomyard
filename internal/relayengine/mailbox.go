@@ -18,11 +18,14 @@ import (
 )
 
 // Tick runs one tick of the relay at now.
+// It first sends the notices of undelivered replies still owed from earlier ticks.
 // It reads its mailbox.
 // It settles the forwards given up on and the answerers in flight.
-// It ends the agents' waits past their bound, mailing the orch each held-turn notice still batched.
+// It ends the waits of agents that ended.
+// It ends the waits past their bound too, mailing the orch each held-turn notice still batched.
 // It marks what the relay holds.
-// It drops the held halts of runs gone from the dobby, and retries the holds and user notes still owed.
+// It drops the held halts and forwarded posts of runs gone from the dobby.
+// It retries the holds and user notes still owed.
 // It closes the user note of each operator step an agent asked for once the agent's run has moved on.
 // It removes the forward files and answerer directories the relay no longer needs.
 // It writes the tick record only once the read of its mailbox succeeded.
@@ -32,14 +35,18 @@ func (m *Relay) Tick(ctx context.Context, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Ahead of the read, so a notice the read fails to send is not retried within the same tick.
+	owedErr := m.noteStep("send the owed notices", m.sendOwedNotices(ctx))
 	readErr := m.noteStep("read the mailbox", m.readMailbox(ctx, now))
 	failures := []error{
+		owedErr,
 		readErr,
 		m.noteStep("settle the forwards", m.settleForwards(ctx)),
 		m.noteStep("settle the answerers", m.settleAnswerers(ctx, now)),
 		m.noteStep("release the waits", m.releaseWaits(ctx, now)),
 		m.noteStep("mark the held mail", m.markHeld()),
 		m.noteStep("prune the held halts", m.pruneHeld()),
+		m.noteStep("prune the forwarded posts", m.prunePosts()),
 		m.noteStep("retry the owed holds and notes", m.retryHeld(ctx)),
 		m.noteStep("settle the notes of asked operator steps", m.settleSteps(ctx)),
 		m.noteStep("prune the forwards and answerers", m.pruneFiles(now)),
@@ -88,7 +95,7 @@ func (m *Relay) readMailbox(ctx context.Context, now time.Time) error {
 				continue
 			}
 			if err := m.handleMessage(ctx, now, message, record.Sent); err != nil {
-				if err := m.dropFailedMessage(message, attempt, err); err != nil {
+				if err := m.dropFailedMessage(ctx, message, attempt, err); err != nil {
 					return err
 				}
 			}
@@ -179,14 +186,15 @@ func (m *Relay) clearFailedReads(failedReads int) error {
 // so the read ends and stays unread for the next tick.
 // On the last read it drops the message and returns nil, so the read goes on past it.
 // A dropped orch reply ends the wait of the question its forward stands for.
+// The orch is told of a dropped reply of its that reached nobody, and a notice that does not reach it stays owed.
 // A drop lists the message in the relay record's dropped list and records a hub event.
 // A failure of the drop's own steps is returned, so the read ends and nothing is reported dropped.
-func (m *Relay) dropFailedMessage(message creelengine.Message, attempt int, handleErr error) error {
+func (m *Relay) dropFailedMessage(ctx context.Context, message creelengine.Message, attempt int, handleErr error) error {
 	if attempt < maxMessageAttempts {
 		countErr := m.updateRecord(func(record *relayRecord) { record.FailedReads = attempt })
 		return errors.Join(handleErr, countErr)
 	}
-	replyRun, err := m.settleDroppedReply(message)
+	target, err := m.settleDroppedReply(message)
 	if err != nil {
 		return errors.Join(handleErr, err)
 	}
@@ -197,7 +205,7 @@ func (m *Relay) dropFailedMessage(message creelengine.Message, attempt int, hand
 	}
 	slug := message.Run
 	if slug == "" {
-		slug = replyRun
+		slug = target.Run
 	}
 	if slug == "" {
 		slug = agentname.TaskSlug(message.From)
@@ -208,31 +216,42 @@ func (m *Relay) dropFailedMessage(message creelengine.Message, attempt int, hand
 	}
 	logger.Warn("relayengine: a mailbox message failed to be handled, so it is dropped",
 		"id", message.ID, "from", message.From, "attempt", attempt, "error", handleErr)
-	m.record(slug, what, fmt.Sprintf("its handling failed on read %d: %v", attempt, handleErr))
+	why := fmt.Sprintf("its handling failed on read %d: %v", attempt, handleErr)
+	m.record(slug, what, why)
+	if message.ReplyTo != 0 && creelengine.IsOrchStrand(message.From) && !errors.Is(handleErr, errSentUnrecorded) {
+		if err := m.tellUndelivered(ctx, message, target, why); err != nil {
+			logger.Warn("relayengine: the orch was not told that its reply was dropped, so the notice stays owed",
+				"id", message.ID, "from", message.From, "error", err)
+			if err := m.oweNotice(message, target, why); err != nil {
+				logger.Warn("relayengine: the notice of a dropped reply was not recorded, so it is lost",
+					"id", message.ID, "from", message.From, "error", err)
+			}
+		}
+	}
 	return nil
 }
 
 // settleDroppedReply ends the wait a dropped orch reply would otherwise leave standing for good.
-// It returns the run of the reply's forward, empty for none.
-// A reply to a forward the relay record holds settles the forward's held original unanswered and drops the entry.
+// It returns whom the reply was meant for, zero when the relay record holds nothing of its forward.
+// A reply to a question's forward settles the forward's held original unanswered and drops the entry.
 // A settle that fails is logged and the entry is still dropped, so the drop never blocks the read.
 // Once the entry is gone, an original that still stands open may fall back.
 // Any other message is left alone.
-func (m *Relay) settleDroppedReply(message creelengine.Message) (string, error) {
+func (m *Relay) settleDroppedReply(message creelengine.Message) (replyTarget, error) {
 	if message.ReplyTo == 0 {
-		return "", nil
+		return replyTarget{}, nil
 	}
 	record, err := m.readRecord()
 	if err != nil {
-		return "", err
+		return replyTarget{}, err
 	}
 	entry, forwarded := record.Forwards[message.ReplyTo]
 	if !forwarded {
-		return "", nil
+		return record.Posts[message.ReplyTo].target(), nil
 	}
 	standing, err := m.originalStateOf(entry.OriginalID)
 	if err != nil {
-		return "", err
+		return replyTarget{}, err
 	}
 	if standing == originalHeld {
 		if err := m.deps.Creel.SettleUnanswered(entry.OriginalID); err != nil {
@@ -243,22 +262,31 @@ func (m *Relay) settleDroppedReply(message creelengine.Message) (string, error) 
 				fmt.Sprintf("the orch's reply #%d to its forward was dropped", message.ID))
 		}
 	}
-	return entry.Run, m.removeForward(message.ReplyTo)
+	return entry.targetAt(standing), m.removeForward(message.ReplyTo)
 }
 
 // handleMessage takes one message of the relay's mailbox at now.
-// sent holds the ids of messages an earlier, unacknowledged read already sent on, which are not sent twice.
+// sent holds the ids of messages an earlier, unacknowledged read already sent on or settled, which are not taken twice.
 func (m *Relay) handleMessage(ctx context.Context, now time.Time, message creelengine.Message, sent []int64) error {
 	switch {
 	case isCreelNotice(message.From):
 		logger.Info("relayengine: creel sent a notice about the relay's mail", "id", message.ID, "subject", message.Subject)
 		return nil
-	case message.ReplyTo != 0:
-		return m.handleReply(ctx, now, message)
 	case slices.Contains(sent, message.ID):
 		return nil
+	case message.ReplyTo != 0:
+		return m.handleReply(ctx, now, message)
 	}
 	return m.forwardPost(ctx, now, message)
+}
+
+// markSent records the message id, which has gone out or is settled, in the relay record's sent list.
+// Its error marks the message as sent.
+func (m *Relay) markSent(id int64) error {
+	if err := m.updateRecord(func(record *relayRecord) { record.Sent = append(record.Sent, id) }); err != nil {
+		return fmt.Errorf("%w: %w", errSentUnrecorded, err)
+	}
+	return nil
 }
 
 // isCreelNotice reports whether from is creel's own program.
@@ -267,20 +295,37 @@ func isCreelNotice(from string) bool {
 	return err == nil && name == creelengine.ChaserProgram
 }
 
-// handleReply relays a reply read at now to a forward in the relay record, and drops any other reply.
+// handleReply relays a reply read at now to the sender of the question or post whose forward it answers.
+// An orch is told when the relay record holds nothing of that forward, and any other sender's reply is then dropped.
+// Each reply so taken is listed in the relay record's sent list.
 func (m *Relay) handleReply(ctx context.Context, now time.Time, reply creelengine.Message) error {
 	record, err := m.readRecord()
 	if err != nil {
 		return err
 	}
-	entry, forwarded := record.Forwards[reply.ReplyTo]
-	if forwarded {
+	if entry, forwarded := record.Forwards[reply.ReplyTo]; forwarded {
 		return m.relay(ctx, now, reply, entry)
+	}
+	if post, forwarded := record.Posts[reply.ReplyTo]; forwarded {
+		if err := m.relayToPoster(ctx, reply, post); err != nil {
+			return err
+		}
+		return m.markSent(reply.ID)
+	}
+	if creelengine.IsOrchStrand(reply.From) {
+		run, err := m.forwardRun(reply.ReplyTo)
+		if err != nil {
+			return err
+		}
+		if err := m.tellUndelivered(ctx, reply, replyTarget{Run: run}, "no agent waits for a reply to that message"); err != nil {
+			return err
+		}
+		return m.markSent(reply.ID)
 	}
 	logger.Info("relayengine: a reply answers a forward the relay no longer holds an entry of, so it is dropped",
 		"id", reply.ID, "from", reply.From, "answers", reply.ReplyTo)
 	m.record("", fmt.Sprintf("dropped %s's reply #%d", reply.From, reply.ID), "its forward has no entry in the relay record")
-	return nil
+	return m.markSent(reply.ID)
 }
 
 // forwardPost dispatches a post or question that a run sent the relay to the orch it names, or to the dobby's orch.
@@ -304,9 +349,6 @@ func (m *Relay) forwardPost(ctx context.Context, now time.Time, message creeleng
 	if item.Slug == "" {
 		item.Slug = agentname.TaskSlug(message.From)
 	}
-	markSent := func() error {
-		return m.updateRecord(func(record *relayRecord) { record.Sent = append(record.Sent, message.ID) })
-	}
 
 	if err := m.endWait(message.From); err != nil {
 		return err
@@ -317,7 +359,7 @@ func (m *Relay) forwardPost(ctx context.Context, now time.Time, message creeleng
 			return err
 		}
 		if batched {
-			return markSent()
+			return m.markSent(message.ID)
 		}
 	}
 
@@ -335,10 +377,7 @@ func (m *Relay) forwardPost(ctx context.Context, now time.Time, message creeleng
 			return err
 		}
 	}
-	if err := markSent(); err != nil {
-		return fmt.Errorf("%w: %w", errSentUnrecorded, err)
-	}
-	return nil
+	return m.markSent(message.ID)
 }
 
 // markHeld marks as tended every original the relay record holds, forwarded or with an answerer.
