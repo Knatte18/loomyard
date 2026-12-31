@@ -255,7 +255,7 @@ const ReedIdentityDirName = "reed-identity"
 // AutorunApprovalDirName is the directory under the per-user lym state directory that holds the autorun approvals.
 // It holds one directory per anchor, named by the anchor's hash,
 // and each holds the task's approval record and its lock.
-// A record names the task head whose editor and direnv autorun files the operator approved for landing.
+// A record names the task head whose autorun files the operator approved for landing.
 // A confined session must not forge an approval, so the records sit outside every worktree.
 const AutorunApprovalDirName = "autorun-approval"
 

@@ -1,5 +1,6 @@
 // autorunapprove.go implements the `autorun-approve` loom verb and the reader of the approval record it writes.
-// The verb records the operator's approval of a task's autorun files, which an editor or direnv runs on open.
+// The verb records the operator's approval of a task's autorun files.
+// An editor, direnv, Claude Code or Codex runs such a file on its own.
 // Its refusal in a lym agent session is a guardrail against a mistaken call, not a barrier.
 
 package loomcli
@@ -171,14 +172,15 @@ func autorunApproveVerb(out io.Writer, s autorunApproveSeams) int {
 func (c *loomCLI) autorunApproveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "autorun-approve",
-		Short:       "approve, from a host shell, the editor and direnv autorun files the task's change lands",
+		Short:       "approve, from a host shell, the autorun files, such as editor tasks and agent hooks, the task's change lands",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to let a change that adds files which run on their own land, after a person has read them.
 
 It approves, as they stand at the task head, the files the change adds or changes
-that an editor or direnv runs on its own, such as .vscode/tasks.json,
-.vscode/settings.json, .envrc and .idea/. Finalize halts such a change until
-the operator approves it, so review each listed file in the task worktree first.
+that an editor, direnv, Claude Code or Codex runs on its own, such as
+.vscode/tasks.json, .envrc, .claude/settings.json, .mcp.json and
+.codex/config.toml. Finalize halts such a change until the operator approves
+it, so review each file its halt names in the task worktree first.
 
 Run it in the task worktree, then lym loom resume. It is
 refused in a lym agent session and while the worktree has uncommitted paths.

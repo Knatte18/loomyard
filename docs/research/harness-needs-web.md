@@ -6,7 +6,9 @@ commit: c65337f8f
 by: harness-needs-web, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the eight choices.
+  open; nothing has yet acted on the eight choices,
+  but a landing now also halts on the Claude Code settings, hook scripts and MCP server file,
+  and on the Codex config, hook and rule files.
 ```
 
 lym meets the needs that the best evidence supports: it runs the checks itself, lands one tested tree at a time,

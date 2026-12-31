@@ -109,8 +109,9 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
 - **Landing with no human reader.**
   With `beam.pull_request` set to `off`, no person reads a change before it reaches the main branch:
   agents' reviews and the tests decide.
-  Only a change to a file that an editor or direnv runs on its own halts until the operator approves it
-  (`internal/landingshed/doc.go`).
+  Only a change to a file that an editor, direnv, Claude Code or Codex runs on its own,
+  such as `.claude/settings.json` or `.mcp.json`, halts until the operator approves it
+  (`internal/landingshed/doc.go`, with the list in `internal/autorunfiles`).
   Where `landing.deploy` installs lym, a landed change also becomes the next lym.
 - **Credentials an agent can read.**
   The GitHub and Slack tokens and the release key lie unencrypted in the user's files (`internal/githubclient/doc.go`).

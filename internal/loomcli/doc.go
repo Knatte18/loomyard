@@ -383,7 +383,8 @@
 // It is refused until the PR-Review row has opened the pull request.
 // It admits the operator's unnamed shell, the run's PR-Review session and an orch.
 // It refuses every other lym agent session, one whose LYM_STRAND_NAME names another role.
-// `lym loom autorun-approve` records the operator's approval of the change's editor and direnv autorun files.
+// `lym loom autorun-approve` records the operator's approval of the change's autorun files.
+// An editor, direnv, Claude Code or Codex runs such a file on its own.
 // The approval names the task head and sits under lym's per-user state directory.
 // Finalize halts on such files until it holds.
 // It refuses in a lym agent session and over uncommitted paths,

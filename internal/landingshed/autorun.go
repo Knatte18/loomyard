@@ -1,5 +1,5 @@
-// autorun.go stops the landing of an unapproved change to a file that an editor or direnv runs on its own
-// when its directory is opened or entered.
+// autorun.go stops the landing of an unapproved change to an autorun file:
+// one that an editor, direnv, Claude Code or Codex runs on its own in the file's directory.
 // It also holds the operator's approval record, and its reads and writes.
 
 package landingshed
@@ -120,7 +120,7 @@ func (fz *Finalize) autorunStop(ctx context.Context) *ending {
 	for i, path := range touched {
 		quoted[i] = strconv.Quote(path)
 	}
-	return halt(ctx, finalizeName, fmt.Sprintf("the change adds or changes %s, which an editor or direnv runs on its own when the operator opens or enters the directory, outside every confinement, and the operator has not approved them as they stand%s; way forward: the operator reviews each in the task worktree %s and, to land them, runs `lym loom autorun-approve` there from a host shell, or removes the change to them from the task branch; then `lym loom resume`", strings.Join(quoted, ", "), uncompared, deps.WorktreeRoot))
+	return halt(ctx, finalizeName, fmt.Sprintf("the change adds or changes %s, which an editor, direnv, Claude Code or Codex runs or obeys on its own when it opens or enters the directory or starts a session there, outside every confinement, and the operator has not approved them as they stand%s; way forward: the operator reviews each in the task worktree %s and, to land them, runs `lym loom autorun-approve` there from a host shell, or removes the change to them from the task branch; then `lym loom resume`", strings.Join(quoted, ", "), uncompared, deps.WorktreeRoot))
 }
 
 // listsEvery reports whether listed names every path of paths, without regard to case.

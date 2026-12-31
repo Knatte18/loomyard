@@ -9,6 +9,7 @@ outcome: >-
   open; a config load no longer reads the `.env` of a hub's worktree,
   while the per-task beam lookup, whose keys name no program, still does;
   the orphan sweep no longer removes folders no run made (run-dir-sweep-anywhere),
+  the hold on a landing now covers the .claude settings files, .claude/hooks/ and .mcp.json,
   and the study's other proposed changes are left.
 ```
 

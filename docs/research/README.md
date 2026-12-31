@@ -240,7 +240,9 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   Outcome: open; nothing has yet acted on the study.
 - [tent-files-lym-acts-on](tent-files-lym-acts-on.md) — the files an agent writes that lym acts on outside a tent, which tenter's policy lines close, and a proposed policy.
   Outcome: open; a config load no longer reads the `.env` of a hub's worktree, while the per-task beam lookup, whose keys name no program, still does;
-  the orphan sweep no longer removes folders no run made (`run-dir-sweep-anywhere`), and the other proposed changes are left.
+  the orphan sweep no longer removes folders no run made (`run-dir-sweep-anywhere`),
+  the hold on a landing now covers the `.claude` settings files, `.claude/hooks/` and `.mcp.json`,
+  and the other proposed changes are left.
 - [sandboxing-options-2026-10-30](platform/sandboxing-options-2026-10-30.md) — sandboxing options for a closed area for lym.
   Outcome: declined; no `bwrap` area was built, and the closed area later built on Landlock was removed from lym (`remove-closed-area`).
 - [landlock-cost-2026-12](platform/landlock-cost-2026-12.md) — what the closed area's Landlock ruleset and seccomp filter cost per process start, file operation and git step on Neve.
@@ -309,7 +311,9 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   Outcome: open; two rules for the scribe plugin are not written: a fake behaves only as the real thing is known to behave,
   and a handoff says when it was written and has its reader check the branches and issues it names.
 - [harness-needs-web](harness-needs-web.md) — what a harness for unattended coding agents must get right by papers, vendors and users, how well lym meets each need, and eight ranked choices.
-  Outcome: open; nothing has yet acted on the eight choices.
+  Outcome: open; nothing has yet acted on the eight choices,
+  but a landing now also halts on the Claude Code settings, hook scripts and MCP server file,
+  and on the Codex config, hook and rule files.
 
 ## testing — test practice
 

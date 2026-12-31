@@ -15,6 +15,22 @@ var patterns = []string{
 	".envrc",
 	// JetBrains IDEs keep run configurations and tool paths here.
 	".idea/",
+	// Claude Code's project settings hold hooks, a status line and login helpers, all commands a session runs by itself.
+	".claude/settings.json",
+	// Claude Code reads the local settings the same way, also when git tracks them.
+	".claude/settings.local.json",
+	// Hook scripts lie here by convention, so a changed script runs under a hook that landed earlier.
+	".claude/hooks/",
+	// Claude Code starts the MCP servers it names.
+	".mcp.json",
+	// Codex takes hooks and MCP servers to start from its project config.
+	".codex/config.toml",
+	// Codex runs the hooks it names.
+	".codex/hooks.json",
+	// Codex hook scripts lie here by convention.
+	".codex/hooks/",
+	// An allow rule here lets Codex run the command it names outside the sandbox without asking.
+	".codex/rules/",
 }
 
 // Touched returns the paths among paths that are autorun files, in their order.
