@@ -821,6 +821,11 @@
 // `CallWaitsIn` reads one strand's waits, the time it spent waiting on gate calls.
 // A wait with no end runs until the earlier of now and the call's deadline.
 //
+// A call that starts a run removes every run past `detachRunMaxAge` whose runner is not live.
+// It looks under its own key and under each other key beside it.
+// It skips another key whose lock is held.
+// Bound: the key directory itself stays with its lock file, since a process may still open that lock.
+//
 // # Capped call
 //
 // A `lym gate test` call without `--wait` from an agent strand is capped:
@@ -958,7 +963,8 @@
 // The runner removes `line.json` once the line ended, so only a line whose runner died while it ran is killed.
 // Bound: a job that cannot be held on Windows is logged and the line runs without it,
 // so the runner's death leaves the line's tree to its own end.
-// Bound: on Linux a dead runner's line runs on until a front supersedes it, or to its own end when no front comes.
+// Bound: on Linux a dead runner's line runs on until a front supersedes it.
+// It runs to its own end when no front comes, or when its run was removed as old first.
 // Bound: the key is the card's id,
 // so a call after an edit of the card's `**Verify:**` line joins the run of the old line while its lease holds.
 //

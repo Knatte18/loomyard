@@ -56,16 +56,14 @@ const (
 	defaultGrace = 120 * time.Second
 )
 
-// detachRunMaxAge is how long a finished run directory is kept before it is pruned.
-const detachRunMaxAge = 14 * 24 * time.Hour
-
 // frontPollPeriod is how often a production front tries the key directory's lock and looks for the runner's claim.
 // It is never shorter than one second.
 const frontPollPeriod = time.Second
 
 // The files a front keeps beside a run's other files.
 const (
-	// keyLockFile is the key directory's lock, held while a front chooses, starts or joins the key's run.
+	// keyLockFile is the key directory's lock.
+	// It is held while the key's run is chosen, started or joined, and while its old runs are removed.
 	keyLockFile = "lock"
 	// currentFile names the key's current run id.
 	currentFile = "current.json"
@@ -736,6 +734,7 @@ func treeIdentityAt(dir string) treeRecord {
 }
 
 // currentRun returns the run the key directory names as current, and whether there is one.
+// A named run whose directory is gone is none.
 func (f *front) currentRun() (detachRun, bool) {
 	path := filepath.Join(f.keyDir, currentFile)
 	record, found, err := state.ReadJSON[currentRecord](path, path+".lock")
@@ -746,7 +745,11 @@ func (f *front) currentRun() (detachRun, bool) {
 	if !found || record.RunID == "" {
 		return detachRun{}, false
 	}
-	return detachRun{dir: filepath.Join(f.keyDir, record.RunID)}, true
+	run := detachRun{dir: filepath.Join(f.keyDir, record.RunID)}
+	if _, err := os.Stat(run.dir); errors.Is(err, os.ErrNotExist) {
+		return detachRun{}, false
+	}
+	return run, true
 }
 
 // readJoinState reads the files of run into the state that decides whether the run can be joined.
@@ -805,39 +808,12 @@ func (f *front) startRun(ctx context.Context, identity treeRecord) (run detachRu
 		}
 		return detachRun{}, f.failStart(run, err.Error()), true
 	}
-	f.pruneOldRuns(run)
 	f.registerRunner(pid, run)
+	f.pruneOldRuns(run)
 	if !f.awaitClaim(ctx, run, pid) {
 		return detachRun{}, f.failStart(run, runnerLogText(run)), true
 	}
 	return run, 0, false
-}
-
-// pruneOldRuns removes the key directory's run directories that are past their keep time and whose runner is not live.
-// It never removes keep, and a failure is only logged.
-func (f *front) pruneOldRuns(keep detachRun) {
-	entries, err := os.ReadDir(f.keyDir)
-	if err != nil {
-		logger.Warn("gate test: could not list the key directory for old runs", "dir", f.keyDir, "cause", err)
-		return
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() == filepath.Base(keep.dir) {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil || time.Since(info.ModTime()) < detachRunMaxAge {
-			continue
-		}
-		old := detachRun{dir: filepath.Join(f.keyDir, entry.Name())}
-		process, claimed := readRunFile[processRecord](old.path(processFile))
-		if runnerLive(process, claimed) {
-			continue
-		}
-		if err := os.RemoveAll(old.dir); err != nil {
-			logger.Warn("gate test: could not remove an old run directory", "dir", old.dir, "cause", err)
-		}
-	}
 }
 
 // claimByFront claims run for the calling front, which no runner can claim after.

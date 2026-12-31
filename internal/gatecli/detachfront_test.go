@@ -779,11 +779,11 @@ func TestFrontPruneOldRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	keyDir := t.TempDir()
+	root := t.TempDir()
 	old := time.Now().Add(-detachRunMaxAge - time.Hour)
 	makeRun := func(name string, modTime time.Time) detachRun {
-		run := detachRun{dir: filepath.Join(keyDir, name)}
-		if err := os.Mkdir(run.dir, 0o755); err != nil {
+		run := detachRun{dir: filepath.Join(root, name)}
+		if err := os.MkdirAll(run.dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(run.dir, modTime, modTime); err != nil {
@@ -791,28 +791,51 @@ func TestFrontPruneOldRuns(t *testing.T) {
 		}
 		return run
 	}
-	current := makeRun("current", old)
-	makeRun("stale", old)
-	makeRun("recent", time.Now())
-	liveRunner := makeRun("live", old)
 	start, ok := proc.StartReading(os.Getpid())
 	if !ok {
 		t.Fatal("cannot read this process's start")
 	}
-	if err := liveRunner.claim(os.Getpid(), start); err != nil {
+	makeLiveRun := func(name string) {
+		run := makeRun(name, old)
+		if err := run.claim(os.Getpid(), start); err != nil {
+			t.Fatal(err)
+		}
+		// claim added a file, which moved the directory's modification time.
+		if err := os.Chtimes(run.dir, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := makeRun("own/current", old)
+	makeRun("own/stale", old)
+	makeRun("own/recent", time.Now())
+	makeLiveRun("own/live")
+	makeRun("other/stale", old)
+	makeRun("other/recent", time.Now())
+	makeLiveRun("other/live")
+	makeRun("held/stale", old)
+	otherKey := &front{keyDir: filepath.Join(root, "other")}
+	if err := os.WriteFile(filepath.Join(otherKey.keyDir, currentFile), []byte(`{"run_id":"stale"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// claim added a file, which moved the directory's modification time.
-	if err := os.Chtimes(liveRunner.dir, old, old); err != nil {
+	held, err := lock.AcquireWriteLock(filepath.Join(root, "held", keyLockFile))
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = held.Release() })
 
-	(&front{keyDir: keyDir}).pruneOldRuns(current)
+	(&front{keyDir: filepath.Join(root, "own")}).pruneOldRuns(current)
 
-	for name, wantKept := range map[string]bool{"current": true, "stale": false, "recent": true, "live": true} {
-		_, err := os.Stat(filepath.Join(keyDir, name))
+	for name, wantKept := range map[string]bool{
+		"own/current": true, "own/stale": false, "own/recent": true, "own/live": true,
+		"other/stale": false, "other/recent": true, "other/live": true,
+		"held/stale": true,
+	} {
+		_, err := os.Stat(filepath.Join(root, name))
 		if kept := err == nil; kept != wantKept {
 			t.Errorf("run %q kept = %v; want %v", name, kept, wantKept)
 		}
+	}
+	if run, found := otherKey.currentRun(); found {
+		t.Errorf("currentRun() = %q after its removal; want none", run.dir)
 	}
 }
