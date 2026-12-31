@@ -100,9 +100,15 @@ func baseParentSeat(in parentSeatInputs, perch loomengine.Perch, module, key str
 			return loomengine.CapParentReviewWait(in.cfg, perch, in.runTimeout, in.startAllowance, awaitCap)
 		},
 		Resolve: func() (string, bool, error) { return orchcli.ParentStrand(location) },
-		Post: func(strand, line string) error {
-			return orchcli.PostAsProgram(location, strand, loomProgram, line, creelengine.PostTags{Run: location.WorktreeName})
-		},
+		Post:    parentRequestPoster(location),
+	}
+}
+
+// parentRequestPoster returns the seam that posts one request of the run at location to the orch strand it is given.
+// The orch gets the request as mail signed as loom, tagged with the pair's run.
+func parentRequestPoster(location *lymcwd.Location) func(strand, line string) error {
+	return func(strand, line string) error {
+		return orchcli.PostAsProgram(location, strand, loomProgram, line, creelengine.PostTags{Run: location.WorktreeName})
 	}
 }
 

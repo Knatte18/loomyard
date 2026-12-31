@@ -22,4 +22,5 @@
 // The run's autonomy level is not one of them.
 // A beam's or the prime's own post leaves the post with the orch.
 // So does a run whose parent is another run, a stale tick record or a dead dobby.
+// A request lym itself makes of a run's parent orch is outside the rule: it is posted straight to that orch.
 package orchroute

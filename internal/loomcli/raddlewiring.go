@@ -242,12 +242,13 @@ func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileD
 			}
 			// A filing other than a beam's releases its unparked tasks in the filing write,
 			// so a filed task's run may already have started when the parent reads this warning.
+			// The filed task outlives this run, so the warning must too.
 			// A failed notice fails nothing: the filing landed, and a retry of the row files nothing again.
 			for _, line := range strings.Split(warning, "\n") {
 				if line == "" {
 					continue
 				}
-				if _, err := orchcli.NotifyParent(location, loomProgram, fmt.Sprintf("loom %s: %s", slug, line)); err != nil {
+				if _, err := orchcli.NotifyParentLasting(location, loomProgram, fmt.Sprintf("loom %s: %s", slug, line)); err != nil {
 					logger.Warn("loomcli: the parent was not told of a filed task's steps warning", "run", slug, "warning", line, "cause", err)
 				}
 			}

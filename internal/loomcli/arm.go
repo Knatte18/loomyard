@@ -311,7 +311,7 @@ func (c *loomCLI) newShed() (*shedengine.Shed, error) {
 		statusLock: c.shedPaths.StatusLockPath,
 		record:     shedrun.RowNoticeRecord(c.location, c.runID),
 	}
-	if err := watchRows(shed, c.cfg.NotifyParentOn, c.recipe, paths, c.env.NotifyParent); err != nil {
+	if err := watchRows(shed, c.cfg.NotifyParentOn, c.recipe, paths, rowNoticePoster(c.location)); err != nil {
 		return nil, err
 	}
 	return shed, nil

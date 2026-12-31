@@ -1,5 +1,5 @@
 // landingnotice.go builds the landing's notice seams:
-// the post to the orch, and the grace after a wake of the machine that holds an outage's notice back.
+// the posts to the orch, and the grace after a wake of the machine that holds an outage's notice back.
 
 package loomcli
 
@@ -20,6 +20,17 @@ import (
 func orchNotice(l *lymcwd.Location) func(line string) error {
 	return func(line string) error {
 		_, err := orchcli.NotifyParent(l, loomProgram, line)
+		return err
+	}
+}
+
+// landedNotice returns the seam that posts one notice of work the landed run of l leaves the orch.
+// The orch is that of the parent of l while its strand is held, else the nearest live one above, else the prime's.
+// The mail stays unread for it after l is removed.
+// A destination with no orch strand recorded is not an error: the notice is logged instead.
+func landedNotice(l *lymcwd.Location) func(line string) error {
+	return func(line string) error {
+		_, err := orchcli.NotifyParentLasting(l, loomProgram, line)
 		return err
 	}
 }

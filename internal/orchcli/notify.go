@@ -55,6 +55,14 @@ func NotifyParent(pair *lymcwd.Location, program, line string) (posted bool, err
 	return postNotice(pair, "", program, line, tags, func() (string, bool, error) { return parentOrchStrand(pair, OrchLive) })
 }
 
+// NotifyParentLasting sends line as creel mail to the orch a walk from the pair's parent reaches.
+// It is signed as program, and it reports whether the notice was posted.
+// It serves a notice of work that is left once the pair is gone, so the mail names no run and outlives the teardown.
+// A destination with no orch strand recorded is not an error: the notice is logged and nothing is posted.
+func NotifyParentLasting(pair *lymcwd.Location, program, line string) (posted bool, err error) {
+	return postNotice(pair, "", program, line, creelengine.PostTags{}, func() (string, bool, error) { return parentOrchStrand(pair, OrchLive) })
+}
+
 // NotifyFrom sends line as creel mail to the orch a walk up the beam chain from the worktree from reaches.
 // It is signed as program, and it reports whether the notice was posted.
 // It serves a notice of a run whose pair is absent, which the run's beam worktree stands in for.
@@ -96,7 +104,6 @@ func NotifyRunFromHalt(from *lymcwd.Location, slug, program string, tags creelen
 }
 
 // WithRunAutonomy returns line stamped with the autonomy level the worktree slug reads at the call.
-// It stamps a notice a caller posts through NotifyRunFrom with its own signer scope.
 func WithRunAutonomy(location *lymcwd.Location, slug, line string) string {
 	return StampAutonomy(line, hubgeom.Autonomy(location, slug))
 }
@@ -149,15 +156,8 @@ func ParentStrand(pair *lymcwd.Location) (name string, recorded bool, err error)
 
 // PostAsProgram sends line as creel mail carrying tags to the strand receiver, signed as program alone.
 // It never claims the strand name the calling process carries, so the mail always comes from `<shortname>:<program>`.
-// A post whose tags name a run goes to the run relay of the run's dobby while the relay tends the run's posts.
-// The receiver is recorded as its fallback.
-// A refusal or failure comes back as an error carrying the full line, and the post is not retried.
+// The mail goes to receiver itself, whatever run tags name.
 func PostAsProgram(location *lymcwd.Location, receiver, program, line string, tags creelengine.PostTags) error {
-	routed := orchroute.RunPostReceiver(location, tags.Run, orchroute.Receiver{Name: receiver, Recorded: true}, time.Now())
-	receiver = routed.Name
-	if routed.Fallback != "" {
-		tags.Fallback = routed.Fallback
-	}
 	return postAsProgram(receiver, line, tags, func() (notifyPoster, error) {
 		return creelcli.NewScopedProgramClient(location, "", program)
 	})

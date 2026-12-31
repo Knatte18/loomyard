@@ -198,7 +198,7 @@ func reportConfigChange(t *testing.T, h *hubforge.Hub, deps *landingshed.Deps, n
 	deps.ConfigChanges = func() (fabriclayout.ConfigChanges, error) {
 		return fabricengine.ReadConfigChanges(l, slug, "parent", []string{configengine.ConfigFileRel("loom")})
 	}
-	deps.Notify = func(line string) error {
+	deps.NotifyLanded = func(line string) error {
 		*notices = append(*notices, line)
 		return nil
 	}

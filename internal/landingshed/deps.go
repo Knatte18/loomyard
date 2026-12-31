@@ -366,14 +366,20 @@ type Deps struct {
 	// Nil means "no local PATTERN entries to write".
 	ApplyLocalPattern func() error
 
-	// Notify queues one single-line notice for the hub's orchestrator.
-	// It runs at Done, when the config changes or the local PATTERN write produced a line.
-	// It runs too, once, when a gate under the parent lock failed with no failed run and is about to run again.
+	// Notify queues one single-line notice about the landing under way for the hub's orchestrator.
+	// It runs once, when a gate under the parent lock failed with no failed run and is about to run again.
 	// A failure is only logged, since no landing depends on the notice.
 	// landingshed names no orchestrator path, so the delivery wiring lives in the closure.
 	//
 	// Nil means "no one to notify".
 	Notify func(line string) error
+	// NotifyLanded queues one single-line notice of work the landed run leaves the hub's orchestrator.
+	// It runs at Done, when the config changes or the local PATTERN write produced a line.
+	// The notice must outlive the removal of the run's worktree, which can come before the orchestrator reads it.
+	// A failure is only logged, since no landing depends on the notice.
+	//
+	// Nil means "no one to notify".
+	NotifyLanded func(line string) error
 	// WokeRecently reports whether the machine woke from a sleep so recently that its network may still be coming back.
 	// While it does, no notice of a gate that failed with no failed run goes out.
 	//

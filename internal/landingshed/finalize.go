@@ -707,7 +707,7 @@ func (fz *Finalize) recordLandedSize(base, landing string) {
 // the latter also writes `done`.
 // The hand-off is the same whether the landing went through a pull request merged on GitHub or not.
 // The declared changes of local PATTERN entries are applied before the hand-off, so a re-stepped landing repeats them.
-// On its Done return only, the run's queue entry is removed and a non-empty notice is queued through `Deps.Notify`;
+// On its Done return only, the run's queue entry is removed and a non-empty landing notice is sent;
 // a failure of either is a logged warning that never changes the verdict.
 func (fz *Finalize) pushParent(ctx context.Context, landed, notice string) *ending {
 	if end := fz.handedOverStop(ctx); end != nil {
@@ -742,9 +742,9 @@ func (fz *Finalize) pushParent(ctx context.Context, landed, notice string) *endi
 			logger.Warn("landingshed: remove the landing queue entry failed", "producer", finalizeName, "cause", err)
 		}
 	}
-	if notice != "" && fz.deps.Notify != nil {
-		if err := fz.deps.Notify(notice); err != nil {
-			logger.Warn("landingshed: queue config-change notice failed", "producer", finalizeName, "cause", err)
+	if notice != "" && fz.deps.NotifyLanded != nil {
+		if err := fz.deps.NotifyLanded(notice); err != nil {
+			logger.Warn("landingshed: queue the notice of the work left after the landing failed", "producer", finalizeName, "cause", err)
 		}
 	}
 	return done()

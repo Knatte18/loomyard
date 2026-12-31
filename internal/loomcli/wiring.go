@@ -210,7 +210,7 @@ func (c *loomCLI) commitStatusDeps(location *lymcwd.Location) commitStatusDeps {
 	deps := loomCommitStatusDeps(location, c.runID)
 	if finishesAsSketch(c.recipe) {
 		deps.Finish = sketchFinish(location, c.runID, func(line string) error {
-			_, err := orchcli.NotifyParent(location, loomProgram, line)
+			_, err := orchcli.NotifyParentLasting(location, loomProgram, line)
 			return err
 		})
 	}

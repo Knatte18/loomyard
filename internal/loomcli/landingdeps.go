@@ -301,6 +301,7 @@ func landingDeps(
 			return fabricengine.ReadConfigChanges(l, taskBranch, parentBranch, perWorktreeConfigRels())
 		},
 		Notify:               orchNotice(l),
+		NotifyLanded:         landedNotice(l),
 		WokeRecently:         wokeRecently(l),
 		VerifyCommand:        verify.command,
 		BaseCommand:          verify.baseCommand,

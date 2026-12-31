@@ -39,6 +39,23 @@ func notifyRunParent(prime *lymcwd.Location, slug, line string) (bool, error) {
 	return orchcli.NotifyRunFromHalt(site, slug, battenProgram, runNotifyTags(slug), line)
 }
 
+// notifyLandedRunParent sends line, stamped with the run's autonomy, as creel mail.
+// It goes to the orch above the run slug, signed as batten.
+// It serves a notice of work the landed run slug leaves the orch,
+// so the mail names no run and stays unread for the orch after the run is torn down.
+// It reports whether the mail was posted.
+func notifyLandedRunParent(prime *lymcwd.Location, slug, line string) (bool, error) {
+	site, isPair, err := runNoticeSite(prime, slug)
+	if err != nil {
+		return false, err
+	}
+	line = orchcli.WithRunAutonomy(site, slug, line)
+	if isPair {
+		return orchcli.NotifyParentLasting(site, battenProgram, line)
+	}
+	return orchcli.NotifyFrom(site, "", battenProgram, line)
+}
+
 // runNotifyTags returns the creel tags of batten's notice about the run slug.
 // They mark the mail as the run's own, so that it may be dropped unread when the run is torn down.
 func runNotifyTags(slug string) creelengine.PostTags {

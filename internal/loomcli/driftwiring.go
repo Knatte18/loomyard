@@ -17,7 +17,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -95,9 +94,7 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 		Files:   burlerengine.ParentReviewFilesOf(location.AnchorPath()),
 		Slug:    seedSlug(location.WorktreeName),
 		Resolve: func() (string, bool, error) { return orchcli.ParentStrand(location) },
-		Post: func(strand, line string) error {
-			return orchcli.PostAsProgram(location, strand, loomProgram, line, creelengine.PostTags{Run: location.WorktreeName})
-		},
+		Post:    parentRequestPoster(location),
 	}
 	deps.Rows = tables.rows
 	deps.Commit = func(relPaths []string) error {

@@ -781,9 +781,24 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 			}
 		}
 
-		want := []string{"notice of p; autonomy: off", "notice of gone; autonomy: on"}
+		landed := landDeps(h.Location, "p", nil, nil).Notices
+		if posted, err := landed.Notify(t.Context(), "work left by p"); err != nil || !posted {
+			t.Fatalf("Land's Notify() = %v, %v; want posted", posted, err)
+		}
+
+		want := []string{"notice of p; autonomy: off", "notice of gone; autonomy: on", "work left by p; autonomy: off"}
 		if got := beamFlowPostedSubjects(t, h); !slices.Equal(got, want) {
 			t.Errorf("posted subjects = %q; want %q", got, want)
+		}
+
+		// The teardown of p drops the notice about the run and leaves the one of the work after its landing.
+		teardown, err := creelcli.NewProgramClient(h.Location, "TEARDOWN")
+		if err != nil {
+			t.Fatalf("NewProgramClient() = %v; want nil", err)
+		}
+		dropped, err := teardown.DropRun("p")
+		if err != nil || len(dropped) != 1 || dropped[0].Subject != want[0] {
+			t.Errorf("DropRun(p) = %+v, %v; want only %q dropped", dropped, err, want[0])
 		}
 	})
 

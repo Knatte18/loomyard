@@ -10,7 +10,10 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -88,6 +91,24 @@ func (p rowNoticeProducer) tell() {
 	}
 	if err := p.notify(rowReachedLine(p.row)); err != nil {
 		logger.Warn("loomcli: the row notice was not posted", "row", p.row, "error", err)
+	}
+}
+
+// rowNoticePoster returns the seam that posts one row notice, led by the run's slug, to the parent orch of location.
+// The orch gets it as mail signed as loom.
+// A parent with no orch strand recorded is not an error: the notice is logged instead.
+func rowNoticePoster(location *lymcwd.Location) func(line string) error {
+	post := parentRequestPoster(location)
+	return func(line string) error {
+		strand, recorded, err := orchcli.ParentStrand(location)
+		if err != nil {
+			return err
+		}
+		if !recorded {
+			logger.Info("loomcli: the row notice was not posted, no orch strand recorded", "line", line)
+			return nil
+		}
+		return post(strand, loomcore.ParentNoticeLine(seedSlug(location.WorktreeName), line))
 	}
 }
 

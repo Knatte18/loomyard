@@ -166,9 +166,12 @@
 // `NotifyParent` and `NotifyFrom` route a run's notice up its beam chain:
 // the orch the walk starts at while reed holds its strand, else the nearest live orch above.
 // They route to the prime's orch when none is live.
+// `NotifyParentLasting` takes the same route with a notice that names no run,
+// so the teardown of the pair does not drop it unread.
 // `NotifyAsker` routes a hold notice to the orch the held agent's own question reached.
 // `NotifyAskerHalt` routes a notice of a stopped session the same way.
-// `PostAsProgram` signs a post as a lym program alone.
+// `PostAsProgram` signs a request as a lym program alone and posts it straight to its receiver.
+// It passes the run relay by, since the relay hands a post on as quoted data.
 // `ListHubPairs` sorts the hub's pairs into beams, task pairs and unreadable ones in one walk.
 // `HubOrchs` lists every worktree an orch may run in, skipping a pair still being created.
 // `InstallPushNotifier`, `InstallReconcileNotifier` and `InstallRunMailDropper` wire notices to those routes.

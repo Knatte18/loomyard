@@ -91,6 +91,7 @@
 // They read them on each call, and an unreadable value reads as false.
 //
 // The rows `loom.notify_parent_on` names post a `[row reached]` notice once per visit.
+// It and the review and drift-judge requests go straight to the parent orch, past the run relay.
 // A name that is no row of the recipe refuses the shed.
 // A failed read, write or post only warns: a notice never stops the run.
 //

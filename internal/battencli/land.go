@@ -106,8 +106,18 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 		LandLock:        HubLock(LandLock(location)),
 		FrictionHandOff: frictionHandOff(location, slug, locateTask),
 		PauseRequested:  pauseRequested(location, slug),
-		Notices:         rowNotices(location, slug),
+		Notices:         landNotices(location, slug),
 	}
+}
+
+// landNotices returns the Land row's notice seams.
+// Its one notice asks for work after the landing, so it outlives the teardown that follows the row.
+func landNotices(location *lymcwd.Location, slug string) battenshed.RowNoticeDeps {
+	notices := rowNotices(location, slug)
+	notices.Notify = func(_ context.Context, line string) (bool, error) {
+		return notifyLandedRunParent(location, slug, line)
+	}
+	return notices
 }
 
 // frictionHandOff returns the Land row's seams that hand the run's friction notes on to the hub friction directory.
