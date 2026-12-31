@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/pacedwait's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/pacedwait's import cap:
 // production code in internal/pacedwait imports the standard library alone.
 
 package pacedwait_test

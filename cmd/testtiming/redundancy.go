@@ -209,7 +209,7 @@ func renderHeader(tags string, missing []string) string {
 	b.WriteString("A candidate has every covered block of its own package's files also covered by another test of its package.\n")
 	b.WriteString("The last column says whether that holds over every block of the module too; a cut contained under both is the safer one.\n")
 	b.WriteString("A candidate is evidence, not a verdict: coverage blocks do not see assertions.\n")
-	b.WriteString("Only the removable set may be deleted together; the reading rules are in the test economy section of the PATTERN entry `PATTERN-test-speed`.\n")
+	b.WriteString("Only the removable set may be deleted together; the reading rules are in the test economy section that `lym heddle get pattern-test-speed` prints.\n")
 	if len(missing) > 0 {
 		b.WriteString("\n**Not complete.** These packages have test files and no figures here yet:\n\n")
 		for _, pkg := range missing {

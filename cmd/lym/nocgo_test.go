@@ -2,7 +2,7 @@
 // Under `-trimpath` the Go build cache shares a cgo package's generated files between worktrees,
 // and those files name the source by the absolute path of the checkout that first built it,
 // so `go vet` in another worktree opens that path and fails once the first worktree is torn down.
-// A cgo dependency in the module cache sits at the same path in every worktree and stays allowed; see `PATTERN-gate-slot`.
+// A cgo dependency in the module cache sits at the same path in every worktree and stays allowed.
 
 package main
 
@@ -45,7 +45,7 @@ func TestNoCgo_NoFileOfTheModuleImportsC(t *testing.T) {
 	failures, scanned := cgoImportFailures(t, scankit.Options{})
 	scankit.RequireFloor(t, scanned, 1, "cgo import scan")
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-gate-slot` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("the module holds cgo packages:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

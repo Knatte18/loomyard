@@ -12,7 +12,6 @@
 // A run's Geometry is built only by internal/hubgeom (hub mode) and internal/standalonegeom (told mode).
 // It must not import internal/lymcwd, since it derives no path of its own;
 // this is a review obligation, not machine-enforced.
-// See PATTERN-cwd-resolution.
 //
 // # Skills and the parent directive
 //
@@ -234,7 +233,6 @@
 // burlerengine never imports the fabric module and never constructs a _lym/... path;
 // the results return the review and fixer-report paths the caller supplied, resolved absolute.
 // Committing them is the loop owner's job.
-// See PATTERN-fabric-boundary.
 // The one exception is an agent's own code under FixScopeSource, an ordinary repo commit rather than a fabric operation.
 //
 // # Cluster fan-out (fork subagents)

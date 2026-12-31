@@ -4,7 +4,7 @@
 //
 // Told-geometry tier: preflightshed is a tier-2 resolver, not a told package.
 // It resolves geometry, so it takes no absolute paths from its caller beyond the cwd it is told to resolve.
-// PATTERN-cwd-resolution's membership predicate requires taking absolute paths from the caller,
+// A told package takes its absolute paths from the caller,
 // so this package has no seam_enforcement_test.go import allowlist.
 //
 // The producer also reconciles a hub whose build stamp is stale, and a failed reconcile is only logged.

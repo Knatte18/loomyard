@@ -185,9 +185,9 @@ const (
 	budgetFindingPrefix = "gate test: budget finding: "
 	// budgetWayForward is the way forward of a time budget finding.
 	// It names no exemption, since a run's agent cannot write one.
-	budgetWayForward = "cut each over-budget package's tests to fewer, broader ones, as PATTERN-test-speed asks, until it runs within its time budget"
+	budgetWayForward = "cut each over-budget package's tests to fewer, broader ones until it runs within its time budget"
 	// costWayForward is the way forward of a cost finding.
-	costWayForward = "cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
+	costWayForward = "cut its tests to fewer, broader ones " +
 		"until it costs no more than its baseline allows or this change adds no more than the allowance to what the newest landing it holds measured; " +
 		"when the change must make it costlier, state why with lym gate baseline raise <package> --reason <why>, then re-run the same command"
 	// costMergeWayForward is the way forward of a cost finding that names a landing the tree lacks.
@@ -204,7 +204,7 @@ const (
 	budgetLineWayForward = "act on each named package's budget finding line: " +
 		"merge the parent branch first where the line says this branch lacks a landing that lowered a cost baseline " +
 		"or whose figure a rise is within the allowance of, " +
-		"else cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
+		"else cut its tests to fewer, broader ones, " +
 		"or, for a cost or a test count the change must raise, state why with lym gate baseline raise <package> --reason <why>"
 )
 

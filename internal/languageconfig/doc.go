@@ -53,5 +53,5 @@
 // When language.rename_tools lists a rule, such a batch then goes ahead with a warning that the tool was not checked.
 // In a hub a check runs with the variables of the env module.
 //
-// Load never resolves cwd itself: the caller hands it the directories (see PATTERN-cwd-resolution).
+// Load never resolves cwd itself: the caller hands it the directories.
 package languageconfig

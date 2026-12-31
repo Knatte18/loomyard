@@ -1,4 +1,4 @@
-// agentfiledissues_test.go enforces `PATTERN-github-auth`:
+// agentfiledissues_test.go enforces who files issues:
 // lym files a GitHub issue only through `lym selfreport create`, run by an agent or the operator,
 // so no production package outside the selfreport module calls selfreportengine.CreateIssue.
 
@@ -46,6 +46,6 @@ func TestAgentFiledIssues_NoCreateIssueOutsideSelfreport(t *testing.T) {
 	allow.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-github-auth` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("a GitHub issue is filed only through `lym selfreport create`:\n%s", strings.Join(failures, "\n"))
 	}
 }

@@ -4,7 +4,7 @@
 // In a task worktree it has the form "<shortname>:<slug>:<role>".
 // The shortname is 2-6 characters of [a-z][a-z0-9];
 // the slug and the role are [a-z][a-z0-9-]*.
-// Form, parse, validate and match names through this package only (PATTERN-agent-addressing).
+// Form, parse, validate and match names through this package only.
 // This package imports the standard library only.
 //
 // # Where names are formed

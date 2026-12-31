@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/langtable's import cap from PATTERN-language-table:
+// leaf_enforcement_test.go enforces internal/langtable's import cap:
 // production code in internal/langtable imports the standard library and the YAML library alone.
 
 package langtable

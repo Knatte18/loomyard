@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/gocmdenv's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/gocmdenv's import cap:
 // production code in internal/gocmdenv imports the standard library alone.
 
 package gocmdenv_test

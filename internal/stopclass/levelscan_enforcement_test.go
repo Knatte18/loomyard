@@ -1,4 +1,4 @@
-// levelscan_enforcement_test.go enforces the Go half of PATTERN-autonomy's table rule:
+// levelscan_enforcement_test.go enforces that the action table alone decides by autonomy level:
 // no production file outside internal/stopclass compares an autonomy level,
 // and every action row declares what enforces it.
 

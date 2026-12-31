@@ -1,4 +1,4 @@
-// linkcalls_enforcement_test.go enforces `PATTERN-lym-files`:
+// linkcalls_enforcement_test.go enforces who creates links:
 // no production Go file outside the link owners calls `os.Symlink` or `os.Link` unless allowlisted.
 // A link is created through fslink.CreateDirLink or fslink.CreateFileLink, or links.Create in the network module.
 // The scan lives in this package, whose test binary is small and therefore cheap to run.
@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedLinkCalls is the `PATTERN-lym-files` allowlist, keyed `<file>:<call>`, for example `internal/x/y.go:os.Symlink`.
+// allowedLinkCalls lists the allowed link calls, keyed `<file>:<call>`, for example `internal/x/y.go:os.Symlink`.
 // An entry admits one link call in one file, and its reason names the obstacle to creating the link through fslink.
 var allowedLinkCalls = []scankit.Entry{
 	{Key: "internal/shedadapters/circling.go:os.Link", Why: "publishes a fully written temp file under its final name with a hard link, which refuses a name already taken; fslink makes only symbolic links and junctions, which cannot publish a file whole and exclusively"},
@@ -105,7 +105,7 @@ func TestFslinkOnly_NoRawLinkCalls(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 20, "fslink-only scan")
 	allow.RequireNoStale(t)
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-lym-files` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("links are created outside the link owners:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

@@ -39,5 +39,4 @@
 //
 // No package inside internal/fabriccli's dependency set may import hubforge:
 // such tests use an external *_test package or gitkit instead.
-// See PATTERN-test-isolation for the machine-checked half of this contract.
 package hubforge

@@ -1,4 +1,4 @@
-// shape_enforcement_test.go enforces `PATTERN-sole-parsers` on the production files of planparser and planglyph.
+// shape_enforcement_test.go enforces who classifies a plan ref in the production files of planparser and planglyph.
 // Only classify.go and shape.go may name the refKind identifiers; any other file asks a shape test.
 // Only they and internal/planparser/handle.go may open-code "plan:".
 // Test files are skipped, as fixtures may do both.
@@ -233,8 +233,7 @@ func TestRefKindScan_RealTreeClean(t *testing.T) {
 
 	if len(failures) > 0 {
 		t.Errorf("a production file outside classify.go and shape.go names classifyRef or a refKind identifier; "+
-			"ask a shape test of shape.go or IsHandleRef instead: %v "+
-			"(see PATTERN-sole-parsers)", failures)
+			"ask a shape test of shape.go or IsHandleRef instead: %v", failures)
 	}
 }
 
@@ -263,6 +262,6 @@ func TestPlanOpScan_RealTreeClean(t *testing.T) {
 	if len(failures) > 0 {
 		t.Errorf("a production file outside the handle grammar's "+
 			"declared owners open-codes \"plan:\" string surgery instead of calling into planparser's "+
-			"exported handle vocabulary: %v (see PATTERN-sole-parsers)", failures)
+			"exported handle vocabulary: %v", failures)
 	}
 }

@@ -1,4 +1,4 @@
-// tolerantrecords_test.go enforces `PATTERN-tolerant-records`:
+// tolerantrecords_test.go enforces that record readers tolerate unknown keys:
 // no production file calls encoding/json's DisallowUnknownFields,
 // so no reader of a Go-written JSON record refuses a key that a newer binary added.
 // The scan sees the method name at a call site only; yaml.v3's KnownFields is outside it.
@@ -42,8 +42,6 @@ func strictDecodeFindings(rel string, fset *token.FileSet, file *ast.File) []str
 	return findings
 }
 
-// TestTolerantRecords_NoStrictJSONDecode enforces `PATTERN-tolerant-records`.
-//
 //lym:guard
 //lym:only darn-guards finalize
 func TestTolerantRecords_NoStrictJSONDecode(t *testing.T) {
@@ -92,7 +90,7 @@ func TestTolerantRecords_NoStrictJSONDecode(t *testing.T) {
 
 		sort.Strings(failures)
 		if len(failures) > 0 {
-			t.Errorf("`PATTERN-tolerant-records` violated:\n%s", strings.Join(failures, "\n"))
+			t.Errorf("a reader of a JSON record must accept unknown keys:\n%s", strings.Join(failures, "\n"))
 		}
 	})
 }

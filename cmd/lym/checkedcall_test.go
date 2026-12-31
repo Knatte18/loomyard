@@ -1,6 +1,5 @@
 // checkedcall_test.go enforces the gitexec Checked-Call Invariant for non-test source under internal/ and cmd/.
 // A raw gitexec.RunGit or r.run( call there must carry an adjacent //gitexec:raw marker.
-// See `PATTERN-gitrepo-client-boundary`.
 
 package main
 
@@ -96,11 +95,11 @@ func TestCheckedCallInvariant_RawSitesMarkedAndPinned(t *testing.T) {
 
 	sort.Strings(markerFailures)
 	if len(markerFailures) > 0 {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: unmarked raw call site(s):\n%s", strings.Join(markerFailures, "\n"))
+		t.Errorf("Checked-Call Invariant violated: unmarked raw call site(s):\n%s", strings.Join(markerFailures, "\n"))
 	}
 
 	if diff := cmp.Diff(checkedCallPinnedRawSites, pkgRawCounts); diff != "" {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: per-package raw-site count drifted from the pinned map (-pinned +found):\n%s\nif a new raw site is deliberate, add its //gitexec:raw marker and add or update its package's entry in checkedCallPinnedRawSites", diff)
+		t.Errorf("Checked-Call Invariant violated: per-package raw-site count drifted from the pinned map (-pinned +found):\n%s\nif a new raw site is deliberate, add its //gitexec:raw marker and add or update its package's entry in checkedCallPinnedRawSites", diff)
 	}
 }
 

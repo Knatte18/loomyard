@@ -39,7 +39,7 @@ var allowedSpawners = []scankit.Entry{
 	{Key: "cmd/lym/checkedcall_test.go", Why: "contains the banned `gitexec.RunGit`/`exec.Command` token strings as its own scan data (gitexec Checked-Call Invariant guard)"},
 	{Key: "internal/testkit/tmuxkit/serverenviron_test.go", Why: "references the kit's spawn-free ServerEnviron, a pure environment filter that starts no server"},
 	{Key: "cmd/lym/spawnobservability_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Live-Substrate Spawn Observability guard)"},
-	{Key: "cmd/lym/interactivespawn_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as fixture source for the headless-spawn scan, which only parses it (`PATTERN-reed-panes` guard)"},
+	{Key: "cmd/lym/interactivespawn_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as fixture source for the headless-spawn scan, which only parses it"},
 	{Key: "cmd/lym/networkowner_test.go", Why: "contains the banned `exec.Command` token strings as fixture source for the network module's owner scan, which only parses it"},
 	{Key: "cmd/lym/tentstart_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as scan data and fixture source for the tent-start guard, which only parses it"},
 }
@@ -126,7 +126,7 @@ func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 	tmuxless.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-test-speed` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("Test Tier Purity Invariant violated:\n%s", strings.Join(failures, "\n"))
 	}
 
 	for _, name := range gitexecRunFunctions(t) {

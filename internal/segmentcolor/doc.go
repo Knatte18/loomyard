@@ -10,5 +10,4 @@
 // A provider's own names for the same colors do not belong here.
 //
 // Leaf rule: production code imports the standard library only, enforced by leaf_enforcement_test.go.
-// See PATTERN-leaf-packages.
 package segmentcolor

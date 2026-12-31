@@ -1,5 +1,5 @@
 // testmain_test.go gives the package's test binary an isolated tmux socket directory.
-// The package carries an `integration` test file (see PATTERN-test-isolation).
+// The package carries an `integration` test file.
 // That file spawns processes, so the binary also runs in the hermetic git test environment.
 
 package shellguard

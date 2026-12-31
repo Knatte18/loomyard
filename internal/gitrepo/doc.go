@@ -9,7 +9,7 @@
 //
 // Reads of local objects and refs go through go-git (gogit.go) and spawn no git.
 // Anything that authenticates to a remote or mutates the working tree runs the git CLI.
-// PATTERN-gitrepo-client-boundary states the enforced split and the review obligation of a new CLI call.
+// A test pins the methods that run the CLI, but it cannot see a new call inside a pinned method: review that by hand.
 //
 // The CLI-bound methods stay so because go-git:
 //

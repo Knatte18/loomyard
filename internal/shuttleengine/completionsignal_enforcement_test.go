@@ -247,7 +247,7 @@ func assertAuditedSet(t *testing.T, kind string, got, audited map[string]int, re
 		return
 	}
 	t.Errorf("Completion Signal Invariant tripwire: the %s set in %v has drifted from its audited state.\n%s\n\n%s\n\n"+
-		"See the Completion Signal Invariant in wait.go's file doc comment and in PATTERN-shuttle-provider-seam.",
+		"See the Completion Signal Invariant in wait.go's file doc comment.",
 		kind, completionSignalScannedFiles, strings.Join(drift, "\n"), remedy)
 }
 

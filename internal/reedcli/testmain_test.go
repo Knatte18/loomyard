@@ -1,5 +1,5 @@
 // testmain_test.go gives the package's tests a hermetic git environment.
-// It keeps reedcli's git-spawning fixtures from inheriting the operator's global gitconfig (see PATTERN-test-isolation).
+// It keeps reedcli's git-spawning fixtures from inheriting the operator's global gitconfig.
 
 package reedcli
 

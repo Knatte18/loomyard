@@ -119,7 +119,7 @@ type SessionFacts struct {
 // The output files are consulted before the output-derived states:
 // no-output, an interactive run's asking and an awaited reply.
 // Dead and unknown outrank idle-done, so a finished run can read dead.
-// The first consumer that acts on dead must apply PATTERN-shuttle-provider-seam's output check before acting.
+// The first consumer that acts on dead must check first whether all the run's output files exist.
 type SessionFold struct {
 	newest    SessionSignal
 	hasNewest bool

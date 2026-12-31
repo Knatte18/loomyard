@@ -303,8 +303,7 @@ func planReapCycle(live []string, hubLive bool, gone map[string]bool, counters m
 // and hub is the directory of that root.
 func resolveWatchedSession(hub, sessionName string) (*lymcwd.Location, error) {
 	worktreeRoot := filepath.Join(hub, sessionName)
-	// The direct join is a git spawn inside a polling probe, so it is logged at Debug per
-	// PATTERN-child-processes.
+	// The direct join is a git spawn inside a polling probe, so it is logged at Debug: Info would repeat at every poll.
 	logger.Debug("reed: watchdog resolving worktree for session", "hub", hub, "session", sessionName)
 	return lymcwd.ResolveWorktree(worktreeRoot)
 }

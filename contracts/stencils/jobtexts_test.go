@@ -1,4 +1,5 @@
-// jobtexts_test.go pins PATTERN-agent-texts over all agent texts: stencils, orch role, specs, board policy and skills.
+// jobtexts_test.go pins that one shipped text holds each job's rules, over all agent texts:
+// stencils, orch role, specs, board policy and skills.
 // It fails on lines texts share word for word past a list that may only shrink, and on a job's phrase outside its owner.
 // A rule retold in new words passes both scans; review holds that.
 
@@ -417,7 +418,7 @@ func jobPhraseSentences(body string, phrases []string) []string {
 	return found
 }
 
-//testtiming:keep pins PATTERN-agent-texts's repeated-line list over every shipped text, a guard that fires which no other test asserts
+//testtiming:keep pins the repeated-line list over every shipped text, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* contracts/specs/* internal/stencil/*.go
@@ -439,7 +440,7 @@ func TestJobTexts_NoNewRepeatedLine(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins PATTERN-agent-texts's phrase table, the edit rule among its rows, a guard that fires which no other test asserts
+//testtiming:keep pins the table of each job's phrases, the edit rule among its rows, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* contracts/specs/* internal/stencil/*.go

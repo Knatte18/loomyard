@@ -51,7 +51,7 @@
 // Pending run records in the weft worktree are committed before the archive tag is made,
 // so only changes outside the record paths need `--force`.
 //
-// The removal first runs the run-scope origin reconcile of the slug, as `PATTERN-owner-machine` requires.
+// The removal first runs the run-scope origin reconcile of the slug, since another machine may own the run by now.
 // For a hub with no origin remote, or a pair whose task worktree is already gone, the local board decides.
 // An ended or owned_elsewhere verdict removes the pair in local mode:
 // no archive-tag push, no remote branch step, no board write.

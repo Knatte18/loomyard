@@ -187,8 +187,8 @@
 //
 // # Display-only options
 //
-// The wait, check, @strand, @strand_color, @lym_unseen and @lym_orch_dir options are display only.
-// PATTERN-reed-panes states the rule.
+// The wait, check, @strand, @strand_color, @lym_unseen and @lym_orch_dir options are display only:
+// no Go decision reads them.
 // Go decisions read other options, among them:
 //
 //   - pane options: @lym_strand_name and @lym_rc

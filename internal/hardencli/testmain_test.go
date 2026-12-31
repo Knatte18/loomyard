@@ -1,5 +1,5 @@
 // testmain_test.go wires the package's test binary into the hermetic git test environment and tmux isolation:
-// one of its tests spawns git through a hub fixture (see PATTERN-test-isolation).
+// one of its tests spawns git through a hub fixture.
 
 package hardencli
 

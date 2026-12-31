@@ -1,4 +1,4 @@
-// tiertags_test.go enforces the tier half of `PATTERN-test-speed` over every test file of the repository.
+// tiertags_test.go enforces that every test file of the repository names its tier.
 // Each test function opens with `tiergate.Require` naming its tier, and the test functions of one file name one tier.
 // A test of the network module opens with `tiercheck.Require` instead.
 // No test file carries a tier build tag or a retired tier spelling.
@@ -37,6 +37,6 @@ func TestTierTags_OneTierPerTestFile(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 1000, "tier guard")
 	sort.Strings(failures)
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-test-speed` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("test files do not name one tier:\n%s", strings.Join(failures, "\n"))
 	}
 }

@@ -1,5 +1,5 @@
 // Package githubclient owns GitHub token resolution, token caching, and construction of an authenticated *github.Client.
-// This file is the package's design record; see PATTERN-github-auth for the machine-enforced half of the same contract.
+// This file is the package's design record.
 //
 // # Scope
 //

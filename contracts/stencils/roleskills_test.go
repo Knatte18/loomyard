@@ -1,4 +1,4 @@
-// roleskills_test.go pins PATTERN-stencil-ownership: no stencil asks an agent to load a skill.
+// roleskills_test.go pins that no stencil asks an agent to load a skill.
 // A skill reaches a spawned session by being named on the launch spec and delivered by lym.
 // The scan reads each shipped stencil's agent-facing body, the orch role's included.
 // Naming a skill as a pointer carries no load verb and is not a match.
@@ -48,7 +48,7 @@ func skillLoadViolations(body string) []string {
 // A stencil that names the Skill tool fails too.
 // A narrowed gate runs it only when a stencil, the orch role or a package it reads changes; a whole gate always runs it.
 //
-//testtiming:keep pins PATTERN-stencil-ownership's parent-directive ban on a stencil telling an agent to load a skill that lym delivers, or naming the Skill tool, a guard that fires which no other test asserts
+//testtiming:keep pins the ban on a stencil telling an agent to load a skill that lym delivers, or naming the Skill tool, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go

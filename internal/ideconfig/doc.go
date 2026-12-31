@@ -13,5 +13,5 @@
 //
 // LoadConfig degrades to the template when the hub holds no ide.yaml.
 // Keep this package apart from the ide engine: merging the two makes an import cycle.
-// LoadConfig never resolves cwd itself: the caller hands it the directories (see PATTERN-cwd-resolution).
+// LoadConfig never resolves cwd itself: the caller hands it the directories.
 package ideconfig

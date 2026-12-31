@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/claudeimports's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/claudeimports's import cap:
 // its production code imports the standard library and the packages of allowedImports, nothing else.
 
 package claudeimports

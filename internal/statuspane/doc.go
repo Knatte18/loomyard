@@ -4,7 +4,7 @@
 //
 // A pane redraws only when the text or the terminal size changed.
 // No line of an earlier, longer or wider frame survives on screen or in the scrollback that tmux pulls back.
-// An unchanged pane wakes less and less often, as PATTERN-daemon-wakeups requires.
+// An unchanged pane wakes less and less often.
 // A terminal resize redraws at once where the platform signals one, through the channel NotifyResize returns,
 // and a value on Pane.Wake polls at once; the idle wake rate is unchanged by either.
 // By default a pane re-execs onto a replaced lym binary without an extra wake,

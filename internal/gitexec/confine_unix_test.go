@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRun_StartsNoProgramTheRepositoryNames enforces the Repository programs rule of `PATTERN-gitrepo-client-boundary`.
+// TestRun_StartsNoProgramTheRepositoryNames enforces that git runs no hook or program a repository names.
 // Not parallel: it sets LYM_STATE_HOME, which places lym's hooks directory.
 func TestRun_StartsNoProgramTheRepositoryNames(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -107,7 +107,7 @@ func TestRun_StartsNoProgramTheRepositoryNames(t *testing.T) {
 	}
 }
 
-// TestRun_EntersNoRepositoryTheCallDoesNotName enforces `PATTERN-gitrepo-client-boundary` on bares and submodules.
+// TestRun_EntersNoRepositoryTheCallDoesNotName enforces that git enters no bare repository or submodule unnamed.
 // A bare repository is refused as the directory git runs in and taken once the call names it with --git-dir.
 // A status and a grep in a repository whose own config asks for submodules reach nothing inside a modified one.
 func TestRun_EntersNoRepositoryTheCallDoesNotName(t *testing.T) {

@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/durfmt's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/durfmt's import cap:
 // production code in internal/durfmt imports the standard library alone.
 
 package durfmt

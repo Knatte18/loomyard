@@ -1,4 +1,4 @@
-// boardguard_test.go enforces the board carve-out of the Fabric Git Invariant (`PATTERN-fabric-boundary`):
+// boardguard_test.go enforces the board carve-out of the Fabric Git Invariant:
 // production code in internal/boardengine never directly imports internal/gitrepo or internal/gitexec, or runs `git`.
 // It routes its fabric-repo git operations through internal/fabricengine's commit and push entry points.
 
@@ -50,14 +50,14 @@ func TestBoardGuard_NoRawGitImportOrShellOut(t *testing.T) {
 
 		if imp, bad := firstBannedBoardImport(f.AST(t, scankit.SharedMode)); bad {
 			failures = append(failures, fmt.Sprintf(
-				"%s: imports banned package %q -- route fabric-repo git operations through internal/fabricengine's commit and push entry points for the records side instead (see `PATTERN-fabric-boundary`)",
+				"%s: imports banned package %q -- route fabric-repo git operations through internal/fabricengine's commit and push entry points for the records side instead",
 				f.Rel, imp,
 			))
 		}
 
 		if token, bad := firstBannedGitSpawn(string(f.Data)); bad {
 			failures = append(failures, fmt.Sprintf(
-				"%s: contains banned git shell-out token %q -- route fabric-repo git operations through internal/fabricengine's commit and push entry points for the records side instead (see `PATTERN-fabric-boundary`)",
+				"%s: contains banned git shell-out token %q -- route fabric-repo git operations through internal/fabricengine's commit and push entry points for the records side instead",
 				f.Rel, token,
 			))
 		}
@@ -66,7 +66,7 @@ func TestBoardGuard_NoRawGitImportOrShellOut(t *testing.T) {
 	scankit.RequireFloor(t, scanned, boardGuardMinScannedFiles, "board guard")
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-fabric-boundary` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("Fabric Git Invariant violated:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

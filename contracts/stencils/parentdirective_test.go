@@ -1,4 +1,4 @@
-// parentdirective_test.go pins PATTERN-stencil-ownership: opening stencils render the parent and edit directives,
+// parentdirective_test.go pins that opening stencils render the parent and edit directives,
 // and no stencil outside the orch family tells an agent to ask the operator in its pane.
 // The scans miss the `{{.mode_rules}}` text, which holds the Discussion chair's and judge seat's judge_interactive questions.
 
@@ -93,7 +93,7 @@ func registeredBodies(t *testing.T) map[string]string {
 	return bodies
 }
 
-//testtiming:keep pins PATTERN-stencil-ownership's parent-directive marker on every role's opening stencil, a guard that fires which no other test asserts
+//testtiming:keep pins the parent-directive marker on every role's opening stencil, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go
@@ -107,7 +107,7 @@ func TestStencils_OpeningStencilsRenderParentDirective(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins PATTERN-stencil-ownership's parent-directive marker on every role's opening stencil, a guard that fires which no other test asserts
+//testtiming:keep pins the parent-directive marker on every role's opening stencil, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go
@@ -121,7 +121,7 @@ func TestStencils_OpeningStencilsRenderEditDirective(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins PATTERN-stencil-ownership's parent-directive ban on an unbounded ask-the-operator sentence in a spawned role's stencil, a guard that fires which no other test asserts
+//testtiming:keep pins the parent-directive ban on an unbounded ask-the-operator sentence in a spawned role's stencil, a guard that fires which no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go

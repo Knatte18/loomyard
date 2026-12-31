@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/stopclass's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/stopclass's import cap:
 // production code in internal/stopclass imports the standard library alone.
 
 package stopclass_test

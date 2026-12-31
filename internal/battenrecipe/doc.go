@@ -7,7 +7,7 @@
 // Read a run past Land through them.
 //
 // It takes every absolute path from its caller.
-// It has no direct production import of internal/lymcwd, per PATTERN-cwd-resolution.
+// It has no direct production import of internal/lymcwd.
 //
 // This package describes one repository throughout.
 // It is not in the Fabric Vocabulary Invariant's owner set.

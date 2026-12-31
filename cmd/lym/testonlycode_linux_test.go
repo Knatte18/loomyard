@@ -1,4 +1,4 @@
-// testonlycode_linux_test.go guards `PATTERN-test-only-code`:
+// testonlycode_linux_test.go guards production files against test-only code:
 // every function of a production file is reachable from a main package, outside the test-support packages.
 // It examines the root module and the network module, whose main packages all lie in the root.
 // The analysis is deadcode's: rapid type analysis over SSA, rooted at each main package's init and main.
@@ -125,7 +125,7 @@ func TestTestOnlyCode_EveryProductionFunctionIsReachableFromAMain(t *testing.T) 
 		if allowed.Allowed(fn.key) {
 			continue
 		}
-		t.Errorf("%s: %s is reached by no main package of the module -- a function only tests call lives in a _test.go file or a test-support package, never a production file (see `PATTERN-test-only-code`); delete it with the tests that test only it, or move it into a _test.go file", fn.position, fn.key)
+		t.Errorf("%s: %s is reached by no main package of the module -- a function only tests call lives in a _test.go file or a test-support package, never a production file; delete it with the tests that test only it, or move it into a _test.go file", fn.position, fn.key)
 	}
 	allowed.RequireNoStale(t)
 }

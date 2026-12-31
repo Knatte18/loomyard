@@ -4,7 +4,7 @@
 // and the retired host-geometry identifiers.
 //
 // It is the one definition of the fabric vocabulary,
-// so every check built on it refuses the same spellings (see PATTERN-fabric-boundary).
+// so every check built on it refuses the same spellings.
 // It is a production package because production code cannot import a test file or a testkit kit.
 // It imports only the standard library.
 package fabricvocab

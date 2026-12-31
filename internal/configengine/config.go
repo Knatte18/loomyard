@@ -1,7 +1,6 @@
 // config.go loads layered YAML configuration and names its files and keys.
 // A load is strict, where an absent base config means a broken hub,
 // or resolves the caller's embedded template when the base layer is provably absent.
-// PATTERN-config-layers is the rule that decides which policy a new caller adopts.
 
 package configengine
 

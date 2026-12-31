@@ -1,6 +1,6 @@
 // testmain_test.go runs the package's tests under the hermetic git test environment,
 // so no git-spawning fixture, the integration-tagged hub fixture and the direct board-history commits included,
-// inherits the operator's global gitconfig (see PATTERN-test-isolation).
+// inherits the operator's global gitconfig.
 
 package stencilcli
 

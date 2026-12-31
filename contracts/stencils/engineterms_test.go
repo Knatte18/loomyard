@@ -1,4 +1,4 @@
-// engineterms_test.go pins PATTERN-stencil-ownership's engine-wording rule:
+// engineterms_test.go pins where engine wording may stand:
 // a term from the closed list of Claude Code tools and concepts appears only in the Claude engine's own places,
 // and every engine block has a copy for every registered engine.
 // The scan reads the stencils, the specs and the production Go string literals.
@@ -255,7 +255,7 @@ func missingEngineBlockCopies(registered []string, bodies map[string]string, eng
 // A stencil in the Claude engine's blocks or in the orch family is skipped.
 // A narrowed gate runs it only when a stencil or a package it reads changes; a whole gate always runs it.
 //
-//testtiming:keep pins PATTERN-stencil-ownership's rule that Claude-only wording lives in Claude engine blocks, a guard no other test asserts
+//testtiming:keep pins that Claude-only wording lives in Claude engine blocks, a guard no other test asserts
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md internal/stencil/*.go internal/stencilstore/*.go

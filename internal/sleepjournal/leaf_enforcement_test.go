@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/sleepjournal's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/sleepjournal's import cap:
 // production code in internal/sleepjournal imports the standard library alone.
 
 package sleepjournal

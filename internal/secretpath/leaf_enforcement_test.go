@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/secretpath's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/secretpath's import cap:
 // production code in internal/secretpath imports the standard library alone.
 
 package secretpath

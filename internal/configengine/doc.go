@@ -4,7 +4,9 @@
 // [Load] is strict: an absent base layer is an error.
 // With no board dir, the caller may tell in [Dirs] why it is absent.
 // [LoadOrTemplate] degrades to the caller's embedded template on proven absence of the base layer's `_lym/` or file.
-// `PATTERN-config-layers` decides which of the two a caller adopts.
+// A module degrades when it has, or is slated to have, a standalone entry point.
+// It also degrades when a hub with no base file for it must still load.
+// Any other module is strict, since an absent config then means the hub is broken.
 //
 // Both resolve a layer stack and fill the template keys the merged stack lacks, in memory; neither writes a file.
 // A key missing inside a list element is the one gap the fill cannot close.

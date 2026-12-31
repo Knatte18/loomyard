@@ -5,7 +5,7 @@
 // The package is told every directory it works on and derives none beyond Dir.
 //
 // Merging into or landing on a local parent branch happens only when a run finalizes.
-// It happens under this lock for that parent (PATTERN-landing).
+// It happens under this lock for that parent.
 // A reset that drops commits from a branch runs under that branch's lock too.
 //
 // # Record

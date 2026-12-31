@@ -1,4 +1,4 @@
-// remoterefslock_test.go enforces `PATTERN-gitrepo-client-boundary` for internal/fabricengine.
+// remoterefslock_test.go enforces that internal/fabricengine fetches under the remote-refs lock.
 // A fetch there that writes remote-tracking refs goes through gitrepo, which takes the remote-refs lock.
 // In the package's non-test source,
 // the scan finds every git argument list holding "fetch" and lacking "--refmap=", which writes no tracking ref.
@@ -63,7 +63,7 @@ func TestRemoteRefsLock_FabricengineFetchesWritingTrackingRefsGoThroughGitrepo(t
 				}
 				if !allowlist.Allowed(f.Rel) && !allowlist.Allowed(f.Rel+":"+fn.Name.Name) {
 					position := f.FileSet().Position(node.Pos())
-					t.Errorf("`PATTERN-gitrepo-client-boundary` violated: %s:%d %s; use gitrepo's FetchWithArgs, which takes the remote-refs lock", f.Rel, position.Line, violation)
+					t.Errorf("%s:%d %s; use gitrepo's FetchWithArgs, which takes the remote-refs lock", f.Rel, position.Line, violation)
 				}
 				return true
 			})

@@ -1,5 +1,5 @@
 // testmain_test.go wires the package's test binary into the hermetic git test environment.
-// Fixture-driven integration tests never inherit the operator's global gitconfig (see PATTERN-test-isolation).
+// Fixture-driven integration tests never inherit the operator's global gitconfig.
 // This file stays untagged, so it is compiled into both the tagged and the untagged test binary.
 
 package preflight

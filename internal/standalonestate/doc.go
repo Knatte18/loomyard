@@ -21,7 +21,6 @@
 // so its answer never depends on a working directory.
 //
 // Told-geometry tier: the package is told its geometry.
-// See PATTERN-cwd-resolution.
 //
 // Hash8 normalizes the target before hashing: symlinks resolved, the result cleaned, lower-cased on Windows.
 // Two spellings of the same directory therefore hash identically.

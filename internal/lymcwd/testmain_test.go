@@ -1,5 +1,4 @@
-// testmain_test.go keeps the package's git-spawning test fixtures off the operator's global gitconfig
-// (see PATTERN-test-isolation).
+// testmain_test.go keeps the package's git-spawning test fixtures off the operator's global gitconfig.
 
 package lymcwd_test
 

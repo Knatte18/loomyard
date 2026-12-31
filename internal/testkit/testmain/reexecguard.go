@@ -31,6 +31,6 @@ func refusesReexec(stderr io.Writer, args []string) bool {
 		return false
 	}
 	fmt.Fprintf(stderr, "testmain: refusing the non-test arguments %q: this is a go test binary, not lym, "+
-		"so it runs no suite for a command that names it in place of lym (PATTERN-child-processes)\n", append([]string{arg}, args[1:]...))
+		"so it runs no suite for a command that names it in place of lym\n", append([]string{arg}, args[1:]...))
 	return true
 }

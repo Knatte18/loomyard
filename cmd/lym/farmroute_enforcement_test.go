@@ -1,4 +1,4 @@
-// farmroute_enforcement_test.go enforces `PATTERN-gate-farm`:
+// farmroute_enforcement_test.go enforces the farm's one route and its runner's confinement:
 // a gate tier run reaches a farm only through the farm's server and the hub's listener, which speak one protocol,
 // and a farm runner masks /run and owns copies of ssh's included config files.
 
@@ -52,7 +52,7 @@ func TestFarmRunRoute(t *testing.T) {
 				t.Fatalf("unquote the import %s of %s: %v", spec.Path.Value, f.Rel, err)
 			}
 			if imported == protocol && !allowed.Allowed(path.Dir(f.Rel)+"/") {
-				t.Errorf("`PATTERN-gate-farm` violated: %s imports %s; a gate tier run reaches a farm only through its route",
+				t.Errorf("%s imports %s; a gate tier run reaches a farm only through its route",
 					f.Rel, protocol)
 			}
 		}
@@ -60,10 +60,10 @@ func TestFarmRunRoute(t *testing.T) {
 	allowed.RequireNoStale(t)
 
 	if masks := farmserve.DefaultMountSteps().Masks; !slices.Contains(masks, "/run") {
-		t.Errorf("`PATTERN-gate-farm` violated: the farm runner's masks %q leave /run, and its host sockets, open", masks)
+		t.Errorf("the farm runner's masks %q leave /run, and its host sockets, open", masks)
 	}
 	if copies := farmserve.DefaultMountSteps().OwnedCopies; !slices.Contains(copies, "/etc/ssh/ssh_config.d") {
-		t.Errorf("`PATTERN-gate-farm` violated: the farm runner's owned copies %q leave /etc/ssh/ssh_config.d to its host owner,"+
+		t.Errorf("the farm runner's owned copies %q leave /etc/ssh/ssh_config.d to its host owner,"+
 			" and ssh refuses an included config file it does not find owned by the running user", copies)
 	}
 	if farmwire.ResultsJUnit != langtable.ResultsJUnit.String() {

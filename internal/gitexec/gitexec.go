@@ -11,8 +11,8 @@
 //
 // Args passed to either form are rendered verbatim into any *GitError, with no redaction;
 // callers must not pass credentials in args.
-// Raw call sites (RunGit, or a direct exec.Command) stay deliberate.
-// PATTERN-gitrepo-client-boundary's checked-call rule keeps them so.
+// Raw call sites of RunGit stay deliberate:
+// each stands at a pinned site with a //gitexec:raw marker.
 // A remote subcommand also runs under a deadline and a stall bound with one retry;
 // see doc.go for its process-group kill and low-speed environment.
 

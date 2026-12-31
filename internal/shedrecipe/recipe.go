@@ -261,7 +261,7 @@ type Env struct {
 	Now func() time.Time
 	// DiscussionTable is the injected shedadapters.TableSource the DiscussionWrite entry evaluates once per Call.
 	// Building the table needs a *lymcwd.Location,
-	// and PATTERN-cwd-resolution bars this package from importing that type directly.
+	// and this package is told its geometry, so it never imports that type directly.
 	DiscussionTable shedadapters.TableSource
 	// CommitDiscussion is the injected closure that commits the discussion output directory.
 	// Every entry that wraps a discussion producer invokes it on a Done outcome.
@@ -278,7 +278,7 @@ type Env struct {
 	GoalInterview func() (bool, error)
 	// DescribeTable is the injected shedadapters.TableSource the Describe entry evaluates once per Call.
 	// Building the table needs the fabric's landing geometry,
-	// and PATTERN-cwd-resolution bars this package from deriving it.
+	// and this package is told its geometry and derives none.
 	DescribeTable shedadapters.TableSource
 	// CommitDescription is the injected closure that commits the change description's directory.
 	// The Describe entry invokes it on a Done outcome.
@@ -288,7 +288,7 @@ type Env struct {
 	Pawl pawlengine.Deps
 	// PlanTable is the injected shedadapters.TableSource the PlanWrite entry evaluates once per Call.
 	// Building the table needs a *lymcwd.Location,
-	// and PATTERN-cwd-resolution bars this package from importing it.
+	// and this package is told its geometry, so it never imports that type directly.
 	PlanTable shedadapters.TableSource
 	// CommitPlan is the injected closure that commits the plan output directory.
 	// The PlanWrite entry invokes it on a Done outcome.

@@ -226,7 +226,7 @@
 // The watcher reaches creel, the hub's message and inject daemon, through the `Creel` interface,
 // signing as the `ORCHWATCH` program.
 // The engine imports no creel package.
-// Another module tells the orchestrator about a change by posting creel mail to its strand (PATTERN-reed-panes);
+// Another module tells the orchestrator about a change by posting creel mail to its strand;
 // it never types into the orchestrator's pane.
 //
 // Every step of a cycle reaches the orch as a creel post or inject,

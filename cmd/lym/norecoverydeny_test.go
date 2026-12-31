@@ -1,4 +1,4 @@
-// norecoverydeny_test.go enforces `PATTERN-refusal-way-forward`:
+// norecoverydeny_test.go enforces that an agent can take every way forward it is given:
 // no refusal, stencil, spec or skill names a command the agents' settings deny as a way forward.
 // It scans specs, stencils, skills and weaver, shed and loom Go strings, not test files.
 
@@ -56,7 +56,7 @@ const deniedRecoveryMarker = "never "
 var deniedRecoveryTextSurfaces = []string{"contracts/specs", "contracts/stencils", "plugins/ly/skills"}
 
 // deniedRecoveryGoModulePrefixes are the directory-name prefixes under internal/ whose modules are scanned.
-// Only non-test Go string literals are scanned; these are the modules PATTERN-refusal-way-forward binds.
+// Only non-test Go string literals are scanned; these are the modules whose refusals must name a way forward.
 var deniedRecoveryGoModulePrefixes = []string{"weaver", "shed", "loom"}
 
 // deniedRecoveryHit is one denied form found at a line of a scanned file.
@@ -149,7 +149,7 @@ func moduleDirsWithPrefix(t *testing.T, prefixes []string) []string {
 	return dirs
 }
 
-//testtiming:keep pins that no refusal, stencil or spec names a denied recovery command, the guard itself of PATTERN-refusal-way-forward
+//testtiming:keep pins that no refusal, stencil or spec names a denied recovery command, a guard no other test asserts
 //lym:guard
 //lym:watch contracts/specs/* contracts/specs/*/* plugins/ly/skills/* plugins/ly/skills/*/* plugins/ly/skills/*/*/*
 //lym:watch contracts/stencils/* contracts/stencils/*/* contracts/stencils/*/*/* contracts/stencils/*/*/*/*
@@ -176,7 +176,7 @@ func TestNoDeniedRecovery_ScannedSurfaceHasNone(t *testing.T) {
 		for i, h := range hits {
 			lines[i] = fmt.Sprintf("%s:%d: offers denied command %q; lym performs that step itself, name its verb or a non-denied command", h.file, h.line, h.form)
 		}
-		t.Errorf("`PATTERN-refusal-way-forward` violated:\n%s", strings.Join(lines, "\n"))
+		t.Errorf("agents are offered commands their settings deny:\n%s", strings.Join(lines, "\n"))
 	}
 }
 

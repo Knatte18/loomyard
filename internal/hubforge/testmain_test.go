@@ -1,6 +1,6 @@
 // testmain_test.go runs every tier's tests, the integration suite included, under tmux isolation
 // and in a hermetic git environment, so that git-spawning fixtures never inherit the operator's global gitconfig.
-// Keep the call to `gitkit.HermeticGitEnv()`: PATTERN-test-isolation requires exactly it where tests spawn git.
+// Keep the call to `gitkit.HermeticGitEnv()`: a guard requires exactly it where tests spawn git.
 
 package hubforge
 

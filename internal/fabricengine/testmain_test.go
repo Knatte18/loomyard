@@ -1,6 +1,6 @@
 // testmain_test.go holds the entry point of the package's test binary, which isolates git and tmux.
 // The git isolation keeps git worktree and clone fixtures
-// from inheriting the operator's global gitconfig (see PATTERN-test-isolation).
+// from inheriting the operator's global gitconfig.
 // It also runs the operation of a child started under a file size limit.
 
 package fabricengine

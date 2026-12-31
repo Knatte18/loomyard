@@ -9,7 +9,7 @@
 //
 // Creel decides what is delivered and when.
 // The engine must import neither reed nor shuttle, since every keystroke goes through the Delivery seam;
-// `PATTERN-reed-panes` pins that with an import scan.
+// `seam_enforcement_test.go` pins that with an import scan.
 // Each strand the seam lists carries `CreelHooks` when its session runs creel's hook delivery;
 // every strand without it is a pane-mail strand, whatever its engine.
 // Send fails with ErrBusy when the pane guard held the write and nothing was typed.

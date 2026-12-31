@@ -31,7 +31,6 @@
 // This lets any package import modelspec without an import cycle;
 // configreg importing modelspec (for ConfigTemplate) is the one allowed direction.
 // leaf_enforcement_test.go (TestLeafInvariant_AllowlistOnly) enforces this.
-// The rule is recorded as PATTERN-leaf-packages.
 //
 // A caller that needs a shuttleengine.Spec maps Resolved onto it itself:
 //

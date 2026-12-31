@@ -1,4 +1,4 @@
-// spawnobservability_test.go enforces the mechanical half of `PATTERN-child-processes`.
+// spawnobservability_test.go enforces the mechanical half of the rule that every process start is logged.
 // A production .go file under internal/, cmd/ or the network module that makes a real spawn must import internal/logger.
 // A spawn is an exec.Command or exec.CommandContext call.
 // Otherwise the file needs a written-reason entry in spawnObservabilityAllowedSpawners.
@@ -135,7 +135,7 @@ func TestSpawnObservability_ProductionSpawnsAreLogged(t *testing.T) {
 
 	sort.Strings(failures)
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-child-processes` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("process starts must be logged via internal/logger:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

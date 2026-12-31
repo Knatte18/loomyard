@@ -1,4 +1,4 @@
-// seam_enforcement_test.go enforces PATTERN-shed-driver's import seam and this package's Told-Geometry Invariant membership:
+// seam_enforcement_test.go enforces the driver's import seam and this package's Told-Geometry Invariant membership:
 // production code takes every path from its caller and reaches recipe behaviour only through its arming module's seams.
 
 package sheddriver

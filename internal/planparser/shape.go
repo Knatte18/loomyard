@@ -1,5 +1,5 @@
 // shape.go answers what shape a plan ref has: the plain tests of its kind, its prose name and the disk path it names.
-// Per PATTERN-sole-parsers, only this file and classify.go may compare refKind or call classifyRef outside _test.go.
+// Only this file and classify.go may compare refKind or call classifyRef outside _test.go.
 // It never reads the disk.
 
 package planparser

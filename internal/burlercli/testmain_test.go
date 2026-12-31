@@ -1,4 +1,4 @@
-// testmain_test.go gives the package's tests a hermetic git environment and tmux isolation (PATTERN-test-isolation).
+// testmain_test.go gives the package's tests a hermetic git environment and tmux isolation.
 // Do not remove it: the burler command spawns `git rev-parse` indirectly, past the Hermetic Git Test Environment guard.
 // The package needs this git-config isolation and also a per-test state-root redirect (t.Setenv).
 

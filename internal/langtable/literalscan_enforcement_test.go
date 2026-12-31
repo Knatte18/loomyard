@@ -1,4 +1,4 @@
-// literalscan_enforcement_test.go enforces PATTERN-language-table's literal rule:
+// literalscan_enforcement_test.go enforces that language facts stand in the table alone:
 // no production Go file outside the table and the code behind its kinds holds a file-name literal of a language row.
 
 package langtable_test

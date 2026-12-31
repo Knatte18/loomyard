@@ -1,4 +1,4 @@
-// configstrictness_test.go enforces the Config Strictness Invariant (`PATTERN-config-layers`):
+// configstrictness_test.go enforces the Config Strictness Invariant:
 // the pinned sets of non-test callers of configengine.LoadOrTemplate (degrading) and configengine.Load (strict) are exact.
 // A call through an alias or a function value passes undetected.
 
@@ -18,8 +18,7 @@ import (
 // Each entry is a module-relative, slash-separated path.
 // That is the degrading loading policy:
 // an absent _lym/ directory or absent config file resolves the caller's embedded template instead of erroring.
-// See `PATTERN-config-layers` for the membership rule:
-// a module belongs here when it has, or is slated to have, a standalone entry point.
+// A module belongs here when it has, or is slated to have, a standalone entry point.
 // It also belongs here when a hub with no base file for it must still load.
 var configStrictnessDegradingSet = map[string]bool{
 	"internal/shuttleengine":              true,
@@ -52,8 +51,7 @@ var configStrictnessDegradingSet = map[string]bool{
 // configStrictnessStrictSet is the pinned set of package directories that call configengine.Load.
 // That is the strict loading policy:
 // an absent _lym/ directory or absent config file is an error.
-// See `PATTERN-config-layers`:
-// a module belongs here when no reason to degrade holds for it, since an absent config then means the hub is broken.
+// A module belongs here when no reason to degrade holds for it, since an absent config then means the hub is broken.
 // Two packages load strictly for one purpose each:
 // configcli validates a hub-wide module's file before committing it, and configreg answers a recipe row's setting.
 var configStrictnessStrictSet = map[string]bool{
@@ -102,9 +100,9 @@ func TestConfigStrictness_PinnedCallSiteSets(t *testing.T) {
 	scankit.RequireFloor(t, scanned, configStrictnessMinScannedFiles, "config strictness guard")
 
 	if diff := cmp.Diff(configStrictnessDegradingSet, collectedDegrading); diff != "" {
-		t.Errorf("`PATTERN-config-layers` violated: configengine.LoadOrTemplate( call-site package set drifted from the pinned degrading set (-pinned +found):\n%s", diff)
+		t.Errorf("Config Strictness Invariant violated: configengine.LoadOrTemplate( call-site package set drifted from the pinned degrading set (-pinned +found):\n%s", diff)
 	}
 	if diff := cmp.Diff(configStrictnessStrictSet, collectedStrict); diff != "" {
-		t.Errorf("`PATTERN-config-layers` violated: configengine.Load( call-site package set drifted from the pinned strict set (-pinned +found):\n%s", diff)
+		t.Errorf("Config Strictness Invariant violated: configengine.Load( call-site package set drifted from the pinned strict set (-pinned +found):\n%s", diff)
 	}
 }

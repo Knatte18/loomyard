@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestMain runs gitkit.HermeticGitEnv() before any test in this binary spawns git, per PATTERN-test-isolation.
+// TestMain runs gitkit.HermeticGitEnv() before any test in this binary spawns git.
 // It then runs the tests under testmain.Main.
 // It compiles only under the integration tag; the untagged logger test binary gets its TestMain from testmain_test.go.
 func TestMain(m *testing.M) {

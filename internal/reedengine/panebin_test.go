@@ -1,7 +1,7 @@
 // panebin_test.go hermetically covers panebin.go's composition:
 // paneBinPrelude and composePaneLaunchLine, driven directly against injected inputs with no tmux and no process spawned.
 // Every case passes a stub executable lookup: under go test the live os.Executable() value is the test binary's path;
-// PATTERN-child-processes bars re-exec'ing it, so no case here reads it.
+// composePaneLaunchLine builds no prelude from that path, so no case here reads it.
 // The stageLaunchScript cases at the end cover the per-strand launch script file.
 // The unexported test functions are subtests of the verb-family tests in verbfamilies_test.go.
 

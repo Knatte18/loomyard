@@ -993,5 +993,5 @@
 //     It also carries kept pairs of cancelled runs and listed runs not done or cancelled, each with its landing-notice ask.
 //   - The view does not read the task-limit hold, and the dobby log records it.
 //
-// Told-geometry tier (PATTERN-cwd-resolution): paths come from the caller; no lymcwd or CLI import, seam-tested.
+// Told-geometry tier: paths come from the caller; no lymcwd or CLI import, seam-tested.
 package dobbyengine

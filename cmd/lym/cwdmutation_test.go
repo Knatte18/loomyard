@@ -1,5 +1,5 @@
 // cwdmutation_test.go guards the integration test files migrated onto the cwd-context seam,
-// `clihelp.ExecuteIn` with `lymcwd.WithCwd`: under the `PATTERN-cwd-resolution` invariant,
+// `clihelp.ExecuteIn` with `lymcwd.WithCwd`:
 // each must drive its module through that seam at an explicit cwd and never call `t.Chdir` or `os.Chdir`.
 
 package main
@@ -59,7 +59,7 @@ func TestCwdMutation_MigratedFilesStayChdirFree(t *testing.T) {
 
 		if tok, found := firstCwdMutationToken(string(f.Data)); found {
 			failures = append(failures, fmt.Sprintf(
-				"%s: contains banned cwd-mutation token %q -- a subject-set file must drive the module through clihelp.ExecuteIn at an explicit cwd instead of moving the process (see `PATTERN-cwd-resolution`), or add a cwdMutationAllowlist entry in cmd/lym/cwdmutation_test.go with a reason",
+				"%s: contains banned cwd-mutation token %q -- a subject-set file must drive the module through clihelp.ExecuteIn at an explicit cwd instead of moving the process, or add a cwdMutationAllowlist entry in cmd/lym/cwdmutation_test.go with a reason",
 				f.Rel, tok,
 			))
 		}
@@ -72,7 +72,7 @@ func TestCwdMutation_MigratedFilesStayChdirFree(t *testing.T) {
 	allow.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-cwd-resolution` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("migrated test files move the process cwd:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

@@ -1,4 +1,4 @@
-// tmuxisolation_test.go enforces the Tmux Test Isolation Invariant (`PATTERN-test-isolation`):
+// tmuxisolation_test.go enforces the Tmux Test Isolation Invariant:
 // every test package runs its tests through the `Main` of `internal/testkit/testmain`,
 // or of the network module's own kit in that module, under every tag set and platform that builds its test files.
 
@@ -190,7 +190,7 @@ func TestTmuxIsolation_EveryTestPackageRunsThroughTestmainMain(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 1, "tmux isolation scan")
 	allow.RequireNoStale(t)
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-test-isolation` violated:\n%s\nadd a TestMain calling os.Exit of the Main each line names, compiled under every tag set the package's tests compile under", strings.Join(failures, "\n"))
+		t.Errorf("Tmux Test Isolation Invariant violated:\n%s\nadd a TestMain calling os.Exit of the Main each line names, compiled under every tag set the package's tests compile under", strings.Join(failures, "\n"))
 	}
 }
 

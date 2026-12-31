@@ -1,4 +1,4 @@
-// hermeticenv_test.go enforces the Hermetic Git Test Environment Invariant of `PATTERN-test-isolation`:
+// hermeticenv_test.go enforces the Hermetic Git Test Environment Invariant:
 // every test package that spawns git, directly or through the gitkit and hubforge fixtures,
 // runs under gitkit.HermeticGitEnv() via a TestMain, or is named on an allowlist with a reason.
 
@@ -150,7 +150,7 @@ func TestHermeticGitEnv_GitSpawningPackagesHaveTestMain(t *testing.T) {
 	exemptPackages.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-test-isolation` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("Hermetic Git Test Environment Invariant violated:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

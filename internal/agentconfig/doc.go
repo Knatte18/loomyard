@@ -13,5 +13,5 @@
 // agents.skills is classed Guard, since a skill list sets the rules a writer or reviewer works to;
 // agents.efforts is classed None, so a worktree's local override may tune it.
 //
-// Load never resolves cwd itself: the caller hands it the directories (see PATTERN-cwd-resolution).
+// Load never resolves cwd itself: the caller hands it the directories.
 package agentconfig

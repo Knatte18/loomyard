@@ -1,4 +1,4 @@
-// rawgitmutation_test.go machine-checks the Fabric Git Invariant of `PATTERN-fabric-boundary`:
+// rawgitmutation_test.go machine-checks the Fabric Git Invariant:
 // internal/weaverengine's production source never constructs a raw gitrepo handle or calls gitexec.Run directly,
 // except for the grandfathered read-only exemptions on this file's allowlist.
 
@@ -58,7 +58,7 @@ func TestNoRawGitMutation_WeaverProductionSource(t *testing.T) {
 			for _, tok := range rawGitMutationBannedTokens {
 				if strings.Contains(content, tok) {
 					failures = append(failures, fmt.Sprintf(
-						"%s: contains banned raw-git-mutation token %q — mutating git in this package must dispatch through internal/fabricengine's code-side methods (see `PATTERN-fabric-boundary`), or add a rawGitMutationAllowlist entry in cmd/lym/rawgitmutation_test.go with a reason if this is a new grandfathered read-only exemption",
+						"%s: contains banned raw-git-mutation token %q — mutating git in this package must dispatch through internal/fabricengine's code-side methods, or add a rawGitMutationAllowlist entry in cmd/lym/rawgitmutation_test.go with a reason if this is a new grandfathered read-only exemption",
 						f.Rel, tok,
 					))
 				}
@@ -70,6 +70,6 @@ func TestNoRawGitMutation_WeaverProductionSource(t *testing.T) {
 	allow.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-fabric-boundary` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("Fabric Git Invariant violated:\n%s", strings.Join(failures, "\n"))
 	}
 }

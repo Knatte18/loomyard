@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces the import cap of PATTERN-sole-parsers on internal/summaryparser:
+// leaf_enforcement_test.go enforces internal/summaryparser's import cap:
 // its production code imports the standard library and the packages of allowedImports, nothing else.
 
 package summaryparser

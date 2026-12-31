@@ -1,5 +1,5 @@
 // daemonwakeups_test.go forbids unexcused sub-second duration literals and `MS`/`Ms` constants in unboundedWaitFiles,
-// and, under `PATTERN-daemon-wakeups`, `time.NewTicker` and `time.Tick` in production files outside them.
+// and `time.NewTicker` and `time.Tick` in production files outside them.
 // A computed period, or a sleep loop in a file outside the list, is left to review.
 
 package main
@@ -259,7 +259,7 @@ func TestDaemonWakeups_UnboundedWaitsStayAboveTheFloor(t *testing.T) {
 				t.Errorf("%s: %v", rel, err)
 			}
 			for _, finding := range findings {
-				t.Errorf("`PATTERN-daemon-wakeups` violated: %s", finding)
+				t.Errorf("an unbounded wait wakes at most once a second: %s", finding)
 			}
 		}
 	})
@@ -278,7 +278,7 @@ func TestDaemonWakeups_UnboundedWaitsStayAboveTheFloor(t *testing.T) {
 		})
 		scankit.RequireFloor(t, scanned, 200, "daemon wakeups ticker scan")
 		if len(failures) > 0 {
-			t.Errorf("`PATTERN-daemon-wakeups` violated:\n%s", strings.Join(failures, "\n"))
+			t.Errorf("undeclared unbounded waits:\n%s", strings.Join(failures, "\n"))
 		}
 	})
 }

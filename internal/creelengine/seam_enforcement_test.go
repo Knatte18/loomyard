@@ -1,4 +1,4 @@
-// seam_enforcement_test.go enforces `PATTERN-reed-panes`'s import half:
+// seam_enforcement_test.go enforces the package's import bound:
 // production code in this package never imports reed or shuttle, so every keystroke goes through the Delivery seam.
 
 package creelengine
@@ -80,7 +80,7 @@ func TestCreelStore_DeliverySeamImports(t *testing.T) {
 		})
 		scankit.RequireFloor(t, scanned, 1, "creel delivery seam scan")
 		if len(failures) > 0 {
-			t.Errorf("`PATTERN-reed-panes` violated; reach a pane through the Delivery seam:\n%s", strings.Join(failures, "\n"))
+			t.Errorf("reach a pane through the Delivery seam:\n%s", strings.Join(failures, "\n"))
 		}
 	})
 }

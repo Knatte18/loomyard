@@ -1,4 +1,4 @@
-// seam_enforcement_test.go enforces the told-geometry rule of PATTERN-cwd-resolution on this package:
+// seam_enforcement_test.go enforces the told-geometry rule on this package:
 // production code takes every absolute path it operates on from its caller and never imports internal/lymcwd directly.
 // It checks an allowlist, not a bare lymcwd denylist, so that anything else that drags geometry resolution in fails too;
 // the list is long because this package is the wiring layer, and a transitive import of internal/lymcwd is legal.
@@ -63,7 +63,7 @@ var shedrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/langtable",
 }
 
-// shedrecipeDeniedLymcwdImport is the exact import path PATTERN-cwd-resolution excludes
+// shedrecipeDeniedLymcwdImport is the exact import path the told-geometry rule excludes
 // from this package's production files, named here so a violation of that specific rule is reported by name.
 const shedrecipeDeniedLymcwdImport = "github.com/Knatte18/loomyard/internal/lymcwd"
 
@@ -81,6 +81,6 @@ func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {
 	})
 	scankit.RequireFloor(t, scanned, 1, "shedrecipe denied-import scan")
 	if len(deniedFound) > 0 {
-		t.Errorf("PATTERN-cwd-resolution violated; %s imported directly in: %v", shedrecipeDeniedLymcwdImport, deniedFound)
+		t.Errorf("Told-Geometry Invariant violated; %s imported directly in: %v", shedrecipeDeniedLymcwdImport, deniedFound)
 	}
 }

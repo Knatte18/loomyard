@@ -1,4 +1,4 @@
-// agentmessaging_test.go pins PATTERN-agent-addressing:
+// agentmessaging_test.go pins that agent messaging depends on no one engine:
 // no stencil, prompt fixture or Go message text names Claude Code's SendMessage tool,
 // so a role that has a parent can run on an engine without that tool.
 

@@ -1,4 +1,4 @@
-// gitrepoboundary_test.go enforces the gitrepo Client Boundary Invariant of `PATTERN-gitrepo-client-boundary`:
+// gitrepoboundary_test.go enforces the gitrepo Client Boundary Invariant:
 // only the pinned methods of internal/gitrepo's Repo type may call one of its runners, the package's CLI choke points.
 // The go-git and CLI backends are both plain method bodies, so the boundary is otherwise invisible.
 
@@ -196,7 +196,7 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 		pinned[name] = true
 	}
 	if diff := cmp.Diff(pinned, runBoundMethods); diff != "" {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: runner-calling method set drifted from the pinned list (-pinned +found):\n%s", diff)
+		t.Errorf("gitrepo Client Boundary Invariant violated: runner-calling method set drifted from the pinned list (-pinned +found):\n%s", diff)
 	}
 
 	for _, runner := range gitrepoRunners {
@@ -205,11 +205,11 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 			t.Fatalf("gitrepo boundary guard: no %s method found on *Repo in %s -- the guard's own assumptions may be stale", runner, dir)
 		}
 		if calls != 1 {
-			t.Errorf("`PATTERN-gitrepo-client-boundary` violated: expected exactly 1 gitexec call expression inside %s's own body, found %d", runner, calls)
+			t.Errorf("gitrepo Client Boundary Invariant violated: expected exactly 1 gitexec call expression inside %s's own body, found %d", runner, calls)
 		}
 	}
 	if gitexecTotal != len(gitrepoRunners) {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: expected exactly %d gitexec call expressions in internal/gitrepo, one per runner, found %d", len(gitrepoRunners), gitexecTotal)
+		t.Errorf("gitrepo Client Boundary Invariant violated: expected exactly %d gitexec call expressions in internal/gitrepo, one per runner, found %d", len(gitrepoRunners), gitexecTotal)
 	}
 }
 

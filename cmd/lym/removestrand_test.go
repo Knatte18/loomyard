@@ -1,4 +1,4 @@
-// removestrand_test.go enforces `PATTERN-shuttle-provider-seam`:
+// removestrand_test.go enforces who removes a strand:
 // a strand is removed from Go only inside the packages that own the removal.
 // A method value handed to a wrapper counts as a removal, as a call does, whoever's strand it removes.
 
@@ -82,7 +82,7 @@ func TestShuttleStop_RemoveStrandOnlyInAllowedPackages(t *testing.T) {
 		found := removeStrandSelectors(t, scankit.Root(t), allow)
 		allow.RequireNoStale(t)
 		if len(found) > 0 {
-			t.Errorf("`PATTERN-shuttle-provider-seam` violated: RemoveStrand is selected outside the allowlist; stop the strand through shuttle's stop verb:\n%s", strings.Join(found, "\n"))
+			t.Errorf("RemoveStrand is selected outside the allowlist; stop the strand through shuttle's stop verb:\n%s", strings.Join(found, "\n"))
 		}
 	})
 }

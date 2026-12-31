@@ -1,7 +1,6 @@
 // ghguard_test.go enforces the GitHub Auth Invariant's shell-out half:
 // no production (non-test) package outside internal/githubclient may shell out to the `gh` CLI.
 // Every other package must go through internal/githubclient rather than growing its own credential path.
-// See `PATTERN-github-auth`.
 
 package main
 
@@ -58,7 +57,7 @@ func TestGHGuard_NoShellOutOutsideGithubclient(t *testing.T) {
 	allow.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-github-auth` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("GitHub is called outside the packages that own the call:\n%s", strings.Join(failures, "\n"))
 	}
 }
 
@@ -119,8 +118,7 @@ var pullRequestImportAllowlist = []scankit.Entry{
 // pullRequestImportLine is the import line of internal/pullrequest.
 const pullRequestImportLine = `"github.com/Knatte18/loomyard/internal/pullrequest"`
 
-// TestPullRequestGuard_OnlyLandingAndTeardown enforces the pull request clause of `PATTERN-github-auth`
-// on every non-test *.go file under the module root.
+// TestPullRequestGuard_OnlyLandingAndTeardown scans every non-test *.go file under the module root.
 // Only internal/pullrequest calls go-github's mutating pull request calls.
 // Only it and internal/hubissues call the issue edit.
 // Only the allowlisted directories import internal/pullrequest.
@@ -163,6 +161,6 @@ func TestPullRequestGuard_OnlyLandingAndTeardown(t *testing.T) {
 	imports.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-github-auth` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("GitHub is called outside the packages that own the call:\n%s", strings.Join(failures, "\n"))
 	}
 }

@@ -330,7 +330,7 @@
 // An engine that reports no ask end leaves it asking until the turn ends or a new one starts.
 // Output files are consulted first only among the output-derived states,
 // so a finished run can read dead.
-// The first consumer that acts on dead applies PATTERN-shuttle-provider-seam's output check.
+// The first consumer that acts on dead checks first whether all the run's output files exist.
 // ReadAgentActivity, ReadSessionStates, ReadDialogWaits and ReadAgentWaits read files only,
 // so a process that runs no shuttle may call them.
 // ReadRunOutputs does too: it gives an agent the output paths its run's record holds.

@@ -5,7 +5,7 @@
 // The package also declares batten's config module, batten.yaml (config.go).
 //
 // Told-geometry tier: this package takes every absolute path it operates on from its caller,
-// and it has no direct production import of internal/lymcwd, per PATTERN-cwd-resolution.
+// and it has no direct production import of internal/lymcwd.
 // Its seam_enforcement_test.go enforces that membership mechanically.
 //
 // This package describes one repository throughout.

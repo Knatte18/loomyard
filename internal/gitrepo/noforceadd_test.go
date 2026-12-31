@@ -1,5 +1,4 @@
-// noforceadd_test.go machine-checks PATTERN-gitrepo-client-boundary
-// for the non-test .go files directly in internal/gitrepo:
+// noforceadd_test.go checks that the non-test .go files directly in internal/gitrepo never force-add:
 // they must hold no `git add -f` branch and no `hasPathspecMagic` helper.
 // The test spawns no git, so it runs in tier0, the offline tier.
 
@@ -43,6 +42,6 @@ func TestNoForceAdd_GitrepoSourceHasNoForceAddBranch(t *testing.T) {
 	scankit.RequireFloor(t, scanned, noForceAddMinScannedFiles, "no-force-add guard")
 
 	if len(failures) > 0 {
-		t.Errorf("PATTERN-gitrepo-client-boundary violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("internal/gitrepo must never force-add:\n%s", strings.Join(failures, "\n"))
 	}
 }

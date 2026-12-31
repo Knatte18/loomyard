@@ -1,4 +1,4 @@
-// baretemp_test.go enforces the Lym Temp Root Invariant (`PATTERN-lym-files`):
+// baretemp_test.go enforces the Lym Temp Root Invariant:
 // outside the temp owners, no Go file creates a temp file or directory directly in the bare system temp directory.
 // Use lymtemp.MkdirTemp, lymtemp.CreateTemp or, in the network module, tempdir.Make, so the run directory removes it.
 
@@ -116,7 +116,7 @@ func TestBareTemp_NoCreationInTheBareSystemTempDirectory(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 1, "bare temp scan")
 	allow.RequireNoStale(t)
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-lym-files` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("Lym Temp Root Invariant violated:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

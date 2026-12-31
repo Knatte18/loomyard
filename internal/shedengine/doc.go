@@ -111,8 +111,7 @@
 //
 // Shed is told StatusPath, LockPath, and StatusLockPath and derives none of them.
 // It resolves no cwd and names no durable/ephemeral directory convention.
-// The caller supplies paths that already obey PATTERN-lym-files:
-// the status file durable, both locks never-tracked transients.
+// The caller supplies a durable path for the status file and never-tracked transient paths for both locks.
 //
 // # The status codec
 //
@@ -122,7 +121,7 @@
 //
 // # The transient mark
 //
-// The transient mark is declared only in transient.go, and its class set is closed there (PATTERN-shed-driver).
+// The transient mark is declared only in transient.go, and its class set is closed there.
 // It is set only at a producer boundary, the Shed.Transient classifier, or at a PreStep hook.
 // A gate verdict (blocked, awaiting, paused) never carries it.
 // A mark added at a new site changes what an automated driver re-steps without a human deciding.

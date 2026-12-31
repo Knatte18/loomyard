@@ -1,5 +1,5 @@
 // testmain_test.go gives the package's test binary a hermetic git environment and tmux isolation.
-// Its git-spawning fixtures never inherit the operator's global gitconfig (see PATTERN-test-isolation),
+// Its git-spawning fixtures never inherit the operator's global gitconfig,
 // and it never writes the operator's VS Code keybindings.json.
 
 package ideengine

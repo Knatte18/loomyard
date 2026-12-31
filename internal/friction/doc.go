@@ -21,7 +21,7 @@
 // # Go-authored notes
 //
 // Besides the agent-written notes, there are Go-authored notes, written under paths from NotePath.
-// PATTERN-run-records holds the rule for when each is written.
+// One is written when a run halts or is resumed after a crash.
 // A note handed on to a reflection is not deleted before the reflection has covered it.
 //
 // # Note copies

@@ -96,7 +96,7 @@
 //
 // ReadSpan reads the events of a span, in time order, and the time the record starts at.
 // The package is the record's sole parser and writer.
-// Callers hand it the Bolt checkout as an absolute path (see PATTERN-cwd-resolution).
+// Callers hand it the Bolt checkout as an absolute path.
 //
 // The record holds what lym's verbs and programs report;
 // a write made outside lym, such as a hand edit of the board, makes no line.

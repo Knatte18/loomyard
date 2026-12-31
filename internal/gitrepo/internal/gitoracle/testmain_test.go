@@ -1,5 +1,5 @@
-// testmain_test.go wires the package's test binary into the hermetic git environment (see PATTERN-test-isolation),
-// so spawned git never inherits the operator's global gitconfig.
+// testmain_test.go wires the package's test binary into the hermetic git environment.
+// Spawned git never inherits the operator's global gitconfig.
 
 package gitoracle
 

@@ -1,6 +1,5 @@
 // destructiveguard_test.go guards internal/fabricengine against destructive primitive calls outside destroy.go.
 // The Fabric Destruction Chokepoint Invariant permits one there alone, bar the audited calls of the exempted files.
-// It enforces `PATTERN-fabric-boundary`.
 //
 // The guard scans the module-relative packages it lists for raw-substring banned tokens.
 // Its per-file scankit allowlist is keyed by module-relative, slash-separated path, and the value is the reason.
@@ -305,7 +304,7 @@ func TestNoDestructiveBypass_FabricengineProductionSource(t *testing.T) {
 	}
 
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-fabric-boundary` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("Fabric Destruction Chokepoint Invariant violated:\n%s", strings.Join(failures, "\n"))
 	}
 }
 
@@ -323,7 +322,7 @@ func destructiveGuardFailures(rel, content string, allowlisted bool) []string {
 			continue
 		}
 		failures = append(failures, fmt.Sprintf(
-			"%s: contains the push call %q — a commit is sent to origin only through internal/fabricengine/publish.go, which checks it for secrets (see `PATTERN-fabric-boundary`), or add a row to destructiveGuardTokenExemptions in cmd/lym/destructiveguard_test.go with a reason",
+			"%s: contains the push call %q — a commit is sent to origin only through internal/fabricengine/publish.go, which checks it for secrets, or add a row to destructiveGuardTokenExemptions in cmd/lym/destructiveguard_test.go with a reason",
 			rel, tok,
 		))
 	}
@@ -342,7 +341,7 @@ func destructiveGuardFailures(rel, content string, allowlisted bool) []string {
 			continue
 		}
 		failures = append(failures, fmt.Sprintf(
-			"%s: contains banned destructive-bypass token %q — a destructive primitive must be reached only through internal/fabricengine/destroy.go's gate (see `PATTERN-fabric-boundary`), or add a destructiveGuardAllowlist entry in cmd/lym/destructiveguard_test.go with a reason if this is a new audited exemption",
+			"%s: contains banned destructive-bypass token %q — a destructive primitive must be reached only through internal/fabricengine/destroy.go's gate, or add a destructiveGuardAllowlist entry in cmd/lym/destructiveguard_test.go with a reason if this is a new audited exemption",
 			rel, tok,
 		))
 	}

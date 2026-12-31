@@ -1,4 +1,4 @@
-// alphabetscan_enforcement_test.go enforces PATTERN-language-table's glyph alphabet rule.
+// alphabetscan_enforcement_test.go enforces that glyph alphabets are reached through their registry.
 // No production Go file outside the alphabet registry names a quarry glyph alphabet other than Go.
 // Such a reference is a language branch the next alphabet cannot reach.
 

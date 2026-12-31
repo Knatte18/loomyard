@@ -9,5 +9,5 @@
 //
 // A hub that holds no report.yaml gets the template's values.
 // Do not merge this package into the report engine: the imports would form a cycle.
-// The caller hands LoadConfig the directories (see PATTERN-cwd-resolution).
+// The caller hands LoadConfig the directories.
 package reportconfig

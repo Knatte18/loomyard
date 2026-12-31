@@ -19,7 +19,7 @@ import (
 //
 // Env.PlanTable is called once per Call, so the lead's stencil is read at call time.
 // The table is a closure rather than recipe Config, because building it needs a *lymcwd.Location,
-// which PATTERN-cwd-resolution bars this package from importing directly.
+// and this package is told its geometry, so it never imports lymcwd directly.
 // The resolved gate is stamped onto each table Env.PlanTable returns.
 // The "gates" key therefore guards the lead whatever table it builds.
 //

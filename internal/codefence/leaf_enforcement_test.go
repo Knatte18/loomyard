@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go enforces internal/codefence's import cap from PATTERN-leaf-packages:
+// leaf_enforcement_test.go enforces internal/codefence's import cap:
 // production code in internal/codefence imports the standard library alone.
 
 package codefence

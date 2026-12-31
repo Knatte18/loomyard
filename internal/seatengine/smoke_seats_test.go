@@ -1,6 +1,6 @@
 // smoke_seats_test.go is seatengine's opt-in live smoke test: one chair and one advisor on real claude in real tmux panes.
 // It proves the seat machinery and the file contract, never answer quality; every gate compiles it, and none runs it.
-// It stays in an external package, since seatengine never imports a provider engine (PATTERN-shuttle-provider-seam).
+// It stays in an external package, since seatengine never imports a provider engine.
 
 package seatengine_test
 

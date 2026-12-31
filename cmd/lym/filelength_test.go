@@ -1,4 +1,4 @@
-// filelength_test.go guards `PATTERN-file-length`:
+// filelength_test.go guards the length of production files:
 // a production Go file under internal/, cmd/ or lymnet/ holds at most fileLengthCap lines,
 // and a file over the cap holds the lines its ratchet entry records, never more.
 
@@ -104,7 +104,7 @@ func TestFileLength_ProductionFilesKeepToTheCapAndTheRatchet(t *testing.T) {
 		t.Errorf("production Go file length scan yielded no file under %s/", scankit.NetworkModuleDir)
 	}
 	if failures := fileLengthFailures(lengths, fileLengthRatchet); len(failures) > 0 {
-		t.Errorf("`PATTERN-file-length` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("production file lengths break the cap or the ratchet:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

@@ -8,7 +8,7 @@
 //
 // The package is a told-geometry engine: it is handed every path it works on,
 // and it reaches recipe behaviour only through `Deps` and `TacklerDeps`.
-// PATTERN-shed-driver holds the rule, and `seam_enforcement_test.go` enforces the import bound.
+// `seam_enforcement_test.go` enforces the import bound.
 //
 // # The loop
 //

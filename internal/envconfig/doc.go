@@ -15,5 +15,5 @@
 // A gate run also forces the switch that turns off the .NET SDK's workload update check, and a strand pane does not.
 //
 // A hub that holds no env.yaml is no error, so a hub not yet reconciled exports nothing.
-// LoadConfig never resolves cwd itself: the caller hands it the directories (see PATTERN-cwd-resolution).
+// LoadConfig never resolves cwd itself: the caller hands it the directories.
 package envconfig

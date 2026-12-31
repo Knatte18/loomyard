@@ -1,4 +1,4 @@
-// llmtier_test.go enforces the LLM-tier half of `PATTERN-test-speed`:
+// llmtier_test.go enforces the LLM tier:
 // only `tier3` tests reach an LLM, through internal/testkit/llmkit.
 // The guard sees the static shape only.
 // A `tier2` test that drives `lym` into spawning an LLM without calling llmkit is caught by review;
@@ -183,7 +183,7 @@ func TestLLMTier_OnlyLLMFilesReachAnLLM(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 20, "llm tier guard")
 	allow.RequireNoStale(t)
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-test-speed` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("only `tier3` tests reach an LLM, through internal/testkit/llmkit:\n%s", strings.Join(failures, "\n"))
 	}
 }
 

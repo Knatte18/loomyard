@@ -204,7 +204,7 @@ func (r Result) BudgetAdviceReturning(returnStep string) string {
 		return "send the run back to merge its parent branch, which holds the landings that the cost findings of " + r.BudgetBaselinesBehind + " name, then " + returnStep +
 			"; cut a package's tests or state its rise only for a finding that still stands after the merge; each package's budget finding line in the output names what rose"
 	}
-	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, to make a new test a row or an assertion of an existing table-driven test or flow, or, for a cost or a test count the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then " + returnStep + "; each package's budget finding line in the output names what rose"
+	return "send the run back to cut each named package's tests to a few broad ones, to make a new test a row or an assertion of an existing table-driven test or flow, or, for a cost or a test count the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then " + returnStep + "; each package's budget finding line in the output names what rose"
 }
 
 // CarriedBudget returns the budget-only result to judge in place of a rerun's pass.

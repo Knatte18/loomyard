@@ -1,4 +1,4 @@
-// leaf_enforcement_test.go pins PATTERN-leaf-packages for internal/lenses:
+// leaf_enforcement_test.go enforces internal/lenses's import cap:
 // production code imports only the standard library, internal/configengine, internal/langtable and gopkg.in/yaml.v3.
 
 package lenses

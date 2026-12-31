@@ -55,6 +55,6 @@ func TestGoGitCallers_OnlyReadGoGitCallsGoGit(t *testing.T) {
 		t.Error("the scan found no goGit call inside readGoGit; the scan no longer sees the helper it guards")
 	}
 	if len(violations) > 0 {
-		t.Errorf("PATTERN-gitrepo-client-boundary violated:\n%s", strings.Join(violations, "\n"))
+		t.Errorf("goGit is called outside readGoGit:\n%s", strings.Join(violations, "\n"))
 	}
 }

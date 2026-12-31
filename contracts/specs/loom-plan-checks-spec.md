@@ -368,7 +368,7 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
   A handle without a `Test`, `Benchmark`, `Fuzz` or `Example` prefix makes a created test helper non-test code.
 - `fabric-vocabulary-name` — a handle name the fabric-vocabulary scan would refuse once it lands.
   The name comes from a `Create` handle or a `Rename` `New` handle.
-  The finding names `PATTERN-fabric-boundary` and the rule broken.
+  The finding names the member and the fabric vocabulary rule it breaks.
   Way forward: rename the member.
 
 ## Run state and parts

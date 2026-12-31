@@ -16,7 +16,6 @@
 // Every feature package is so excluded, engine and cli alike.
 // Feature packages' own tests import gitkit, so a reverse import would close a test-build cycle.
 // internal/gitkit/leaf_enforcement_test.go (TestLeafInvariant_AllowlistOnly) enforces this.
-// PATTERN-leaf-packages records it.
 //
 // Fixture marker: the environment variable FixtureGitEnv, value "1", tells fixture-building git from test git.
 // Test git here means git the code under test runs.
@@ -30,5 +29,4 @@
 // It also lets git use only the file transport and refuses every credential prompt git or an askpass helper makes,
 // so a test that wires a real push to a network origin fails at once, with no connection and no credential dialog.
 // AllowHTTPTransport widens the transports for one repository.
-// See PATTERN-test-isolation for the machine-enforced half of this contract.
 package gitkit

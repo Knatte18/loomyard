@@ -2,7 +2,7 @@
 //
 // Shared test support lives in its own package under internal/testkit/<kit>/, never under the package it fakes.
 // It covers builders, fixtures, the scan harness and stand-ins used by two or more packages.
-// PATTERN-test-stand-ins admits a stand-in only for something outside the repository;
+// A stand-in is admitted only for something outside the repository;
 // a kit that fakes a repository module is an exception to that rule.
 // A kit imports only the lowest packages defining the types it fakes.
 // scankit imports the standard library only, so every package's tests can import it.
@@ -21,5 +21,5 @@
 // each described in its package doc.
 // farmstart, its starter, alone there may start a process.
 //
-// PATTERN-test-isolation states the rules; enforcement_test.go scans the import rules.
+// enforcement_test.go scans the import rules.
 package testkit

@@ -1,5 +1,5 @@
 // testmain_test.go wires the package's test binary into the hermetic git test environment and tmux isolation.
-// The git-spawning fixtures of fabriccli never inherit the operator's global gitconfig (see PATTERN-test-isolation).
+// The git-spawning fixtures of fabriccli never inherit the operator's global gitconfig.
 
 package fabriccli_test
 

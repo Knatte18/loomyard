@@ -39,8 +39,7 @@
 // A bare `budget.<Segment>` operand holds when it is non-zero.
 // A gate skips only its own row.
 //
-// This package holds PATTERN-cwd-resolution:
-// the package derives no path of its own.
+// The package derives no path of its own.
 // It defines no on-disk location for recipe files.
 //
 // Parse is filesystem-free, but Build is not: some registry constructors reach disk at construction time.

@@ -26,7 +26,7 @@ func TestArchitectureOverview_StaysOneShortPage(t *testing.T) {
 	}
 	if lines := lineCount(data); lines > overviewMaxLines {
 		t.Errorf("%s: %d lines, past its limit of %d. It holds only the architecture, with one line per module. "+
-			"Move what a module or package does, and why, to its package doc comment, and a rule across packages to a PATTERN entry. "+
+			"Move what a module or package does, and why, to its package doc comment, and a rule across packages to a PATTERN entry, which `lym heddle list` names. "+
 			"Never raise the limit or split the page.", overview, lines, overviewMaxLines)
 	}
 }

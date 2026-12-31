@@ -1,4 +1,4 @@
-// verifiedtree_test.go enforces `PATTERN-gate-slot`: every plan-verify site goes through verifytree.Verify,
+// verifiedtree_test.go enforces that every plan-verify site goes through verifytree.Verify,
 // so that no site verifies a dirty tree or skips without the record.
 // It is a tripwire for a bypass or the retired verify-pending marker, not for every way a verify could be spelled.
 
@@ -66,13 +66,13 @@ func TestVerifiedTree_PlanVerifySitesCallVerify(t *testing.T) {
 				seen[site] = true
 				// The token has no paren, so a site holding verifytree.Verify as a seam value also passes.
 				if !callsAny(f.Data, "verifytree.Verify") {
-					t.Errorf("`PATTERN-gate-slot` violated: %s is a plan-verify site and does not call verifytree.Verify", site)
+					t.Errorf("%s is a plan-verify site and does not call verifytree.Verify", site)
 				}
 				if !callsAny(f.Data, "Hold:") && !callsAny(f.Data, ".Hold =") {
-					t.Errorf("`PATTERN-gate-slot` violated: %s is a plan-verify site and does not pass a Hold to verifytree.Verify", site)
+					t.Errorf("%s is a plan-verify site and does not pass a Hold to verifytree.Verify", site)
 				}
 				if !callsAny(f.Data, "GateConfig:") {
-					t.Errorf("`PATTERN-gate-slot` violated: %s is a plan-verify site and does not pass a GateConfig to verifytree.Verify", site)
+					t.Errorf("%s is a plan-verify site and does not pass a GateConfig to verifytree.Verify", site)
 				}
 			}
 		}
@@ -98,7 +98,7 @@ func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 			allowedSeen[f.Rel] = true
 			return
 		}
-		t.Errorf("`PATTERN-gate-slot` violated: %s calls verifyrun.Run or RunIn; a plan verify goes through verifytree.Verify", f.Rel)
+		t.Errorf("%s calls verifyrun.Run or RunIn; a plan verify goes through verifytree.Verify", f.Rel)
 	})
 	scankit.RequireFloor(t, scanned, 20, "verified-tree verifyrun scan")
 	for rel := range verifyRunAllowed {
@@ -115,7 +115,7 @@ func TestVerifiedTree_NoRetiredMarker(t *testing.T) {
 	t.Parallel()
 	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		if callsAny(f.Data, retiredMarkerName) {
-			t.Errorf("`PATTERN-gate-slot` violated: %s names the retired %s marker", f.Rel, retiredMarkerName)
+			t.Errorf("%s names the retired %s marker", f.Rel, retiredMarkerName)
 		}
 	})
 	scankit.RequireFloor(t, scanned, 20, "verified-tree retired-marker scan")

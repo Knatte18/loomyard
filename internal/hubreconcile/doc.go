@@ -2,7 +2,7 @@
 // It commits everything it wrote.
 // Call Ensure, or EnsureOrWarn, before loading a reconciled config.
 //
-// The package is told the hub's geometry and derives none (PATTERN-cwd-resolution).
+// The package is told the hub's geometry and derives none.
 //
 // # Stamp and lock
 //
@@ -29,7 +29,7 @@
 // The exception is a key a module's move table names: it is moved, or dropped when null or when its new path is set.
 // The operator removes such a key with `lym config reconcile --apply` or `lym config <module> --unset <key>`;
 // a local override file is pruned of every one.
-// Every non-seed-only base file stays sparse over the template (PATTERN-config-layers).
+// Every non-seed-only base file stays sparse over the template.
 // A seed-only file follows its template changes and keeps every value the operator set.
 // An older binary than a seed-only board file's template base removes a key of that base still at the base's value,
 // and the newer binary's next walk adds the key back.

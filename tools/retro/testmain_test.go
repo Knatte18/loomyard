@@ -1,5 +1,4 @@
 // testmain_test.go wires the package's test binary into the hermetic git environment and tmux isolation.
-// It follows PATTERN-test-isolation.
 
 package retro
 

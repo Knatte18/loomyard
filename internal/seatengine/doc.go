@@ -18,7 +18,7 @@
 // # Told geometry
 //
 // The package is told the absolute paths it works on through Geometry and derives none of its own.
-// It runs in a directory that is not a git repository (PATTERN-cwd-resolution).
+// It runs in a directory that is not a git repository.
 //
 // # The shuttle seam
 //
@@ -55,7 +55,7 @@
 // The engine then sets EndedStep on its SeatResult.
 // Accept is called once, with the terminal result, for a run that ended done with its gate passed.
 // The result carries the chair's outcome, gate and NotStarted as the chair's run reported them:
-// the engine judges nothing about finishing itself (PATTERN-shuttle-provider-seam).
+// the engine judges nothing about finishing itself.
 //
 // # Writers
 //

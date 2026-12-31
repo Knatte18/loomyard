@@ -12,5 +12,4 @@
 // Told-geometry tier: buildinfo is told nothing and resolves nothing.
 // It carries a build-time stamp, so it requires no resolution tier.
 // A test enforces that it imports nothing, not even the standard library.
-// See PATTERN-cwd-resolution.
 package buildinfo

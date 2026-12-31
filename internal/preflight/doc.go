@@ -23,7 +23,6 @@
 // lym's other links that no exclude line hides still fail the check, with a reason naming the lines to add.
 //
 // Told-geometry tier: preflight is the tier-2 layer, and it resolves geometry rather than being told it.
-// See PATTERN-cwd-resolution.
 //
 // # Why the predicates are separate
 //

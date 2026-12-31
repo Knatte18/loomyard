@@ -31,9 +31,8 @@
 // so a process that waits for its own re-exec asks CanReexec first.
 //
 // Call Check or CheckWith from the process's own poll;
-// the package adds no wake of its own (PATTERN-daemon-wakeups).
+// the package adds no wake of its own.
 //
 // Leaf rule: production code imports the standard library and internal/logger only.
 // leaf_enforcement_test.go enforces it.
-// See PATTERN-leaf-packages.
 package selfexec
