@@ -3,7 +3,7 @@
 // Every other stencil is read at call time from the caller's stencils directory, per the Stencil Ownership Invariant.
 // No render keeps its stencil's leading comment.
 // The role, its on-demand files and the note template render to files;
-// the note requests and the refusal of a `defer` render to mail bodies.
+// the note requests and the refusals of a `defer` and of a handoff's size render to mail bodies.
 // Every other render is a typed line or a launch pointer, so it must render to one line.
 // It also appends to a pointer the line that says whether the operator is away.
 
@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +53,7 @@ const (
 
 	softHandoffStencilName = "orch-template-handoff-soft"
 	deferRefusedStencil    = "orch-template-defer-refused"
+	handoffTooLargeStencil = "orch-template-handoff-too-large"
 	compactStencilName     = "orch-template-compact"
 	reloadStencilName      = "orch-template-reload"
 	restartStencilName     = "orch-template-restart"
@@ -190,10 +192,19 @@ func RenderStartPrompt(stencilsDir, rolePath string) (string, error) {
 	return render(stencilsDir, startStencilName, map[string]string{"role_path": rolePath}, true)
 }
 
-// RenderHandoffInstruction renders the note request mail body, with handoffPath and noteTemplatePath filled in.
-// The body may span several lines and its first line stays the same for the same paths.
-func RenderHandoffInstruction(stencilsDir, handoffPath, noteTemplatePath string) (string, error) {
-	return renderMailBody(stencilsDir, handoffStencilName, map[string]string{"handoff_path": handoffPath, "note_template_path": noteTemplatePath})
+// RenderHandoffInstruction renders the note request mail body, with both paths and maxBytes, the size limit, filled in.
+// The body may span several lines and its first line stays the same for the same paths and limit.
+func RenderHandoffInstruction(stencilsDir, handoffPath, noteTemplatePath string, maxBytes int64) (string, error) {
+	return renderMailBody(stencilsDir, handoffStencilName, noteRequestValues(handoffPath, noteTemplatePath, maxBytes))
+}
+
+// noteRequestValues returns the values a mail that asks for the note under a size limit renders with.
+func noteRequestValues(handoffPath, noteTemplatePath string, maxBytes int64) map[string]string {
+	return map[string]string{
+		"handoff_path":       handoffPath,
+		"note_template_path": noteTemplatePath,
+		"handoff_max_bytes":  strconv.FormatInt(maxBytes, 10),
+	}
 }
 
 // RenderResumePrompt renders the one-line resume pointer, with rolePath and handoffPath filled in.
@@ -201,9 +212,18 @@ func RenderResumePrompt(stencilsDir, rolePath, handoffPath string) (string, erro
 	return render(stencilsDir, resumeStencilName, map[string]string{"role_path": rolePath, "handoff_path": handoffPath}, true)
 }
 
-// RenderSoftHandoffInstruction renders the soft-trigger note request mail body, with handoffPath and noteTemplatePath filled in.
-func RenderSoftHandoffInstruction(stencilsDir, handoffPath, noteTemplatePath string) (string, error) {
-	return renderMailBody(stencilsDir, softHandoffStencilName, map[string]string{"handoff_path": handoffPath, "note_template_path": noteTemplatePath})
+// RenderSoftHandoffInstruction renders the soft-trigger note request mail body.
+// It fills in both paths and maxBytes, the size limit.
+func RenderSoftHandoffInstruction(stencilsDir, handoffPath, noteTemplatePath string, maxBytes int64) (string, error) {
+	return renderMailBody(stencilsDir, softHandoffStencilName, noteRequestValues(handoffPath, noteTemplatePath, maxBytes))
+}
+
+// RenderHandoffTooLarge renders the mail body telling the orch that its handoff was refused for its size.
+// It names the size and the limit maxBytes, both in bytes, and what to cut.
+func RenderHandoffTooLarge(stencilsDir, handoffPath, noteTemplatePath string, size, maxBytes int64) (string, error) {
+	values := noteRequestValues(handoffPath, noteTemplatePath, maxBytes)
+	values["handoff_bytes"] = strconv.FormatInt(size, 10)
+	return renderMailBody(stencilsDir, handoffTooLargeStencil, values)
 }
 
 // RenderDeferRefusal renders the mail body telling the orch that its `defer` was refused and the note is still due.

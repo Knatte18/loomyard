@@ -156,10 +156,16 @@
 //     A note the orch extends later is cycled on the version present at the first qualifying turn end.
 //     A `defer` reply declines a soft cycle whose note is still unwritten.
 //     In a hard or requested cycle it is refused by mail that asks for the note again.
-//     The gate then waits for a turn end after the orch read that mail, since the mail starts or continues a turn.
-//     A refusal still unread when the gate passes is withdrawn, so it never reaches the cleared or compacted session.
+//     The first note over `orch.handoff_max_bytes`, the limit the note request names, is refused by mail too.
+//     The next note is taken whatever its size, with a warning in the log, so a cycle never stalls on the size;
+//     the watcher itself never cuts a note.
+//     After either refusal the gate waits for a turn end after the orch read that mail,
+//     since the mail starts or continues a turn.
+//     A `defer` refusal still unread when the gate passes is withdrawn,
+//     so it never reaches the cleared or compacted session.
+//     The gate stays shut while the refusal of a note's size is unread.
 //     The phase times out at the handoff timeout, counted from the orch's read of the note request;
-//     a refusal does not restart that clock.
+//     the refusal of a `defer` does not restart that clock, and the refusal of a note's size does, once it is read.
 //   - clearing: `/clear` is injected once the resume prompt has rendered; creel types it at the orch's next idle.
 //   - compacting: LastHandoff moves to the note, and `/compact` is injected with a focus stencil as its argument.
 //     A compaction ends without a turn end; a compaction boundary in the transcript after the phase was entered

@@ -7,7 +7,6 @@ package orchengine
 import (
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -710,7 +709,7 @@ func (w *Watcher) toIdle(st State, abortReason string) error {
 	st.Phase = PhaseIdle
 	st.PhaseInjected = false
 	st.Pending, st.RequestID, st.RequestReadAt = nil, 0, time.Time{}
-	st.DeferRefusal = DeferRefusalNone
+	st.Refusal, st.HandoffRefused = RefusalNone, false
 	st.PendingHandoff, st.PendingResume = "", ""
 	st.PointerMarkSince = time.Time{}
 	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry = ReloadStepSkills, time.Time{}, nil
@@ -893,9 +892,9 @@ func (w *Watcher) renderHandoffRequest(trigger, handoffPath string) (string, err
 		return "", err
 	}
 	if trigger == TriggerSoft {
-		return RenderSoftHandoffInstruction(w.stencilsDir, handoffPath, w.paths.NoteTemplatePath)
+		return RenderSoftHandoffInstruction(w.stencilsDir, handoffPath, w.paths.NoteTemplatePath, w.cfg.HandoffLimit())
 	}
-	return RenderHandoffInstruction(w.stencilsDir, handoffPath, w.paths.NoteTemplatePath)
+	return RenderHandoffInstruction(w.stencilsDir, handoffPath, w.paths.NoteTemplatePath, w.cfg.HandoffLimit())
 }
 
 // notePassed reports whether the note gate passes.
@@ -905,11 +904,13 @@ func (w *Watcher) notePassed(st State) (bool, error) {
 	if w.newest == nil || !isTurnEnd(*w.newest) {
 		return false, nil
 	}
-	return handoffWritten(st.PendingHandoff)
+	size, err := handoffSize(st.PendingHandoff)
+	return size > 0, err
 }
 
 // tickHandoff passes the note gate once the orch ends a turn with the requested note written, and times the phase out.
 // A request not yet posted, because a restart came before the post was persisted, is posted again.
+// The first note over the size limit is refused by mail and keeps the phase.
 // A refusal owed to the orch is posted once creel answered when the request was read, and only while the gate is shut.
 func (w *Watcher) tickHandoff(st State, now time.Time) error {
 	if w.seen.ask {
@@ -919,7 +920,7 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	// The clock starts when the orch read the request, so a request creel held behind a long turn still gets the full time.
+	// The clock starts when the orch read that mail, so mail creel held behind a long turn still gets the full time.
 	if !readAt.IsZero() && w.unpausedSince(readAt, now) >= w.cfg.HandoffTimeout() {
 		return w.abortHandoff(st, "handoff timed out")
 	}
@@ -928,7 +929,10 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 		return err
 	}
 	if passed {
-		if settled, err := w.settleDeferRefusal(&st); err != nil || !settled {
+		if settled, err := w.settleRefusal(&st); err != nil || !settled {
+			return err
+		}
+		if refused, err := w.refuseOversizedHandoff(&st, now); err != nil || refused {
 			return err
 		}
 		// Entering the new phase and its first tick happen in one step.
@@ -951,7 +955,7 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 		}
 		return nil
 	}
-	if st.DeferRefusal == DeferRefusalOwed && !readAt.IsZero() {
+	if st.Refusal == RefusalOwed && !readAt.IsZero() {
 		return w.postDeferRefusal(&st, now)
 	}
 	if st.Pending != nil || st.RequestID != 0 {
@@ -964,8 +968,8 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 	return w.sendStep(&st, true, CreelStep{}, body, now)
 }
 
-// requestReadAt returns when the orch read the posted note request.
-// It returns zero while the request is unread, when none was posted, or when creel could not be asked.
+// requestReadAt returns when the orch read the mail the handoff timeout counts from: a note request or a size refusal.
+// It returns zero while that mail is unread, when none was posted, or when creel could not be asked.
 // The first time creel answers a read it is recorded in State.RequestReadAt, so a restarted watcher keeps it.
 // A failed lookup is recorded and holds the timeout until creel answers.
 func (w *Watcher) requestReadAt(st *State) (time.Time, error) {
@@ -979,21 +983,9 @@ func (w *Watcher) requestReadAt(st *State) (time.Time, error) {
 	if readAt.IsZero() {
 		return readAt, nil
 	}
-	logger.Info("orch: note request read by the orch", "strandGUID", st.Strand, "id", st.RequestID, "readAt", readAt)
+	logger.Info("orch: mail asking for the note read by the orch", "strandGUID", st.Strand, "id", st.RequestID, "readAt", readAt)
 	st.RequestReadAt = readAt
 	return readAt, w.save(*st)
-}
-
-// handoffWritten reports whether the handoff file exists and is non-empty.
-func handoffWritten(path string) (bool, error) {
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("orch: stat handoff: %w", err)
-	}
-	return info.Size() > 0, nil
 }
 
 // startClearing renders the role file and the resume prompt, then persists the clearing phase.

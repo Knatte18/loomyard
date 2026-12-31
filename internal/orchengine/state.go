@@ -78,17 +78,18 @@ const (
 	TriggerRequested = "requested" // An operator or session asked for a cycle.
 )
 
-// DeferRefusal is where the refusal of a `defer` reply to a cycle that cannot be declined stands.
-type DeferRefusal string
+// Refusal is where the newest refusal mailed to the orch during the note phase stands:
+// that of a `defer` reply to a cycle that cannot be declined, or that of a handoff over the size limit.
+type Refusal string
 
 // The standings of a refusal.
 const (
-	// DeferRefusalNone means no refusal is owed or outstanding.
-	DeferRefusalNone DeferRefusal = ""
-	// DeferRefusalOwed means a `defer` was read and its refusal is not yet posted.
-	DeferRefusalOwed DeferRefusal = "owed"
-	// DeferRefusalSent means the refusal was handed to creel.
-	DeferRefusalSent DeferRefusal = "sent"
+	// RefusalNone means no refusal is owed or outstanding.
+	RefusalNone Refusal = ""
+	// RefusalOwed means a `defer` was read and its refusal is not yet posted.
+	RefusalOwed Refusal = "owed"
+	// RefusalSent means the refusal was handed to creel.
+	RefusalSent Refusal = "sent"
 )
 
 // State is the persisted orch record.
@@ -115,7 +116,7 @@ type State struct {
 
 	Phase             Phase     `json:"phase"`               // Persisted cycle phase.
 	PhaseEnteredAt    time.Time `json:"phase_entered_at"`    // When the phase was entered.
-	PhaseEventsOffset int64     `json:"phase_events_offset"` // Events-file position at phase entry.
+	PhaseEventsOffset int64     `json:"phase_events_offset"` // Events-file position the phase's events count from.
 	PhaseInjected     bool      `json:"phase_injected"`      // Whether the phase's step was sent and its inject typed.
 	// CompactSendingAt is the newest sending record of the compacting phase's typed `/compact`;
 	// zero before it was typed and outside the phase.
@@ -130,10 +131,14 @@ type State struct {
 	// Only a reply to this id is acted on.
 	RequestID int64 `json:"request_id"`
 	// RequestReadAt is when the orch read the cycle's note request; zero while it is unread or none was posted.
-	// The handoff timeout counts from it, and a refusal posted later does not move it.
+	// The handoff timeout counts from it.
+	// The refusal of a `defer` does not move it; after the refusal of a handoff's size it is when the orch read that refusal.
 	RequestReadAt time.Time `json:"request_read_at"`
-	// DeferRefusal is where the refusal of the orch's `defer` reply stands in the handoff-requested phase.
-	DeferRefusal DeferRefusal `json:"defer_refusal"`
+	// Refusal is where the newest refusal of the handoff-requested phase stands.
+	// Its key names a defer alone, since a state file an older binary wrote holds the refusal under that key.
+	Refusal Refusal `json:"defer_refusal"`
+	// HandoffRefused is true once the cycle refused a handoff for its size, so the next one is taken whatever its size.
+	HandoffRefused bool `json:"handoff_refused"`
 
 	PendingHandoff string `json:"pending_handoff"` // Handoff path the handoff-requested phase asked for.
 	PendingResume  string `json:"pending_resume"`  // Resume prompt rendered for PendingHandoff; the away state is added when it is typed.
@@ -551,7 +556,7 @@ func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {
 	s.PendingResume = ""
 	s.PointerMarkSince = time.Time{}
 	s.Pending, s.RequestID, s.RequestReadAt = nil, 0, time.Time{}
-	s.DeferRefusal = DeferRefusalNone
+	s.Refusal, s.HandoffRefused = RefusalNone, false
 	s.Stuck, s.StuckByCreel = "", false
 	s.FreshLaunchFailure, s.ResumeLineWithdrawn = "", false
 	s.UsageLimitAt, s.UsageLimitResetsAt, s.UsageLimitWakeAt = time.Time{}, time.Time{}, time.Time{}

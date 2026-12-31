@@ -560,6 +560,11 @@ var OrchTemplateHandoffSoft []byte
 //go:embed orch/orch-template-defer-refused.md
 var OrchTemplateDeferRefused []byte
 
+// OrchTemplateHandoffTooLarge is orch's shipped-default refusal of a handoff over the size limit.
+//
+//go:embed orch/orch-template-handoff-too-large.md
+var OrchTemplateHandoffTooLarge []byte
+
 // OrchTemplateCompact is orch's shipped-default one-line focus text typed after `/compact`.
 //
 //go:embed orch/orch-template-compact.md
@@ -1390,6 +1395,7 @@ var entries = []registryEntry{
 	{"orch-template-resume", &OrchTemplateResume},
 	{"orch-template-handoff-soft", &OrchTemplateHandoffSoft},
 	{"orch-template-defer-refused", &OrchTemplateDeferRefused},
+	{"orch-template-handoff-too-large", &OrchTemplateHandoffTooLarge},
 	{"orch-template-compact", &OrchTemplateCompact},
 	{"orch-template-note", &OrchTemplateNote},
 	{"orch-template-reload", &OrchTemplateReload},

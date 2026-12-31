@@ -23,6 +23,7 @@ const (
 	defaultSoftIdleS           = 300
 	defaultIdleGraceS          = 30
 	defaultHandoffTimeoutS     = 600
+	defaultHandoffMaxBytes     = 20000
 	defaultPollIntervalMS      = 2000
 )
 
@@ -71,6 +72,8 @@ type Config struct {
 	IdleGraceS int `yaml:"idle_grace_s"`
 	// Seconds the session gets to write its handoff.
 	HandoffTimeoutS int `yaml:"handoff_timeout_s"`
+	// Most bytes a handoff may hold; read it through HandoffLimit.
+	HandoffMaxBytes int64 `yaml:"handoff_max_bytes"`
 	// Watcher tick interval in milliseconds.
 	PollIntervalMS int `yaml:"poll_interval_ms"`
 
@@ -105,6 +108,7 @@ func ConfigSpec() configengine.Spec {
 			"threshold_tokens":      configengine.CategoryNone,
 			"idle_grace_s":          configengine.CategoryNone,
 			"handoff_timeout_s":     configengine.CategoryNone,
+			"handoff_max_bytes":     configengine.CategoryNone,
 			"poll_interval_ms":      configengine.CategoryNone,
 			"remote_control":        configengine.CategoryNone,
 			"remote_control_name":   configengine.CategoryNone,
@@ -113,7 +117,7 @@ func ConfigSpec() configengine.Spec {
 			Common: []string{"model", "effort"},
 			Writable: []string{
 				"model", "effort", "cycle_mode", "soft_threshold_tokens", "soft_idle_s", "threshold_tokens", "idle_grace_s",
-				"handoff_timeout_s", "poll_interval_ms", "remote_control_name",
+				"handoff_timeout_s", "handoff_max_bytes", "poll_interval_ms", "remote_control_name",
 			},
 			// One decides what the orch does without asking, the other who reaches its session from outside the machine.
 			Shown: []string{"permission_mode", "remote_control"},
@@ -230,6 +234,15 @@ func (c Config) HandoffTimeout() time.Duration {
 		return defaultHandoffTimeoutS * time.Second
 	}
 	return time.Duration(c.HandoffTimeoutS) * time.Second
+}
+
+// HandoffLimit returns the most bytes a handoff may hold.
+// A non-positive value is floored to the template default.
+func (c Config) HandoffLimit() int64 {
+	if c.HandoffMaxBytes <= 0 {
+		return defaultHandoffMaxBytes
+	}
+	return c.HandoffMaxBytes
 }
 
 // PollInterval returns the watcher's tick interval.

@@ -68,8 +68,9 @@ While a hub pause holds the watcher the request
 waits for the resume, and the envelope adds held_by_pause true with a note.
 A request the watcher has not started within the handoff timeout is
 abandoned; once it starts, the session gets the full handoff timeout from
-when it reads the handoff request. Neither timeout counts time a hub
-pause held the request.
+when it reads the handoff request. A handoff refused for its size starts
+that timeout anew once the session reads the refusal.
+Neither timeout counts time a hub pause held the request.
 "lym orch withdraw" removes a pending request, and "lym orch status" shows it
 as cycle_request.`,
 		Args: cobra.NoArgs,

@@ -2759,6 +2759,34 @@ func TestWatcher_NoteReplyGate(t *testing.T) {
 			e.w = e.newWatcher()
 			e.tick()
 		}, PhaseClearing},
+		{"ANoteOverTheLimitIsRefusedOnceAndTheNextIsTakenWhateverItsSize", func(e *watchEnv, path string) {
+			e.writeHandoff()
+			if err := os.WriteFile(path, []byte(strings.Repeat("x", 20001)), 0o644); err != nil {
+				e.t.Fatal(err)
+			}
+			e.c.unreadPosts = true
+			e.c.failNext("post", errBoom)
+			e.endTurn("long note")
+			e.tick()
+			e.assertRefusals(1)
+			request, refusal := e.c.posts[0], e.c.posts[1]
+			if !strings.Contains(request.Body, "20000") || !strings.Contains(refusal.Body, "20001") || !strings.Contains(refusal.Body, "20000") {
+				e.t.Errorf("request = %q refusal = %q, want the limit in both and the size in the refusal", request.Body, refusal.Body)
+			}
+			// No turn end read while the refusal is unread, and no time before its read, ends the phase, also for a new watcher.
+			e.w = e.newWatcher()
+			e.clock.advance(101 * time.Second)
+			e.endTurn("other work")
+			e.clock.advance(3 * time.Second)
+			e.c.markRead(refusal.ID, e.clock.now)
+			e.clock.advance(50 * time.Second)
+			e.tick()
+			if st := e.state(); st.Phase != PhaseHandoffRequested || len(e.c.withdrawnPosts) != 0 {
+				e.t.Fatalf("state = %+v withdrawn = %v, want the refusal standing until its turn ends", st, e.c.withdrawnPosts)
+			}
+			e.endTurn("still long")
+			e.assertRefusals(1)
+		}, PhaseClearing},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

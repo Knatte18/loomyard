@@ -1,6 +1,6 @@
 // watcher_replies.go is the watcher's handling of the orch's replies to the note request.
 // It honours a `defer` of a soft cycle and refuses one of any other cycle by mail,
-// and it keeps the note gate shut while the orch still has such a refusal to act on.
+// and it keeps the note gate shut while the orch still has a refusal to act on.
 
 package orchengine
 
@@ -59,11 +59,11 @@ func (w *Watcher) readReplies(messages []CreelMessage) error {
 		}
 		body := strings.TrimSpace(message.Body)
 		if body == replyDefer {
-			written, err := handoffWritten(st.PendingHandoff)
+			size, err := handoffSize(st.PendingHandoff)
 			if err != nil {
 				return err
 			}
-			if written {
+			if size > 0 {
 				logger.Info("orch: defer ignored, the note is already written", "messageID", message.ID)
 				continue
 			}
@@ -74,7 +74,7 @@ func (w *Watcher) readReplies(messages []CreelMessage) error {
 			logger.Info("orch: defer refused, only a soft cycle may be declined", "messageID", message.ID, "trigger", st.CycleTrigger)
 			// A refusal still being sent answers this reply too.
 			if st.Pending == nil {
-				st.DeferRefusal = DeferRefusalOwed
+				st.Refusal = RefusalOwed
 				if err := w.save(st); err != nil {
 					return err
 				}
@@ -92,26 +92,28 @@ func (w *Watcher) readReplies(messages []CreelMessage) error {
 
 // postDeferRefusal posts the mail telling the orch that its `defer` was refused and the note is still due.
 // The mail takes the note request's place as the message a reply answers, so a further `defer` is refused too.
-// State.RequestReadAt stays, so refusals never extend the handoff timeout.
+// State.RequestReadAt stays, so refusals of a `defer` never extend the handoff timeout.
 func (w *Watcher) postDeferRefusal(st *State, now time.Time) error {
 	body, err := RenderDeferRefusal(w.stencilsDir, st.PendingHandoff, w.paths.NoteTemplatePath)
 	if err != nil {
 		return err
 	}
-	st.DeferRefusal = DeferRefusalSent
+	st.Refusal = RefusalSent
 	return w.sendStep(st, true, CreelStep{}, body, now)
 }
 
-// settleDeferRefusal reports whether a passed note gate may act, given a refusal posted during the phase.
+// settleRefusal reports whether a passed note gate may act, given a refusal posted during the phase.
 // A refusal the orch has read starts or continues a turn,
 // so the newest turn end must come in a later second than the read.
 // A turn end recorded before the read, in the same second included, never counts:
 // mail that wakes an idle orch follows the turn end that left it idle, and the note is written in the new turn.
-// An unread refusal is withdrawn, so it never reaches the session after its context was cleared or compacted.
+// An unread refusal of a `defer` is withdrawn,
+// so it never reaches the session after its context was cleared or compacted.
+// An unread refusal of a handoff's size answers false, since the handoff it refused is still the one on disk.
 // One that creel did not remove is being read, and one with no id yet is still being sent: both answer false.
 // A failed creel call is recorded and answers false.
-func (w *Watcher) settleDeferRefusal(st *State) (bool, error) {
-	if st.DeferRefusal != DeferRefusalSent {
+func (w *Watcher) settleRefusal(st *State) (bool, error) {
+	if st.Refusal != RefusalSent {
 		return true, w.clearWithdrawnResumeLine(st)
 	}
 	if st.Pending != nil {
@@ -127,6 +129,10 @@ func (w *Watcher) settleDeferRefusal(st *State) (bool, error) {
 		}
 		return w.newest.At.Unix() > readAt.Unix(), nil
 	}
+	// The refusal of a size clears the read time, and that of a `defer` is posted only with one recorded.
+	if st.HandoffRefused && st.RequestReadAt.IsZero() {
+		return false, nil
+	}
 	removed, held, err := w.withdrawUnreadRefusal(st)
 	if err != nil || held {
 		return false, err
@@ -138,7 +144,7 @@ func (w *Watcher) settleDeferRefusal(st *State) (bool, error) {
 // Without the withdraw the refusal would later tell the orch that an ended cycle still waits for its note.
 // A failed creel call is recorded and keeps the phase.
 func (w *Watcher) abortHandoff(st State, reason string) error {
-	if st.DeferRefusal == DeferRefusalSent && st.RequestID != 0 {
+	if st.Refusal == RefusalSent && st.RequestID != 0 {
 		readAt, err := w.creel.MailReadAt(st.RequestID)
 		if err != nil {
 			return w.creelFailed(&st, err)
@@ -184,7 +190,7 @@ func (w *Watcher) withdrawUnreadRefusal(st *State) (removed, held bool, err erro
 		}
 	}
 	if removed {
-		st.DeferRefusal = DeferRefusalNone
+		st.Refusal = RefusalNone
 	}
 	// Saved before the mark is cleared: a later withdraw lists neither message again.
 	return removed, false, w.save(*st)

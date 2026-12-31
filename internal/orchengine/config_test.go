@@ -63,6 +63,9 @@ func TestLoadConfig_TemplateResolvesWithNoFile(t *testing.T) {
 	if got := cfg.HandoffTimeout(); got != 600*time.Second {
 		t.Errorf("HandoffTimeout() = %v, want 600s", got)
 	}
+	if got := cfg.HandoffLimit(); got != 20000 {
+		t.Errorf("HandoffLimit() = %d, want 20000", got)
+	}
 	if got := cfg.PollInterval(); got != 2000*time.Millisecond {
 		t.Errorf("PollInterval() = %v, want 2s", got)
 	}
@@ -71,7 +74,7 @@ func TestLoadConfig_TemplateResolvesWithNoFile(t *testing.T) {
 func TestLoadConfig_PresentFileOverrides(t *testing.T) {
 	tiergate.Require(t, 0)
 	tmpDir := t.TempDir()
-	seedLymConfig(t, tmpDir, "orch", "model: opus\neffort: high\npermission_mode: bypass\ncycle_mode: clear\nsoft_threshold_tokens: 70000\nsoft_idle_s: 7\nthreshold_tokens: 90000\nidle_grace_s: 5\nhandoff_timeout_s: 60\npoll_interval_ms: 1500\n")
+	seedLymConfig(t, tmpDir, "orch", "model: opus\neffort: high\npermission_mode: bypass\ncycle_mode: clear\nsoft_threshold_tokens: 70000\nsoft_idle_s: 7\nthreshold_tokens: 90000\nidle_grace_s: 5\nhandoff_timeout_s: 60\nhandoff_max_bytes: 9000\npoll_interval_ms: 1500\n")
 
 	logs := logcapture.Capture(t)
 	cfg, err := orchengine.LoadConfig(configengine.Dirs{Anchor: tmpDir}, "orch")
@@ -104,6 +107,9 @@ func TestLoadConfig_PresentFileOverrides(t *testing.T) {
 	}
 	if got := cfg.HandoffTimeout(); got != 60*time.Second {
 		t.Errorf("HandoffTimeout() = %v, want 60s", got)
+	}
+	if got := cfg.HandoffLimit(); got != 9000 {
+		t.Errorf("HandoffLimit() = %d, want 9000", got)
 	}
 	if got := cfg.PollInterval(); got != 1500*time.Millisecond {
 		t.Errorf("PollInterval() = %v, want 1.5s", got)
@@ -279,7 +285,7 @@ func TestConfig_RemoteControlSessionName(t *testing.T) {
 func TestConfig_AccessorsFloorNonPositive(t *testing.T) {
 	tiergate.Require(t, 0)
 	for _, v := range []int{0, -1} {
-		cfg := orchengine.Config{ThresholdTokens: v, SoftThresholdTokens: v, SoftIdleS: v, IdleGraceS: v, HandoffTimeoutS: v, PollIntervalMS: v}
+		cfg := orchengine.Config{ThresholdTokens: v, SoftThresholdTokens: v, SoftIdleS: v, IdleGraceS: v, HandoffTimeoutS: v, HandoffMaxBytes: int64(v), PollIntervalMS: v}
 		if got := cfg.Threshold(); got != 200000 {
 			t.Errorf("Threshold() with %d = %d, want 200000", v, got)
 		}
@@ -294,6 +300,9 @@ func TestConfig_AccessorsFloorNonPositive(t *testing.T) {
 		}
 		if got := cfg.HandoffTimeout(); got != 600*time.Second {
 			t.Errorf("HandoffTimeout() with %d = %v, want 600s", v, got)
+		}
+		if got := cfg.HandoffLimit(); got != 20000 {
+			t.Errorf("HandoffLimit() with %d = %d, want 20000", v, got)
 		}
 		if got := cfg.PollInterval(); got != time.Second {
 			t.Errorf("PollInterval() with %d = %v, want 1s", v, got)
