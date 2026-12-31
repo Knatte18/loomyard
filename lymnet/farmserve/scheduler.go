@@ -31,6 +31,10 @@ type lease struct {
 	answer func(farmwire.LeaseAnswer)
 }
 
+// alone reports whether l asks for the whole pool, and so to have the farm to itself.
+// A count the pool clips is no such request, since a pool of one slot would clip many.
+func (l lease) alone() bool { return l.request.Slots <= 0 }
+
 // rootPressure is how a root's caches weigh on a grant.
 type rootPressure struct {
 	// hold is why the grant must wait for a trim, "" when it need not.
@@ -75,6 +79,8 @@ type rootState struct {
 }
 
 // scheduler hands out the farm's slots to the runs of every caller, a higher priority first and then by arrival.
+// A waiting request for the whole pool is passed by later requests of farmwire.LockHolderPriority alone,
+// and no other run starts while it holds the farm.
 // Each run holds its slots on one root, the RAM root or the disk root, and only that root is weighed for it.
 // A root's caches past their low mark start a live trim beside the runs,
 // at most one per change of the runs that hold slots on the root.
@@ -179,16 +185,32 @@ func (s *scheduler) activeInRAM() int {
 // A trim the request waits for may run on the calling goroutine.
 func (s *scheduler) request(caller string, request farmwire.LeaseRequest, answer func(farmwire.LeaseAnswer)) {
 	s.mu.Lock()
-	slots := leaseSlots(request, s.slots)
-	at := slices.IndexFunc(s.queue, func(queued lease) bool { return queued.request.Priority < request.Priority })
-	if at < 0 {
-		at = len(s.queue)
-	}
-	s.queue = slices.Insert(s.queue, at, lease{
-		key: leaseKey{caller, request.RunID}, request: request, slots: slots, since: s.now(), answer: answer,
+	s.enqueueLocked(lease{
+		key: leaseKey{caller, request.RunID}, request: request, slots: leaseSlots(request, s.slots), since: s.now(), answer: answer,
 	})
 	s.mu.Unlock()
 	s.grant()
+}
+
+// enqueueLocked puts added, which arrived after every queued request, into the queue at its place in the grant order.
+// It stands behind the requests of its priority or above.
+// Below farmwire.LockHolderPriority it also stands behind every request for the whole pool.
+// The caller holds mu.
+func (s *scheduler) enqueueLocked(added lease) {
+	first := 0
+	if added.request.Priority < farmwire.LockHolderPriority {
+		for at, queued := range s.queue {
+			if queued.alone() {
+				first = at + 1
+			}
+		}
+	}
+	at := slices.IndexFunc(s.queue[first:], func(queued lease) bool { return queued.request.Priority < added.request.Priority })
+	if at < 0 {
+		s.queue = append(s.queue, added)
+		return
+	}
+	s.queue = slices.Insert(s.queue, first+at, added)
 }
 
 // leaseSlots returns the slots request takes from a pool of pool slots.
@@ -231,7 +253,12 @@ func (s *scheduler) pool() int {
 func (s *scheduler) cancel(caller string, runID uint32) {
 	key := leaseKey{caller, runID}
 	s.mu.Lock()
-	s.queue = slices.DeleteFunc(s.queue, func(queued lease) bool { return queued.key == key })
+	waiting := slices.DeleteFunc(s.queue, func(queued lease) bool { return queued.key == key })
+	s.queue = nil
+	// A cancelled request for the whole pool may have held a later request behind one of a lower priority.
+	for _, queued := range waiting {
+		s.enqueueLocked(queued)
+	}
 	s.mu.Unlock()
 	s.release(caller, runID)
 }
@@ -316,10 +343,7 @@ type measurement struct {
 // The caches of the RAM root are walked, so it never runs under the lock.
 func (s *scheduler) measure() measurement {
 	s.mu.Lock()
-	free := s.slots
-	for _, held := range s.holders {
-		free -= held.slots
-	}
+	free := s.freeSlotsLocked()
 	next := s.nextLocked()
 	if next < 0 || s.standingHoldLocked() != "" || s.queue[next].slots > free || s.rootOf(s.queue[next]).trimming {
 		s.mu.Unlock()
@@ -330,6 +354,20 @@ func (s *scheduler) measure() measurement {
 	s.mu.Unlock()
 	pressure, err := root.gauge.pressure(active)
 	return measurement{root: root, pressure: pressure, err: err, active: active}
+}
+
+// freeSlotsLocked returns how many slots a new run may take now, below 0 while the pool is lowered under what runs hold.
+// It is 0 while a run has the farm to itself, also when the pool grew since that run was granted.
+// The caller holds mu.
+func (s *scheduler) freeSlotsLocked() int {
+	free := s.slots
+	for _, held := range s.holders {
+		if held.alone() {
+			return 0
+		}
+		free -= held.slots
+	}
+	return free
 }
 
 // standingHoldLocked returns the update or the pause every new grant waits for, and "" while neither stands.
@@ -372,10 +410,7 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 		s.mu.Unlock()
 		return grantPass{}
 	}
-	free := s.slots
-	for _, held := range s.holders {
-		free -= held.slots
-	}
+	free := s.freeSlotsLocked()
 	var verdict admission
 	// weighed is the root the verdict is of, nil before a weighing.
 	var weighed *rootState
@@ -402,7 +437,7 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 		s.queue = slices.Delete(s.queue, next, next+1)
 		answer := farmwire.LeaseAnswer{RunID: head.key.runID, Refusal: verdict.refusal}
 		if answer.Refusal == "" {
-			answer.Granted, answer.Slots = true, head.slots
+			answer.Granted, answer.Slots, answer.Alone = true, head.slots, head.alone()
 			free -= head.slots
 			head.since, head.numbers = s.now(), s.freeNumbersLocked(head.slots)
 			s.holders = append(s.holders, head)
@@ -567,12 +602,31 @@ func (s *scheduler) watch() (<-chan struct{}, func()) {
 	}
 }
 
+// aloneRunLocked returns the run that has the farm to itself, else the first request that waits to, else nil.
+// The caller holds mu.
+func (s *scheduler) aloneRunLocked() *farmwire.AloneRun {
+	for _, leases := range [][]lease{s.holders, s.queue} {
+		at := slices.IndexFunc(leases, lease.alone)
+		if at < 0 {
+			continue
+		}
+		found := leases[at]
+		peer, hub := callerNames(found.key.caller)
+		return &farmwire.AloneRun{
+			Peer: peer, Hub: hub, Tier: found.request.Tier, Waiting: found.numbers == nil,
+			Since: found.since, ExpectedSeconds: found.request.ExpectedSeconds,
+		}
+	}
+	return nil
+}
+
 // report returns the slot count, the runs that hold slots, the requests that wait, in grant order,
 // and the trim new grants wait for.
 // With a peer it keeps the entries of callers whose key starts with `<peer>/`,
 // and its slot count is the farm's less the slots other peers' runs hold.
 // With an empty peer it returns the whole farm: every holder and request, and the farm's slot count.
-// The hold, the farm's pool and the RAM root's size and free space are reported whatever the peer.
+// The hold, the run that has the farm alone or waits to, the farm's pool,
+// and the RAM root's size and free space are reported whatever the peer.
 // A RAM root that cannot be read reports neither its size nor its free space.
 func (s *scheduler) report(peer string) farmwire.QueueReport {
 	s.mu.Lock()
@@ -582,7 +636,11 @@ func (s *scheduler) report(peer string) farmwire.QueueReport {
 		return peer == "" || strings.HasPrefix(l.key.caller, peer+"/")
 	}
 	for _, held := range s.holders {
-		if !owned(held) {
+		switch {
+		case owned(held):
+		case held.alone():
+			slots = 0
+		default:
 			slots -= held.slots
 		}
 	}
@@ -594,14 +652,16 @@ func (s *scheduler) report(peer string) farmwire.QueueReport {
 			}
 			described = append(described, farmwire.QueueHolder{
 				RunID: l.key.runID, Worktree: l.request.Worktree, Tier: l.request.Tier, Priority: l.request.Priority,
-				Since: l.since, Slots: l.slots, ExpectedSeconds: l.request.ExpectedSeconds,
+				Since: l.since, Slots: l.slots, ExpectedSeconds: l.request.ExpectedSeconds, Alone: l.alone(),
 			})
 		}
 		return described
 	}
 	// A pool that shrank below the other peers' holdings leaves this peer none, never a negative count.
 	slots = max(slots, 0)
-	report := farmwire.QueueReport{Slots: slots, Pool: s.slots, Holders: describe(s.holders), Queued: describe(s.queue), Hold: s.hold}
+	report := farmwire.QueueReport{
+		Slots: slots, Pool: s.slots, Holders: describe(s.holders), Queued: describe(s.queue), Hold: s.hold, Alone: s.aloneRunLocked(),
+	}
 	free, err := s.ram.gauge.freeMB()
 	var size int64
 	if err == nil {

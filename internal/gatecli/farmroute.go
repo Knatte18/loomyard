@@ -32,6 +32,8 @@ const hostFlag = "host"
 
 // farmBar returns why run may not go to the farm under cfg, as the cause a call prints and records, or "" when it may.
 // The language of run's tier decides it, whatever the hub's own is.
+// A tier that asks for every slot stays unless it is manual and the call names no gate key.
+// That cause names the way forward and is printed, as printed reports.
 // A run the farm's placement rules allow still stays when a directory of its commands resolves no such toolchain.
 // It also stays when two of those directories resolve different ones.
 // That cause names the directory and the way forward, such as the language's build step that makes a .venv.
@@ -86,6 +88,15 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm && !upkeepOnFarm(e.request):
 		return fmt.Sprintf("%s is false, which only the call's own --%s %s, or the %q gate key with no --%s, overrides",
 			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag), false
+	case run.tier.Slots == 0 && !run.tier.Manual:
+		return fmt.Sprintf("%s is all, which on a farm makes every peer's runs wait, so only a tier with %s true may ask for it there; "+
+			"way forward: set %s to a count, or for a benchmark set %s to true and run the tier by a direct call",
+			tierKeyName(tier, tierSlotsLeaf), tierKeyName(tier, tierManualLeaf),
+			tierKeyName(tier, tierSlotsLeaf), tierKeyName(tier, tierManualLeaf)), true
+	case run.tier.Slots == 0 && e.request.gate != "":
+		return fmt.Sprintf("%s is all, which on a farm makes every peer's runs wait, so no call of a gate key may ask for it there; "+
+			"way forward: run the tier by a direct call, `lym gate test --tier %d --%s %s`",
+			tierKeyName(tier, tierSlotsLeaf), run.number, hostFlag, beamsetting.GateHostFarm), true
 	case testsUnbuiltProject(run, e.request):
 		return "the run names a project its build step does not build for it, which this machine fails before it starts", false
 	case e.holdsNoTierTest(run):

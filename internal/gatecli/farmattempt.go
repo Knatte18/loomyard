@@ -790,6 +790,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		copyBackWritten(&farm, request.stderr, request.root, tierName(run.number), answer.Machine, written, result, keptHome, base)
 	}
 	farm.record.Host, farm.record.FarmCPUs = answer.Machine, result.CPUs
+	farm.record.FarmAlone = finished && answer.Alone
 	farm.record.TransferSec = transfer.Seconds()
 	farm.farmExtraToolchains, farm.farmBusyShare = result.ExtraToolchains, result.BusyShare
 	if dependenciesSent {

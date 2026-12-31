@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 func TestWriteRunRecord(t *testing.T) {
@@ -375,6 +376,11 @@ func TestTierSummaryLine(t *testing.T) {
 			"ARunPlacedUnderAThrottleSaysSo",
 			RunRecord{Tier: 2, ScopeForm: "all", Host: "septim", Start: start, Placement: &PlacementRecord{Machine: "farm", ThrottledUntil: &start}},
 			"gate test: tier2 all host farm:septim farm-throttled wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
+		},
+		{
+			"ARunThatHadTheFarmAloneNamesItsThreads",
+			RunRecord{Tier: 2, ScopeForm: "all", Host: "septim", Start: start, FarmAlone: true, FarmCPUs: farmwire.CPUs{Allowed: 24, Online: 32}},
+			"gate test: tier2 all host farm:septim farm-alone threads 24 wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
 		},
 		{
 			"AnUncountedRunSaysNoTestsWereCounted",

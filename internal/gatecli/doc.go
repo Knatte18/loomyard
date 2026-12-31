@@ -567,6 +567,7 @@
 // The wait of a call that runs in this process has no cap and ends when the slots free.
 // An interrupt cancels the wait and exits 128 plus the signal number.
 // A tier with `slots: all` holds every slot and waits behind the pool's drain.
+// On a farm it has the farm to itself, so it goes there only when it is `manual: true` and the call names no gate key.
 // The holder carries the call's slot priority, read once before the first tier.
 // A call whose worktree's run holds a live parent lock of the hub waits first.
 // A `card` or `batch` call waits next, and every other call last.
@@ -587,6 +588,7 @@
 // the farm's machine for a run queued on the farm, else this machine's name.
 // `queued_seconds_last_hour` adds up how long the hub's ended runs waited for slots in the last hour.
 // It counts the waits on this machine and on farms.
+// `alone` in `farm` names the run of any peer that has the farm to itself, or waits to, with its expected end.
 // Outside every hub it answers `in_hub: false` and nothing held.
 //
 // # Inheritance

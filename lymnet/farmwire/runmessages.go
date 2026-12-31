@@ -72,11 +72,15 @@ const (
 	StorageRAM  Storage = "ram"
 )
 
+// LockHolderPriority is the LeaseRequest.Priority of a run whose landing holds a parent lock.
+// Such a request alone passes one that already waits for every slot.
+const LockHolderPriority = 2
+
 // LeaseRequest asks the farm for slots for one run.
 type LeaseRequest struct {
 	// RunID is picked by the caller, and every run frame of this run carries it.
 	RunID uint32 `json:"run_id"`
-	// Slots is how many slots the run asks for; 0 asks for every slot.
+	// Slots is how many slots the run asks for; 0 asks for every slot, and to have the farm alone.
 	Slots int `json:"slots"`
 	// Priority is the caller's slot priority as a number; the farm serves a higher one first.
 	Priority int `json:"priority"`
@@ -159,6 +163,9 @@ type LeaseAnswer struct {
 	// MemoryRoomMB is how much memory, in MB, the farm's runs may still take as the lease is granted.
 	// It is 0 from a farm that no memory limit holds, and from one of an earlier build, which does not tell.
 	MemoryRoomMB int64 `json:"memory_room_mb,omitempty"`
+	// Alone says no other run holds a slot of the farm from the grant until the lease ends.
+	// It is false for a request that names a slot count, and from a farm of an earlier build, which does not tell.
+	Alone bool `json:"alone,omitempty"`
 }
 
 // CPUs says how many of a farm machine's CPUs its runs may use.
@@ -390,6 +397,23 @@ type QueueHolder struct {
 	Slots int       `json:"slots"`
 	// ExpectedSeconds is how long the run is expected to take; 0 when unknown.
 	ExpectedSeconds int `json:"expected_seconds"`
+	// Alone says the run asked for every slot, and so to have the farm to itself.
+	// It is false from a farm of an earlier build, which does not tell.
+	Alone bool `json:"alone,omitempty"`
+}
+
+// AloneRun is a run that has the farm to itself, or waits to.
+type AloneRun struct {
+	// Peer is the machine that sent the run, and Hub that machine's hub.
+	Peer string `json:"peer"`
+	Hub  string `json:"hub"`
+	Tier string `json:"tier"`
+	// Waiting says the run has not started, and holds back every later request but those of LockHolderPriority.
+	Waiting bool `json:"waiting,omitempty"`
+	// Since is when the run started, or when its request arrived for one that waits.
+	Since time.Time `json:"since"`
+	// ExpectedSeconds is how long the run is expected to take; 0 when unknown.
+	ExpectedSeconds int `json:"expected_seconds,omitempty"`
 }
 
 // QueueReport is the state of the farm's slots, from which a caller judges how long a new request would wait.
@@ -419,6 +443,9 @@ type QueueReport struct {
 	RAMRootBoundMB int64 `json:"ram_root_bound_mb,omitempty"`
 	// DiskRoot is the farm's disk root, nil from a farm whose machine allows no disk and from one of an earlier build.
 	DiskRoot *DiskRoot `json:"disk_root,omitempty"`
+	// Alone is the run of any peer that has the farm to itself, else the first that waits to.
+	// It is nil when there is none, and from a farm of an earlier build.
+	Alone *AloneRun `json:"alone,omitempty"`
 }
 
 // DiskRoot is the space of a farm's disk root in MB, as read for a queue report.

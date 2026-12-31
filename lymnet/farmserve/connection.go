@@ -600,7 +600,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 	if answer.Granted {
 		if refusal := c.admitLease(request); refusal != "" {
 			c.served.sched.release(c.caller, answer.RunID)
-			answer.Granted, answer.Slots, answer.Refusal = false, 0, refusal
+			answer.Granted, answer.Slots, answer.Alone, answer.Refusal = false, 0, false, refusal
 		}
 	}
 	if answer.Granted && c.served.storageFor(request.Storage) != request.Storage {
@@ -626,7 +626,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 		if err != nil {
 			netlog.Warn("farmserve: a granted run got no directory", "hub", c.served.key, "err", err)
 			c.served.sched.release(c.caller, answer.RunID)
-			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
+			answer.Granted, answer.Slots, answer.Alone, answer.Refusal = false, 0, false, err.Error()
 		} else {
 			answer.Trees = stores.joinLease()
 			answer.CPUs, answer.Storage = c.served.opts.CPUs(), request.Storage

@@ -33,6 +33,8 @@ const (
 	tierResultsLeaf    = "results"
 	tierFarmLeaf       = "farm"
 	tierFarmDataLeaf   = gateslot.TierFarmDataLeaf
+	tierSlotsLeaf      = "slots"
+	tierManualLeaf     = "manual"
 )
 
 // keyName returns the full name of the gate.yaml key at path.

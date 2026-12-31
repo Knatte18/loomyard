@@ -9,8 +9,10 @@ It is `--host local` only when no farm serves the package, or when the decision 
 
 The gate's summary line of each tier run names its host, `host farm:<machine>` or `host local`,
 and adds `farm-throttled` for a run placed while its farm machine was throttled.
-Times compare only between tier runs whose summary lines name the same host and the same `farm-throttled` mark.
-A run whose line differs from the comparison's in either, such as `host local` after a farm attempt fell back,
+The line also has `farm-alone` for a run that had the farm to itself from start to end.
+Times compare only between tier runs whose summary lines name the same host,
+the same `farm-throttled` mark and the same `farm-alone` mark.
+A run whose line differs from the comparison's in any of them, such as `host local` after a farm attempt fell back,
 is no figure of the comparison and is run again.
 A `--host farm` call that fails because no farm is connected or expected is run again once one is,
 or reported to the parent.

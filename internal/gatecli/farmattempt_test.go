@@ -101,13 +101,15 @@ type endedLease struct {
 	lacks string
 	// roomMB is the memory the farm says its runs may take.
 	roomMB int64
+	// alone says the farm granted the lease the whole farm.
+	alone bool
 	// end replaces how the run ends, under the run's own context; nil ends it with result and no error.
 	end func(ctx context.Context) (result farmwire.RunResult, finished bool, err error)
 }
 
 // Answer returns the septim machine, whose tree is `/farm/tree`, with the lease's missing dependencies.
 func (l endedLease) Answer() farmwire.LeaseAnswer {
-	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree", MissingDependencies: l.missing, MemoryRoomMB: l.roomMB}
+	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree", MissingDependencies: l.missing, MemoryRoomMB: l.roomMB, Alone: l.alone}
 }
 
 // Run writes the lease's output to output and returns its result, with true, or ends as the lease's end does.
@@ -206,6 +208,16 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				want := []gateslot.PackagePeak{{Package: "a", PeakMB: 70}, {Package: "b", PeakMB: 60}}
 				if !slices.Equal(got.record.PackagePeaks, want) || got.record.MissingPeaks != nil {
 					t.Errorf("peaks = %+v, missing %+v; want %+v and none missing", got.record.PackagePeaks, got.record.MissingPeaks, want)
+				}
+			},
+		},
+		{
+			name: "a run that had the farm alone is recorded so, with the threads it could use",
+			lease: endedLease{alone: true, result: farmwire.RunResult{Started: true, AllRan: true,
+				CPUs: farmwire.CPUs{Allowed: 24, Online: 32}}},
+			check: func(t *testing.T, got tierResult, _ string) {
+				if !got.record.FarmAlone || got.record.FarmCPUs.Allowed != 24 {
+					t.Errorf("farm alone = %t on %d threads; want true on 24", got.record.FarmAlone, got.record.FarmCPUs.Allowed)
 				}
 			},
 		},

@@ -436,6 +436,40 @@ func TestChooseMachine(t *testing.T) {
 			wantLocalRT: 14 * second, wantFarmRT: 18 * second, wantFarmWait: 25 * second,
 		},
 		{
+			name:     "ARequestThatWaitsForTheFarmAloneIsAheadWhateverThePriorities",
+			records:  slices.Concat(runs(local, "card", 3, 60), runs(farm, "card", 3, 50)),
+			priority: PriorityImplementer,
+			local:    LocalQueue{Slots: 1},
+			farm: &farmwire.QueueReport{Slots: 2, Queued: []farmwire.QueueHolder{
+				{Worktree: "/hub/other", Tier: "tier0", Slots: 1, ExpectedSeconds: 30},
+				{Worktree: "/hub/other", Tier: "tier2", Slots: 2, ExpectedSeconds: 100, Alone: true},
+				{Worktree: "/hub/other", Tier: "tier0", Slots: 1, ExpectedSeconds: 999},
+			}},
+			want: MachineLocal, wantLocal: 60 * second, wantFarm: 180 * second,
+			wantLocalRT: 60 * second, wantFarmRT: 50 * second, wantFarmWait: 130 * second,
+		},
+		{
+			name:     "ALandingPassesARequestThatWaitsForTheFarmAlone",
+			records:  slices.Concat(runs(local, "card", 3, 60), runs(farm, "card", 3, 50)),
+			priority: PriorityLockHolder,
+			local:    LocalQueue{Slots: 1},
+			farm: &farmwire.QueueReport{Slots: 2, Queued: []farmwire.QueueHolder{
+				{Worktree: "/hub/other", Tier: "tier2", Slots: 2, ExpectedSeconds: 100, Alone: true},
+			}},
+			want: MachineFarm, wantLocal: 60 * second, wantFarm: 50 * second, wantLocalRT: 60 * second, wantFarmRT: 50 * second,
+		},
+		{
+			name:    "FarmFirstBehindAnotherPeersRequestForTheFarmAloneWeighsItsWait",
+			records: slices.Concat(runs(local, "card", 3, 40), runs(farm, "card", 3, 50)),
+			local:   LocalQueue{Slots: 1},
+			farm: &farmwire.QueueReport{Slots: 2, Alone: &farmwire.AloneRun{
+				Peer: farm2, Tier: "tier2", Waiting: true, Since: ago(time.Second), ExpectedSeconds: 100,
+			}},
+			farmFirst: true, wantWaitDecided: true,
+			want: MachineLocal, wantLocal: 40 * second, wantFarm: 150 * second,
+			wantLocalRT: 40 * second, wantFarmRT: 50 * second, wantFarmWait: 100 * second,
+		},
+		{
 			name:    "FarmFirstUnderAFarmHoldWeighsTheFinishes",
 			records: slices.Concat(runs(local, "card", 3, 14), runs(farm, "card", 3, 18)),
 			local:   LocalQueue{Slots: 1}, farm: &farmwire.QueueReport{Slots: 1, Hold: "trim"}, farmFirst: true,

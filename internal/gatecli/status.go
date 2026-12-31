@@ -35,10 +35,11 @@ func statusCmd() *cobra.Command {
 It shows the hub's gate-slot pool: its slot count, whether a run that needs several slots holds the drain, which makes new single-slot runs wait even while a slot is free, and one entry per held slot with its slot number, host, worktree, site, tier, pid and when it was taken.
 Its waits list holds this worktree's runs that wait for slots, each with site, pid, start and host, the farm's machine for a run queued on the farm.
 Its farm object holds whether a farm listener is live, bind_cause when it could not bind, socket_cause when gate calls cannot reach it, and each connected farm's machine, slots and build_id.
-It also holds up, and when the farm is not up its reason with the way forward, and refused when a second farm was turned away.
+It also holds up, a reason with the way forward when not up, and refused when a second farm was turned away.
 A farm that is up adds its slots, its holders with host, worktree, tier, started and expected_seconds, and queue, the count of queued requests.
 When the farm reports them, it adds ram_root, its RAM root, with size_mb, free_mb and the bound_mb its caches keep within, as its last queue report read them.
 When the farm machine allows disk, it adds disk_root, the disk it keeps files on, with size_mb, free_mb, the bound_mb it keeps within and the held_mb it holds now.
+Its alone names any peer's run that has the farm to itself or waits to, and expected_end.
 A listener of more than one peer adds others, one entry per further peer with its peer, up and reason.
 A farm that takes no run of some language rows adds row_refusals, the cause of each by row, on the farm object or that peer's entry.
 The farm object's newest_run is the newest ended farm run of the past day that named its CPUs, on any peer, with its host, started, cpus_allowed and cpus_online.

@@ -68,6 +68,7 @@
 // Its slot count is the slots the caller's peer can take,
 // and its refusal says why the farm takes no new lease of that peer.
 // Its pool is the farm's whole slot count, which every peer's runs share.
+// It names the run of any peer that has the farm to itself, or waits to.
 // Every frame of a run carries its run id.
 //
 // A LeaseRequest names the language of the caller's runs and the dependencies its worktree names.

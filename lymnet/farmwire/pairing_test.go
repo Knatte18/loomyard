@@ -192,6 +192,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.LeaseAnswer{}, []string{
 				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_dependencies", "trees", "cpus,omitzero",
 				"storage,omitempty", "keeps_data,omitempty", "missing_data,omitempty", "memory_room_mb,omitempty",
+				"alone,omitempty",
 			}},
 			{farmwire.CPUs{}, []string{"allowed", "online", "in_wsl,omitempty"}},
 			{farmwire.TierCommand{}, []string{"line", "dir", "env,omitempty"}},
@@ -212,10 +213,12 @@ func TestDecodePairing(t *testing.T) {
 				"asked_file_missing,omitempty", "memory_peaks,omitempty",
 			}},
 			{farmwire.MemoryPeaks{}, []string{"dirs_mb,omitempty", "unnamed,omitempty", "tree_mb,omitempty", "missing,omitempty"}},
-			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
+			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds", "alone,omitempty"}},
+			{farmwire.AloneRun{}, []string{"peer", "hub", "tier", "waiting,omitempty", "since", "expected_seconds,omitempty"}},
 			{farmwire.QueueReport{}, []string{
 				"slots", "holders", "queued", "hold,omitempty", "refusal,omitempty", "row_refusals,omitempty", "pool,omitempty",
 				"ram_root_mb,omitempty", "ram_root_free_mb,omitempty", "ram_root_bound_mb,omitempty", "disk_root,omitempty",
+				"alone,omitempty",
 			}},
 			{farmwire.DiskRoot{}, []string{"size_mb", "free_mb", "bound_mb", "held_mb"}},
 			{farmwire.SocketMessage{}, []string{

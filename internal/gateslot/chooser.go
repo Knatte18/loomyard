@@ -317,7 +317,7 @@ func (p Placement) farmHasFreeSlots(report farmwire.QueueReport) bool {
 	queue := newSlotQueue(report.Slots)
 	for _, holder := range report.Holders {
 		// A holder past its expected end still holds its slots, so any run time marks them busy now.
-		queue.take(holder.Slots, time.Second)
+		queue.take(queueSlots(holder), time.Second)
 	}
 	return queue.startOf(p.Slots) == 0
 }
@@ -407,19 +407,58 @@ const NoSlotWait = 365 * 24 * time.Hour
 
 // queuedAhead returns the requests of report, a peer's queue report, that count as ahead of the run.
 // They are those of its priority or above, its own left out.
+// A request that waits to have the farm alone, and every request before that one, count too.
+// They do not for a run that holds a parent lock, nor for one whose own request already stands before that one.
 // For a farm-first run that already queues there, the requests behind its own in the grant order count for nothing.
 func (p Placement) queuedAhead(report farmwire.QueueReport) []farmwire.QueueHolder {
+	isOwn := func(queued farmwire.QueueHolder) bool { return queued.Worktree == p.Worktree && queued.Tier == p.Tier }
+	own := slices.IndexFunc(report.Queued, isOwn)
 	var ahead []farmwire.QueueHolder
-	for _, queued := range report.Queued {
-		own := queued.Worktree == p.Worktree && queued.Tier == p.Tier
-		if own && p.FarmFirst {
-			break
+	// barrier is the last request that waits to have the farm alone and that the run's request stands behind.
+	barrier := -1
+	if p.Priority < PriorityLockHolder {
+		if alone := report.Alone; waitsForAnotherPeer(report) && (own < 0 || alone.Since.Before(report.Queued[own].Since)) {
+			ahead = append(ahead, farmwire.QueueHolder{Tier: alone.Tier, ExpectedSeconds: alone.ExpectedSeconds, Alone: true})
 		}
-		if !own && queued.Priority >= int(p.Priority) {
+		for i, queued := range report.Queued {
+			if i == own {
+				break
+			}
+			if queued.Alone {
+				barrier = i
+			}
+		}
+	}
+	for i, queued := range report.Queued {
+		if isOwn(queued) {
+			if p.FarmFirst {
+				break
+			}
+			continue
+		}
+		if i <= barrier || queued.Priority >= int(p.Priority) {
 			ahead = append(ahead, queued)
 		}
 	}
 	return ahead
+}
+
+// waitsForAnotherPeer reports whether a run of another peer than the one report was sent to waits to have the farm alone.
+// The report's own requests may hold a later one.
+func waitsForAnotherPeer(report farmwire.QueueReport) bool {
+	return report.Alone != nil && report.Alone.Waiting &&
+		!slices.ContainsFunc(report.Queued, func(queued farmwire.QueueHolder) bool {
+			return queued.Alone && queued.Since.Equal(report.Alone.Since) && queued.Tier == report.Alone.Tier
+		})
+}
+
+// queueSlots returns the slot count entry takes in a slotQueue.
+// It is 0, every slot, for a run that has the farm alone, also when the farm's pool grew since its grant.
+func queueSlots(entry farmwire.QueueHolder) int {
+	if entry.Alone {
+		return 0
+	}
+	return entry.Slots
 }
 
 // farmWait returns how long the run is expected to wait for the slots of the farm whose queue report is report.
@@ -437,13 +476,13 @@ func (p Placement) farmWait(report farmwire.QueueReport) time.Duration {
 		if p.FarmFirst {
 			remaining = remaining.Abs()
 		}
-		queue.take(holder.Slots, max(remaining, 0))
+		queue.take(queueSlots(holder), max(remaining, 0))
 	}
 	if report.Hold != "" {
 		queue.holdUntilLastEnd()
 	}
 	for _, queued := range p.queuedAhead(report) {
-		queue.take(queued.Slots, time.Duration(queued.ExpectedSeconds)*time.Second)
+		queue.take(queueSlots(queued), time.Duration(queued.ExpectedSeconds)*time.Second)
 	}
 	return queue.startOf(p.Slots)
 }

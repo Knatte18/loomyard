@@ -65,6 +65,8 @@ type PeerRun struct {
 	Started time.Time `json:"started"`
 	// ExpectedSeconds is how long the sender expects the run to take; 0 when it named no figure.
 	ExpectedSeconds int `json:"expected_seconds,omitempty"`
+	// Alone says the run has the farm to itself; false in the record of an earlier build, which does not say.
+	Alone bool `json:"alone,omitempty"`
 }
 
 // Expected returns how long the sender expects the run to take, 0 when it named no figure.
@@ -161,6 +163,7 @@ func readPeerRuns(dir string) (record PeerRuns, live bool, err error) {
 // WatchLines renders status at now as the lines of a terminal view.
 // The first line says whether the farm runs.
 // Then stand the connected peers, unless status does not tell, and one line per run under a head line.
+// A run that has the farm to itself is named above them, with when it is expected to end.
 // readErr is why a status record was not read, nil when each was; its text follows the first line.
 // missing names the step the machine lacks before its farm can run, empty for none.
 // It stands under the first line while the farm does not run.
@@ -202,7 +205,22 @@ func WatchLines(status PeerStatus, readErr error, missing string, window bool, n
 	if len(status.Runs) == 0 {
 		return append(lines, "Nothing runs for another machine now.")
 	}
+	for _, run := range status.Runs {
+		if run.Alone {
+			lines = append(lines, aloneLine(run))
+		}
+	}
 	return append(lines, runRows(status.Runs, now)...)
+}
+
+// aloneLine names run, which has the farm to itself, and when it is expected to end.
+func aloneLine(run PeerRun) string {
+	end := "its sender names no expected end"
+	if run.ExpectedSeconds > 0 {
+		end = "it is expected to end at " + run.Started.Add(run.Expected()).Local().Format("15:04:05")
+	}
+	return fmt.Sprintf("The %s run of hub %s from %s has the farm alone, so every other run waits; %s.",
+		printable(run.Tier), printable(run.Hub), printable(run.Peer), end)
 }
 
 // runRows renders runs at now as the rows of a table under a head line.
@@ -383,7 +401,7 @@ func (s *scheduler) peerRuns() []PeerRun {
 		peer, hub := callerNames(held.key.caller)
 		runs = append(runs, PeerRun{
 			Peer: peer, Hub: hub, Tier: held.request.Tier, Slots: slices.Clone(held.numbers),
-			Started: held.since.UTC(), ExpectedSeconds: held.request.ExpectedSeconds,
+			Started: held.since.UTC(), ExpectedSeconds: held.request.ExpectedSeconds, Alone: held.alone(),
 		})
 	}
 	return runs

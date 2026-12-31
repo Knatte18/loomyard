@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // Priority orders the acquirers of gate slots.
@@ -35,7 +36,7 @@ const (
 	PriorityImplementer
 	// PriorityLockHolder is a gate call whose run holds a parent lock.
 	// Its landing moves the parent, which makes the gates of the runs queued behind that lock stale.
-	PriorityLockHolder
+	PriorityLockHolder Priority = farmwire.LockHolderPriority
 )
 
 // SlotPriority returns the priority a call of the gate key key takes its slots with.

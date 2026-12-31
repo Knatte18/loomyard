@@ -474,7 +474,9 @@ tiers:
     timeout_min: 120
 ```
 
-- `slots: all` waits for every running gate run and blocks every new one of the hub until the tier ends.
+- `slots: all` waits for every running gate run and blocks every new one until the tier ends:
+  the hub's on your machine, and every peer's on a farm.
+  See [running a benchmark alone](../guides/gate-farm.md#running-a-benchmark-alone).
 - `manual: true` keeps it out of `--upto`.
 - `carry: false` runs it whole under every scope form but explicit targets.
   A verify site's verified-tree record, explicit targets, a `covers` that names it

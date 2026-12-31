@@ -37,6 +37,8 @@ func TestFarmBar(t *testing.T) {
 		unpairedRow   = "a hub with no farm token stays local"
 		outsideHubRow = "a call outside a hub stays local"
 		unbuiltRow    = "a run of a project the build step leaves out stays local"
+		// everySlotRow opens the name of each row whose tier asks for every slot; any other row's tier asks for one.
+		everySlotRow = "a tier that asks for every slot "
 	)
 	farmOn := gateslot.FarmConfig{Enabled: true}
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
@@ -47,6 +49,7 @@ func TestFarmBar(t *testing.T) {
 	junit := gateslot.Tier{Counter: counterPytest, Results: resultsJUnit}
 	goJSON := gateslot.Tier{Counter: counterGoJSON}
 	noFarm := gateslot.Tier{Counter: counterGoJSON, NoFarm: true}
+	manual := gateslot.Tier{Counter: counterGoJSON, Manual: true}
 	farmHost := beamsetting.GateHostFarm
 	none := farmcore.PeerChoice{}
 
@@ -121,6 +124,11 @@ func TestFarmBar(t *testing.T) {
 		{"a tier kept off the farm goes on an upkeep call", on, nil, "", false, noFarm, 1, false, farmHost, "", "upkeep", false, 0, nil, none, "", false},
 		{"a tier kept off the farm stays local on an upkeep call whose --host is auto", on, nil, "", false, noFarm, 1, false, beamsetting.GateHostAuto, beamsetting.GateHostAuto, "upkeep", false, 0, nil, none,
 			`gate.tiers.tier0.farm is false, which only the call's own --host farm, or the "upkeep" gate key with no --host, overrides`, false},
+		{everySlotRow + "stays local while it is not manual, also when the call names the farm", on, nil, "", false, goJSON, 1, false, farmHost, farmHost, "", false, 0, nil, none,
+			"holds:way forward: set gate.tiers.tier0.slots to a count, or for a benchmark set gate.tiers.tier0.manual to true", true},
+		{everySlotRow + "goes on a direct call when it is manual", on, nil, "", false, manual, 1, false, "", "", "", false, 0, nil, none, "", false},
+		{everySlotRow + "stays local on a gate key's call though it is manual", on, nil, "", false, manual, 1, false, "", "", "finalize", false, 0, nil, none,
+			"holds:way forward: run the tier by a direct call, `lym gate test --tier 0 --host farm`", true},
 		{"a python hub whose worktree holds no uv.lock stays local", pythonHub, nil, "", false, junit, 1, false, "", "", "", false, 0, nil, none,
 			"the worktree holds no readable uv.lock (open {root}/uv.lock: no such file or directory), so the Python packages its runs need are unknown", false},
 		{"a worktree with an unread toolchain stays local naming the build step", pythonBuildHub, nil, "", false, junit, 1, false, "", "", "", false, 0, errors.New("no interpreter"), none,
@@ -156,6 +164,9 @@ func TestFarmBar(t *testing.T) {
 			// The call's reads of the toolchain are settled here, so no row starts a toolchain program.
 			exe.farmReads.of(farmLanguage(tt.cfg, tt.tier)).readToolchain = func(string) (farmwire.Toolchain, error) {
 				return farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, tt.toolchainErr
+			}
+			if !strings.HasPrefix(tt.name, everySlotRow) {
+				tt.tier.Slots = 1
 			}
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
 			if tt.name == unbuiltRow {

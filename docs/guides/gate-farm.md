@@ -395,6 +395,26 @@ lym config gate --layer machine --set farm.tier_parallel.<farm machine>.tier1=8
 
 The entry replaces that farm's whole tier mapping from the layer below, so set every tier you want for it.
 
+## Running a benchmark alone
+
+A benchmark can have a farm to itself, with every thread the farm's runs may use.
+Declare it as a [timing tier](../languages/dotnet-hub.md#a-timing-tier), and send it with a direct call:
+
+```
+lym gate test --wait --tier 2 --host farm -- <benchmark arguments>
+```
+
+- A farm takes `slots: all` only from a tier with `manual: true`, and never from a `--gate` call.
+  Any other such run stays on your machine, and a line says why.
+- The run starts once the runs ahead of it have ended.
+  No later run of any peer passes it, except a landing that holds a parent lock.
+- Until it ends, every other run waits, so set the tier's `timeout_min` with that in mind.
+  `lym gate status` and the farm window name the run and when it is expected to end.
+- The run's summary line then says `farm-alone threads <count>`.
+  Its run record holds the same as `farm_alone` and `farm_cpus`.
+- The farm's thread limit and gaming mode still apply.
+- Other work on the farm machine is not held back, so leave the machine alone meanwhile.
+
 ## Disk or RAM
 
 `farm.storage` says where a farm keeps a hub's caches and run files.

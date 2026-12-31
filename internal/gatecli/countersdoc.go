@@ -62,6 +62,7 @@
 // After each tier the verb prints a summary line to stderr.
 // It names the host the tier ran on, `host local` or `host farm:<machine>`, and a carried tier names none.
 // A run placed on a throttled farm machine adds `farm-throttled` after the host.
+// A run that had the farm to itself from start to end adds `farm-alone threads <count>`, the threads it could use.
 // `wait` is the tier's wait for its gate slots, also on a rerun.
 // `wall` is the run's own time without that wait; a farm run's `wall` includes the build it runs first.
 // Work done in the held slots before the command, such as a shared build, is no part of `wait`.

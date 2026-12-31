@@ -300,28 +300,72 @@ func TestScheduler(t *testing.T) {
 		}
 	})
 
-	t.Run("ASecondRequestWaitsForTheRelease", func(t *testing.T) {
+	const landing = farmwire.LockHolderPriority
+	type asked struct {
+		caller          string
+		slots, priority int
+	}
+	for _, tt := range []struct {
+		name string
+		// requests are the requests in the order they arrive, the first as run 1, to a pool of 2 slots.
+		requests []asked
+		// cancelled is the run whose request is cancelled once all arrived, 0 for none.
+		cancelled uint32
+		// want are the runs in the order they are granted, each once the one before it ended.
+		want []uint32
+	}{
+		{"ASecondRequestWaitsForTheRelease", []asked{{"a/hub", 2, 0}, {"b/hub", 2, 0}}, 0, []uint32{1, 2}},
+		{"AHigherPriorityPassesAnEarlierRequest", []asked{{"a/hub", 2, 0}, {"a/hub", 2, 0}, {"a/hub", 2, 1}}, 0, []uint32{1, 3, 2}},
+		{"NoLaterRequestOfAHigherPriorityPassesAWaitingWholePoolRequest",
+			[]asked{{"a/hub", 1, 0}, {"a/hub", 0, 0}, {"a/hub", 2, 0}, {"a/hub", 2, 1}, {"a/hub", 2, 1}}, 0, []uint32{1, 2, 4, 5, 3}},
+		{"NoLaterRequestOfAnotherPeerPassesAWaitingWholePoolRequest",
+			[]asked{{"a/hub", 1, 0}, {"a/hub", 0, 0}, {"b/hub", 1, 1}}, 0, []uint32{1, 2, 3}},
+		{"ALandingPassesAWaitingWholePoolRequest",
+			[]asked{{"a/hub", 2, 0}, {"a/hub", 0, 0}, {"b/hub", 2, 1}, {"b/hub", 2, landing}}, 0, []uint32{1, 4, 2, 3}},
+		{"ACancelledWholePoolRequestLeavesTheOthersInTheOrderOfTheirPriority",
+			[]asked{{"a/hub", 2, 0}, {"a/hub", 2, 0}, {"a/hub", 0, 0}, {"a/hub", 2, 1}}, 3, []uint32{1, 4, 2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s, log := schedulerOf(2, 8000, nil), &answerLog{}
+			for i, request := range tt.requests {
+				s.request(request.caller, farmwire.LeaseRequest{RunID: uint32(i + 1), Slots: request.slots, Priority: request.priority}, log.take)
+			}
+			if tt.cancelled != 0 {
+				s.cancel(tt.requests[tt.cancelled-1].caller, tt.cancelled)
+			}
+
+			for i, id := range tt.want {
+				checkGrants(t, log, tt.want[:i+1]...)
+				s.release(tt.requests[id-1].caller, id)
+			}
+		})
+	}
+
+	t.Run("AWholePoolRunHasTheFarmAloneUntilItEndsAndEveryPeerIsTold", func(t *testing.T) {
 		t.Parallel()
-		s, log := schedulerOf(1, 8000, nil), &answerLog{}
+		s, log := schedulerOf(2, 8000, nil), &answerLog{}
 		s.request("a/hub", farmwire.LeaseRequest{RunID: 1, Slots: 1}, log.take)
-		s.request("b/hub", farmwire.LeaseRequest{RunID: 2, Slots: 1}, log.take)
-		checkGrants(t, log, 1)
+		s.request("b/bench", farmwire.LeaseRequest{RunID: 2, Tier: "tier2", ExpectedSeconds: 90}, log.take)
+		want := farmwire.AloneRun{Peer: "b", Hub: "bench", Tier: "tier2", Waiting: true, Since: started, ExpectedSeconds: 90}
+		if got := s.report("a").Alone; got == nil || *got != want {
+			t.Errorf("report(a).Alone while the run waits = %+v; want %+v", got, want)
+		}
 
 		s.release("a/hub", 1)
+		s.resize(4)
+		s.request("a/hub", farmwire.LeaseRequest{RunID: 3, Slots: 1, Priority: landing}, log.take)
 
 		checkGrants(t, log, 1, 2)
-	})
-
-	t.Run("AHigherPriorityPassesAnEarlierRequest", func(t *testing.T) {
-		t.Parallel()
-		s, log := schedulerOf(1, 8000, nil), &answerLog{}
-		log.ask(s, 1, 1, 0)
-		log.ask(s, 2, 1, 0)
-		log.ask(s, 3, 1, 2)
-
-		s.release("hub", 1)
-
-		checkGrants(t, log, 1, 3)
+		want.Waiting = false
+		if got := s.report("a"); got.Alone == nil || *got.Alone != want || got.Slots != 0 {
+			t.Errorf("report(a) = %+v with %+v alone; want no free slot and %+v alone", got, got.Alone, want)
+		}
+		s.release("b/bench", 2)
+		checkGrants(t, log, 1, 2, 3)
+		if got := s.report("a").Alone; got != nil {
+			t.Errorf("report(a).Alone once the run ended = %+v; want none", got)
+		}
 	})
 
 	for _, tt := range []struct {
@@ -334,7 +378,7 @@ func TestScheduler(t *testing.T) {
 
 			log.ask(s, 1, tt.slots, 0)
 
-			want := farmwire.LeaseAnswer{RunID: 1, Granted: true, Slots: 2}
+			want := farmwire.LeaseAnswer{RunID: 1, Granted: true, Slots: 2, Alone: tt.slots == 0}
 			if len(log.answers) != 1 || !reflect.DeepEqual(log.answers[0], want) {
 				t.Errorf("answers = %+v; want %+v", log.answers, want)
 			}

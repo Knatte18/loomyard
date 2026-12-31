@@ -51,6 +51,9 @@
 // `refused` names a second farm the listener turned away, by its `machine`, `at` and `way_forward`.
 // With more than one peer, `others` holds one entry per further peer, with its `peer`, `up` and `reason`.
 // `row_refusals` says by language row why a farm takes no run of that row, on the object or a further peer's entry.
+// `alone` names the run of any peer that has the farm to itself or waits to, on the object or a further peer's entry.
+// It has its `peer`, `hub`, `tier`, `waiting` and `since`.
+// A run whose sender named an expected duration adds `expected_seconds`, and `expected_end` once it runs.
 // The top-level fields describe the first peer, and `farms` lists every connected farm.
 // `newest_run` is the exception:
 // it is the newest farm run of the past day that has ended and named its CPUs, on any peer.
@@ -59,6 +62,7 @@
 //
 // A tier of any counter kind may go to the farm.
 // Its run takes no `--copies` and no `-overlay` flag, and the tier does not set `gate.tiers.<tier>.memory_mb`.
+// A tier with `slots: all` goes only when it is `manual: true` and the call names no gate key.
 // A `vstest` tier, and one with `results: junit`, runs one invocation at most.
 // A farm run of a `vstest` tier writes TRX files where its command can, for the skip reasons alone;
 // its counts and failures come from the console output.

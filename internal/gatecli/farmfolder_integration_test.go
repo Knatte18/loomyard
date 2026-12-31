@@ -61,7 +61,7 @@ func TestAFarmRunIsJudgedByTheToolchainItsFolderPins(t *testing.T) {
 		root := t.TempDir()
 		filekit.WriteIn(t, root, "backend/rust-toolchain.toml", "[toolchain]\npath = \""+pinned+"\"\n")
 		exe := folderCall(t, "rust", root)
-		run := tierRun{tier: gateslot.Tier{Command: "cargo nextest run", Counter: counterNextest}, invocations: []invocation{{dir: "backend"}}}
+		run := tierRun{tier: gateslot.Tier{Command: "cargo nextest run", Counter: counterNextest, Slots: 1}, invocations: []invocation{{dir: "backend"}}}
 
 		got, err := exe.runToolchain(run)
 
@@ -94,7 +94,7 @@ func TestAFarmRunIsJudgedByTheToolchainItsFolderPins(t *testing.T) {
 		if _, err := exe.toolchainIn("dotnet", root); err != nil {
 			t.Fatalf("toolchainIn(the root) error = %v; want this machine's SDK", err)
 		}
-		run := tierRun{tier: gateslot.Tier{Command: "dotnet test", Counter: counterVSTest}, invocations: []invocation{{dir: "backend"}}}
+		run := tierRun{tier: gateslot.Tier{Command: "dotnet test", Counter: counterVSTest, Slots: 1}, invocations: []invocation{{dir: "backend"}}}
 
 		cause, printed := farmBar(exe.cfg, run, exe)
 
@@ -121,7 +121,7 @@ func TestAFarmRunIsJudgedByTheToolchainItsFolderPins(t *testing.T) {
 		if _, err := exe.toolchainIn("python", root); err != nil {
 			t.Skipf("this machine has no uv-managed CPython: %v", err)
 		}
-		run := tierRun{tier: gateslot.Tier{Command: ".venv/bin/pytest", Counter: counterPytest}, invocations: []invocation{{dir: "backend"}}}
+		run := tierRun{tier: gateslot.Tier{Command: ".venv/bin/pytest", Counter: counterPytest, Slots: 1}, invocations: []invocation{{dir: "backend"}}}
 
 		cause, printed := farmBar(exe.cfg, run, exe)
 
@@ -174,7 +174,7 @@ func TestAFarmRunStaysHereWhileGitIgnoresItsLockFile(t *testing.T) {
 			for name, content := range tt.files {
 				filekit.WriteIn(t, root, name, content)
 			}
-			run := tierRun{tier: gateslot.Tier{Command: tt.command}, invocations: make([]invocation, 1)}
+			run := tierRun{tier: gateslot.Tier{Command: tt.command, Slots: 1}, invocations: make([]invocation, 1)}
 			// Each cause is read by a call of its own, since a call reads it once.
 			farmCause := func() string {
 				exe := folderCall(t, tt.scoper, root)

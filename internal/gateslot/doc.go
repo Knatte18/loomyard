@@ -102,6 +102,7 @@
 // Only then does a weighing ask for the records older than HistoryMaxAge, through Placement.Retained.
 // On the farm it reads the queue report.
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
+// Any peer's request that waits to have the farm alone is ahead of every run but one of PriorityLockHolder.
 // The run waits on the earlier finish, the farm on a tie.
 // A run that already waits moves only when another machine's finish is earlier by at least a tenth.
 // A later peer takes a run from an earlier one only by the same tenth, so a tie inside it goes by machine name.
@@ -352,6 +353,7 @@
 // A farm attempt that judged no code has the outcome OutcomeNoVerdict.
 // One in which a Go toolchain program crashed also carries `toolchain_crash`, beside the farm machine it names.
 // One that failed since the farm lacks a dependency lists it under `farm_lacks`.
+// One that had the farm to itself from start to end carries `farm_alone`, beside the CPUs it could use in `farm_cpus`.
 // A record holds its run's budget findings and notices, and the launches of its budget re-run apart from Launches.
 // It also holds each package's measured cost and the packages that rose past their cost baseline.
 // It holds the most memory each package was read to hold too, or why there is no such value.

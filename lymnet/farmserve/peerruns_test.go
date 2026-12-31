@@ -107,6 +107,15 @@ func TestTheStatusRecordFollowsThePeersAndRunsAndRendersAsWatchLines(t *testing.
 	endNeveToo()
 	recorded(2)
 
+	sched.release(neve, 3)
+	sched.release(osl, 2)
+	recorded(0)
+	sched.request(osl, farmwire.LeaseRequest{RunID: 4, Tier: "tier2", ExpectedSeconds: 240}, ignore)
+	wantAlone := "The tier2 run of hub AB from osl46 has the farm alone, so every other run waits; it is expected to end at 10:04:00."
+	if got := lines(recorded(1)); !slices.Contains(got, wantAlone) {
+		t.Errorf("WatchLines() with a run that has the farm alone = %q; want the line %q", got, wantAlone)
+	}
+
 	end()
 	<-kept
 	if got := recorded(0).Refused; !slices.Equal(got, []farmwire.ReleaseRefusal{refused}) {

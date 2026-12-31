@@ -487,6 +487,7 @@ func TestFarmStatusOfARecord(t *testing.T) {
 	queueWithRoot := *queue
 	queueWithRoot.RAMRootMB, queueWithRoot.RAMRootFreeMB, queueWithRoot.RAMRootBoundMB = 32768, 9000, 8192
 	queueWithRoot.DiskRoot = &farmwire.DiskRoot{SizeMB: 1000000, FreeMB: 700000, BoundMB: 204800, HeldMB: 12000}
+	queueWithRoot.Alone = &farmwire.AloneRun{Peer: "neve", Hub: "AB", Tier: "tier2", Since: at, ExpectedSeconds: 90}
 	tests := []struct {
 		name   string
 		record farmlisten.State
@@ -538,8 +539,12 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			if tt.reason != "" {
 				return
 			}
-			var wantRAM, wantDisk any
+			var wantRAM, wantDisk, wantAlone any
 			if tt.record.Queue.RAMRootMB != 0 {
+				wantAlone = map[string]any{
+					"peer": "neve", "hub": "AB", "tier": "tier2", "waiting": false,
+					"since": "2026-12-03T12:00:00Z", "expected_seconds": 90, "expected_end": "2026-12-03T12:01:30Z",
+				}
 				wantRAM = map[string]any{"size_mb": int64(32768), "free_mb": int64(9000), "bound_mb": int64(8192)}
 				wantDisk = map[string]any{
 					"size_mb": int64(1000000), "free_mb": int64(700000), "bound_mb": int64(204800), "held_mb": int64(12000),
@@ -547,6 +552,9 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got["ram_root"], wantRAM) || !reflect.DeepEqual(got["disk_root"], wantDisk) {
 				t.Errorf("farmStatusOf() roots = %v and %v; want %v and %v", got["ram_root"], got["disk_root"], wantRAM, wantDisk)
+			}
+			if !reflect.DeepEqual(got["alone"], wantAlone) {
+				t.Errorf("farmStatusOf() alone = %v; want %v", got["alone"], wantAlone)
 			}
 			holders := got["holders"].([]map[string]any)
 			if got["queue"] != tt.wantQueue || got["slots"] != 2 || len(holders) != 1 ||

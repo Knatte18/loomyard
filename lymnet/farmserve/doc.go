@@ -377,6 +377,9 @@
 // One queue holds the slot requests of every caller, so the farm's slot count holds across them.
 // A request waits behind those of a higher priority and those of its own that arrived before it.
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
+// A request that names no slot count asks for the whole pool, and so to have the farm to itself.
+// While it waits, no later request passes it but one of farmwire.LockHolderPriority.
+// While it runs, no other run starts, also when the pool grows, and the grant tells its caller so.
 // A grant names the CPUs and the memory the farm's runs may take then, by which the caller sizes its run.
 // A farm with no RAM root refuses instead of granting.
 // The caches of the RAM root share one bound, which is DefaultCacheBoundMB by default.
@@ -434,6 +437,7 @@
 // Each caller is sent the queue's state when it connects, before any lease answer, and whenever it changes.
 // The state holds the caller's own holders and requests alone, and the slots it can take:
 // the farm's less those other peers' runs hold.
+// It names the run that has the farm to itself, or waits to, with its peer and hub, whoever's it is.
 // It also holds the farm's pool, and the refusal the policy gives the peer, empty while it is admitted.
 // A recheck of the policy sends a state only when that refusal, those slots or the pool changed.
 //
@@ -441,7 +445,7 @@
 //
 // The server writes a record of its connected peers and the runs that hold its slots at every change of either.
 // Each run carries the sending machine, its hub, the tier and the slot numbers.
-// It also carries the start and the sender's expected duration.
+// It also carries the start, the sender's expected duration and whether the run has the farm to itself.
 // The record names the serial of the release the server runs, the releases it refused and whether it takes an update.
 // It also says whether the disk root holds files of a peer.
 // The server weighs that anew after each look at its roots, and writes the record when the answer changed.

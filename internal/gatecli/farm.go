@@ -691,6 +691,7 @@ func heldFarmsStatus(farms []farmlisten.Farm, queue *farmwire.QueueReport) []map
 // A listener of more than one peer adds others, the state of each further peer's farm.
 // A farm that takes no lease of some language rows adds row_refusals to the object or to that peer's entry.
 // It holds the cause of each such row, by row.
+// A farm that one run has to itself, or that one waits to have, adds alone in the same place.
 func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 	farms := []map[string]any{}
 	if live {
@@ -709,6 +710,9 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 		}
 		if live && link.Queue != nil && len(link.Queue.RowRefusals) > 0 {
 			other["row_refusals"] = link.Queue.RowRefusals
+		}
+		if live && link.Queue != nil && link.Queue.Alone != nil {
+			other["alone"] = aloneStatus(*link.Queue.Alone)
 		}
 		others = append(others, other)
 	}
@@ -754,6 +758,9 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 		if record.Queue.Hold != "" {
 			status["hold"] = record.Queue.Hold
 		}
+		if record.Queue.Alone != nil {
+			status["alone"] = aloneStatus(*record.Queue.Alone)
+		}
 		if record.Queue.RAMRootMB > 0 {
 			ram := map[string]any{"size_mb": record.Queue.RAMRootMB, "free_mb": record.Queue.RAMRootFreeMB}
 			if record.Queue.RAMRootBoundMB > 0 {
@@ -768,6 +775,22 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 		}
 	}
 	status["slots"], status["holders"], status["queue"] = farmPool(farm, record.Queue), holders, queued
+	return status
+}
+
+// aloneStatus returns the status object of run, which has a farm to itself or waits to.
+// It names whose the run is, and since when it runs or waits.
+// The expected duration is left out when its sender named none, and the expected end also while the run waits.
+func aloneStatus(run farmwire.AloneRun) map[string]any {
+	status := map[string]any{
+		"peer": run.Peer, "hub": run.Hub, "tier": run.Tier, "waiting": run.Waiting, "since": run.Since.Format(time.RFC3339),
+	}
+	if run.ExpectedSeconds > 0 {
+		status["expected_seconds"] = run.ExpectedSeconds
+		if !run.Waiting {
+			status["expected_end"] = run.Since.Add(time.Duration(run.ExpectedSeconds) * time.Second).Format(time.RFC3339)
+		}
+	}
 	return status
 }
 
