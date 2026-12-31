@@ -134,6 +134,10 @@ type Spec struct {
 	// A new event or turn start drops the pending notice.
 	// The predicate must not block, since the run's wait stalls while it runs.
 	HoldDeferral func() bool `json:"-"`
+	// OnStrand, when set, is told each strand the start makes, with its saved run record and run directory.
+	// It is called before the wait for the provider's startup, so a caller can record the strand while it starts.
+	// A start that launches again calls it once per strand, and the strand told before is then gone.
+	OnStrand func(state RunState, runDir string) `json:"-"`
 	// Segment is the loom segment of the run's role.
 	// The segment's palette colors the strand's bar button and border.
 	// Validation does not inspect it.

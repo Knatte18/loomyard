@@ -123,6 +123,7 @@
 // the call's own tree's tests run any code on the farm, and the farm's sandbox is what bounds that code.
 // A call that closes its connection cancels its lease or run.
 // A gate call socket that cannot be listened on leaves the listener holding its farms with no such socket.
+// An accept that fails on it is tried again after a growing pause, until the listener ends.
 //
 // # Drain
 //

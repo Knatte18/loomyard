@@ -28,6 +28,9 @@ const ReportOutputLine = "its output:"
 // ReportOutsideAnyTestSuffix ends the package a failure report names as failed outside any test, before its colon.
 const ReportOutsideAnyTestSuffix = ", failed outside any test"
 
+// KilledBinaryLine is the output go test gives a package whose test binary SIGKILL ended.
+const KilledBinaryLine = "signal: killed"
+
 // ReportCutShortSuffix follows a package's import path in the line that says its tests did not all run.
 // The line stands indented under a run.
 // The package's test binary ended before its last test, as on a panic.
@@ -463,13 +466,14 @@ func TierFailureNames(log string) []string {
 
 // PackagesFailedOutsideTests returns the packages the first failure report in log names as failed outside any test.
 // Each comes once, in report order; a compile error of a package's tests is such a failure.
+// A package whose test binary was killed is left out, since the kill says nothing of the package's code.
 // A log with no report, and a report cut at its line cap past the last such line, name only what they hold.
 func PackagesFailedOutsideTests(log string) []string {
 	report, _ := parseFailureReport(log)
 	var packages []string
 	for _, run := range report.runs {
 		for _, entry := range run.entries {
-			if pkg, outside := entry.packageOutsideTests(); outside {
+			if pkg, outside := entry.packageOutsideTests(); outside && !slices.Contains(entry.output, KilledBinaryLine) {
 				packages = appendNew(packages, pkg)
 			}
 		}

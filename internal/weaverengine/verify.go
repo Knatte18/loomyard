@@ -428,6 +428,16 @@ func (s *fixerStore) Save(rec *gatefixer.Record) error {
 	return fmt.Errorf("weaver: no fixer %d is recorded to hold the strand %s", s.number, rec.StrandGUID)
 }
 
+// Discard clears the record of the fixer state the store's number names when it is the record of guid.
+func (s *fixerStore) Discard(guid string) error {
+	for _, fixer := range s.st.Fixers {
+		if fixer.Number == s.number && fixer.Record != nil && fixer.Record.StrandGUID == guid {
+			fixer.Record = nil
+		}
+	}
+	return nil
+}
+
 // fixerSpec renders the launch of one plan-level verify fixer.
 // Its prompt is the verify fixer body inside the shared fixer frame, told the findings and the journal path.
 // It runs on its rung's choice within the config's fixer timeout.

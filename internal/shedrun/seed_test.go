@@ -2,8 +2,10 @@ package shedrun
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -308,6 +310,32 @@ func TestWriteSeed_RefusesDisagreeingSeed(t *testing.T) {
 	} {
 		if err := WriteSeed(l, "params-run", incoming); !errors.Is(err, ErrDisagreeingSeed) {
 			t.Errorf("WriteSeed() with %s error = %v; want it to wrap ErrDisagreeingSeed", name, err)
+		}
+	}
+
+	// One round may miss an unlocked check and write, so the writers race over many runs.
+	const rounds, writers = 50, 8
+	for round := range rounds {
+		runID := fmt.Sprintf("raced-run-%d", round)
+		start, errs := make(chan struct{}), make(chan error, writers)
+		for writer := range writers {
+			go func() {
+				<-start
+				errs <- WriteSeed(l, runID, Seed{Recipe: RecipeTapestry, Driver: DriverGo, Params: map[string]string{"writer": strconv.Itoa(writer)}})
+			}()
+		}
+		close(start)
+		written := 0
+		for range writers {
+			switch err := <-errs; {
+			case err == nil:
+				written++
+			case !errors.Is(err, ErrDisagreeingSeed):
+				t.Errorf("concurrent WriteSeed(%s) = %v; want nil or a refusal wrapping ErrDisagreeingSeed", runID, err)
+			}
+		}
+		if written != 1 {
+			t.Fatalf("%d of %d concurrent writers of disagreeing seeds for %s succeeded; want exactly one", written, writers, runID)
 		}
 	}
 }

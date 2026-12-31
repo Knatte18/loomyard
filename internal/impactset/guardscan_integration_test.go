@@ -31,7 +31,7 @@ func TestModuleGuardTests_OverAModule(t *testing.T) {
 	writeRepoFile(t, moduleDir, "p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {}\n\n//lym:only upkeep\nfunc TestHeld(t *testing.T) {}\n")
 
 	t.Run("the guards of every package are keyed by directory", func(t *testing.T) {
-		got, err := ModuleGuardTests(moduleDir)
+		got, err := ModuleGuardTests(context.Background(), moduleDir)
 		if err != nil {
 			t.Fatalf("ModuleGuardTests() error = %v; want nil", err)
 		}
@@ -41,7 +41,7 @@ func TestModuleGuardTests_OverAModule(t *testing.T) {
 
 		// The new content has the old one's length, so only its bytes tell the two apart.
 		writeRepoFile(t, moduleDir, "g/g_test.go", "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestOther(t *testing.T) {}\n")
-		if got, err = ModuleGuardTests(moduleDir); err != nil || !slices.Equal(got["g"], []GuardTest{{Name: "TestOther", Tier: 0}}) {
+		if got, err = ModuleGuardTests(context.Background(), moduleDir); err != nil || !slices.Equal(got["g"], []GuardTest{{Name: "TestOther", Tier: 0}}) {
 			t.Errorf("ModuleGuardTests() after a rename = %v, %v; want {g: [{TestOther 0}]}", got, err)
 		}
 	})
@@ -63,7 +63,7 @@ func TestModuleGuardTests_OverAModule(t *testing.T) {
 			skipAsRoot(t)
 			permkit.Chmod(t, filepath.Join(moduleDir, "p", "p_test.go"), 0o000)
 
-			_, err := ModuleGuardTests(moduleDir)
+			_, err := ModuleGuardTests(context.Background(), moduleDir)
 			var scanErr *GuardScanError
 			if !errors.As(err, &scanErr) {
 				t.Fatalf("ModuleGuardTests() error = %v; want a *GuardScanError", err)
@@ -81,7 +81,7 @@ func TestModuleGuardTests_OverAModule(t *testing.T) {
 			writeRepoFile(t, moduleDir, "c/c.go", "package c\n")
 			permkit.Chmod(t, filepath.Join(moduleDir, "c"), 0o000)
 
-			_, err := ModuleGuardTests(moduleDir)
+			_, err := ModuleGuardTests(context.Background(), moduleDir)
 			if err == nil || IsGuardScanError(err) || !strings.Contains(err.Error(), moduleDir) || !strings.Contains(err.Error(), "open c:") {
 				t.Errorf("ModuleGuardTests() error = %v; want a plain error naming %s and c", err, moduleDir)
 			}
@@ -90,7 +90,7 @@ func TestModuleGuardTests_OverAModule(t *testing.T) {
 
 	t.Run("a directory with no go.mod is an error naming it", func(t *testing.T) {
 		bare := t.TempDir()
-		if _, err := ModuleGuardTests(bare); err == nil || !strings.Contains(err.Error(), bare) {
+		if _, err := ModuleGuardTests(context.Background(), bare); err == nil || !strings.Contains(err.Error(), bare) {
 			t.Errorf("ModuleGuardTests(%s) error = %v; want an error naming the directory", bare, err)
 		}
 	})

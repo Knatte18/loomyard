@@ -394,6 +394,20 @@ func TestCounters(t *testing.T) {
 			wantFailures:        []runFailure{{pkg: "example.com/p", lines: []string{"signal: killed"}, killed: true}},
 		},
 		{
+			name: "a package whose test binary was killed in the middle of a test says so in its own failure",
+			kind: "go-json",
+			writes: []string{strings.Join([]string{
+				goEvent("start", "", ""), goEvent("run", "TestA", ""), goEvent("output", "TestA", "signal: killed\n"),
+				goEvent("output", "", "FAIL\texample.com/p\t0.01s\n"), goEvent("fail", "", ""),
+			}, "\n") + "\n"},
+			wantOut:          "signal: killed\nFAIL\texample.com/p\t0.01s\n",
+			wantCounts:       tierCounts{discovered: 1},
+			wantStartedTests: 1, wantStartedBinaries: 1,
+			wantTestsRun:   map[string]int{"example.com/p": 1},
+			wantFailures:   []runFailure{{pkg: "example.com/p", lines: []string{"signal: killed"}, killed: true}},
+			wantUnfinished: map[string][]string{"example.com/p": {"TestA"}},
+		},
+		{
 			name: "a failed test whose name prefixes another failed test's name without a slash is still named",
 			kind: "go-json",
 			writes: []string{strings.Join([]string{

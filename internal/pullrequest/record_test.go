@@ -105,23 +105,23 @@ func TestStandingReviews(t *testing.T) {
 	tests := []struct {
 		name                 string
 		reviews              []*github.PullRequestReview
-		wantApproved         bool
+		wantApprovers        []string
 		wantChangesRequested bool
 	}{
-		{"None", nil, false, false},
-		{"ApprovalOfHead", []*github.PullRequestReview{review("a", "APPROVED", "h2")}, true, false},
-		{"LaterCommentKeepsApproval", []*github.PullRequestReview{review("a", "APPROVED", "h2"), review("a", "COMMENTED", "h2")}, true, false},
-		{"ApprovalOfOlderHeadIsNone", []*github.PullRequestReview{review("a", "APPROVED", "h1")}, false, false},
-		{"DismissedClearsChangeRequest", []*github.PullRequestReview{review("a", "CHANGES_REQUESTED", "h1"), review("a", "DISMISSED", "h1")}, false, false},
-		{"ChangeRequestBesideApproval", []*github.PullRequestReview{review("a", "APPROVED", "h2"), review("b", "CHANGES_REQUESTED", "h2")}, true, true},
-		{"LaterApprovalReplacesChangeRequest", []*github.PullRequestReview{review("a", "CHANGES_REQUESTED", "h1"), review("a", "APPROVED", "h2")}, true, false},
+		{"None", nil, nil, false},
+		{"ApprovalOfHead", []*github.PullRequestReview{review("b", "APPROVED", "h2"), review("a", "APPROVED", "h2")}, []string{"a", "b"}, false},
+		{"LaterCommentKeepsApproval", []*github.PullRequestReview{review("a", "APPROVED", "h2"), review("a", "COMMENTED", "h2")}, []string{"a"}, false},
+		{"ApprovalOfOlderHeadIsNone", []*github.PullRequestReview{review("a", "APPROVED", "h1")}, nil, false},
+		{"DismissedClearsChangeRequest", []*github.PullRequestReview{review("a", "CHANGES_REQUESTED", "h1"), review("a", "DISMISSED", "h1")}, nil, false},
+		{"ChangeRequestBesideApproval", []*github.PullRequestReview{review("a", "APPROVED", "h2"), review("b", "CHANGES_REQUESTED", "h2")}, []string{"a"}, true},
+		{"LaterApprovalReplacesChangeRequest", []*github.PullRequestReview{review("a", "CHANGES_REQUESTED", "h1"), review("a", "APPROVED", "h2")}, []string{"a"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			approved, changesRequested := standingReviews(tt.reviews, "h2")
-			if approved != tt.wantApproved || changesRequested != tt.wantChangesRequested {
-				t.Errorf("standingReviews() = approved %v, changesRequested %v; want %v, %v", approved, changesRequested, tt.wantApproved, tt.wantChangesRequested)
+			approvers, changesRequested := standingReviews(tt.reviews, "h2")
+			if !reflect.DeepEqual(approvers, tt.wantApprovers) || changesRequested != tt.wantChangesRequested {
+				t.Errorf("standingReviews() = approvers %q, changesRequested %v; want %q, %v", approvers, changesRequested, tt.wantApprovers, tt.wantChangesRequested)
 			}
 		})
 	}

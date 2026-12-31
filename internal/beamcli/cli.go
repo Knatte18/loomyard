@@ -167,8 +167,8 @@ func prStatusCmd() *cobra.Command {
 		Long: `Can be used to see what stands between a beam's pull request and its merge.
 
 Prints, for the pull request the beam <slug>'s landing record names, its state,
-draft, head, GitHub's mergeable_state, review approval, each required check of the
-parent branch with its conclusion, and mergeable_now: whether GitHub would merge
+draft, head, GitHub's mergeable_state, review approval (of an open pull request
+alone), each required check of the parent branch with its conclusion, and mergeable_now: whether GitHub would merge
 it now with the beam's head, else causes says why. A mergeable_state GitHub has not
 computed is read again for up to a minute first. "lym beam ready" judges by it;
 nothing changes.

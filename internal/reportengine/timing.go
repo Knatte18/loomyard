@@ -252,8 +252,8 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 // so its span closes at its own last stamp.
 // Any other branch whose slug opts.Live names is in flight;
 // any other is abandoned, left out with a finding.
-// A pair not seeded yet, or seeded to a recipe a report does not select, is left out silently,
-// and a record that does not decode is a finding.
+// A branch whose record does not decode is left out with a finding that says so, whether or not its pair is live.
+// A live pair not seeded yet, or seeded to a recipe a report does not select, is left out silently.
 // Each run's batten source comes from batten.
 func selectPairRuns(src Sources, opts TimingOptions, batten *battenIndex, findings *[]Finding) ([]RunRow, error) {
 	live := map[string]bool{}
@@ -289,14 +289,14 @@ func selectPairRuns(src Sources, opts TimingOptions, batten *battenIndex, findin
 		if err != nil {
 			return nil, err
 		}
+		if finding != nil {
+			*findings = append(*findings, *finding)
+			continue
+		}
 		selected := pair.read && slices.Contains(runRecipes, pair.seed.Recipe)
 		finished := selected && pair.status.State == shedengine.StateDone
 		if !live[slug] && !finished {
 			*findings = append(*findings, Finding{Tag: branch.Name, Error: "the branch has no archive tag at its tip and no live pair: left out as abandoned"})
-			continue
-		}
-		if finding != nil {
-			*findings = append(*findings, *finding)
 			continue
 		}
 		if !selected {

@@ -30,10 +30,12 @@ func ModuleMainPackages(ctx context.Context, moduleDir string) ([]string, error)
 	}
 	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-f", mainPackagesFormat, "./...")
 	cmd.Dir, cmd.Env = moduleDir, gocmdenv.LocalReadOnly(nil)
+	cmd.WaitDelay = goListPipeWait
 	logger.Info("impactset: spawning go list for the main packages", "dir", moduleDir)
 	output, err := cmd.Output()
 	logger.Info("impactset: go list for the main packages exited", "dir", moduleDir, "err", err)
-	if err != nil {
+	// ErrWaitDelay means go exited 0 and only a program it left behind still held the output.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			return nil, fmt.Errorf("impactset: list the main packages of %s: %w: %s", moduleDir, err, strings.TrimSpace(string(exitErr.Stderr)))

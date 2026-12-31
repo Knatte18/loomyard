@@ -509,6 +509,23 @@ func TestDecisionLock_SerializesRecordWriters(t *testing.T) {
 			},
 			want: "<!-- lym:carry-over Plan-Review -->",
 		},
+		{
+			name: "StoredRecordIsReadAndSeededAfterReplace",
+			write: func(_ *testing.T, path string, events *orderedEvents, waiting func()) error {
+				waiting()
+				record := runRecord{dir: filepath.Dir(path), path: path, supportLog: filepath.Join(filepath.Dir(path), "support-log.md")}
+				readStored := func() ([]byte, bool, error) {
+					current, err := os.ReadFile(path)
+					return append(current, "\nStored on the board.\n"...), true, err
+				}
+				_, err := seedStoredRecordLocked(record, readStored, func() error {
+					events.add("seed-commit")
+					return nil
+				})
+				return err
+			},
+			want: "Stored on the board.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

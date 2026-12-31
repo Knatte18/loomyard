@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -119,8 +120,10 @@ type Spec struct {
 // SpawnOrAttach returns the fixer strand a caller waits on, and whether this call spawned it.
 // A live record in store is attached to as it stands, and nothing is spawned.
 // Otherwise a stale reply file is removed, and a strand is started with the reply file as its only output file.
-// The strand is registered through deps.Register when set, and its record is saved in store before it is returned.
+// The strand's record is in store from before its provider's startup, so a caller that dies meanwhile leaves it live.
+// The record is saved again once the provider is up, and the strand is registered through deps.Register when set.
 // A start failure is returned wrapped as transient.
+// It leaves no live record, unless the strand the start recorded could not be stopped.
 // A run that cannot be resolved, a registration that fails or a record that cannot be saved stops the strand.
 // The call then returns the joined error, wrapped as transient, so no unrecorded or unregistered strand outlives it.
 // It refuses a spec.Role outside Roles, a wiring error.
@@ -139,6 +142,7 @@ func SpawnOrAttach(deps Deps, store Store, spec Spec) (*Record, bool, error) {
 		return nil, false, fmt.Errorf("gatefixer: remove the stale %s reply %s: %w", spec.Role, spec.ReplyPath, err)
 	}
 
+	starting := &startingFixer{deps: deps, store: store, spec: spec}
 	run, err := deps.Starter.Start(shuttleengine.Spec{
 		Prompt:       string(spec.Prompt),
 		PromptEngine: spec.PromptEngine,
@@ -150,42 +154,89 @@ func SpawnOrAttach(deps Deps, store Store, spec Spec) (*Record, bool, error) {
 		RowName:      spec.RowName,
 		Segment:      spec.Segment,
 		Timeout:      spec.Timeout,
+		OnStrand:     starting.record,
 	})
 	if err != nil {
-		return nil, false, markTransient(fmt.Errorf("gatefixer: start the %s: %w", spec.Role, err))
+		cause := fmt.Errorf("gatefixer: start the %s: %w", spec.Role, err)
+		if starting.guid != "" {
+			return nil, false, starting.abandon(starting.guid, cause)
+		}
+		return nil, false, markTransient(cause)
 	}
 	guid := run.StrandGUID()
 
 	runState, runDir, err := shuttleengine.FindRun(deps.ShuttleCfg, deps.AnchorRoot, guid)
 	if err != nil {
-		return nil, false, abandon(deps, guid, fmt.Errorf("gatefixer: resolve the spawned %s run: %w", spec.Role, err))
+		return nil, false, starting.abandon(guid, fmt.Errorf("gatefixer: resolve the spawned %s run: %w", spec.Role, err))
 	}
 	if deps.Register != nil {
 		if err := deps.Register(guid); err != nil {
-			return nil, false, abandon(deps, guid, fmt.Errorf("gatefixer: register the spawned %s: %w", spec.Role, err))
+			return nil, false, starting.abandon(guid, fmt.Errorf("gatefixer: register the spawned %s: %w", spec.Role, err))
 		}
 	}
-	rec := &Record{
-		StrandGUID:    guid,
-		SessionID:     runState.SessionID,
-		Engine:        runState.Engine,
-		SpawnedAt:     deps.Clock.Now().UTC().Format(time.RFC3339),
-		ShuttleRunDir: runDir,
-		EventsPath:    runState.EventsPath,
-		EventsOffset:  runState.PromptOffset,
-		ReportPath:    spec.ReportPath,
-		ReplyPath:     spec.ReplyPath,
-	}
+	rec := newRecord(deps, spec, runState, runDir)
 	if err := store.Save(rec); err != nil {
-		return nil, false, abandon(deps, guid, fmt.Errorf("gatefixer: save the spawned %s record: %w", spec.Role, err))
+		return nil, false, starting.abandon(guid, fmt.Errorf("gatefixer: save the spawned %s record: %w", spec.Role, err))
 	}
 	return rec, true, nil
 }
 
-// abandon stops the strand a failed spawn left live.
+// newRecord returns the live record of the fixer of spec whose shuttle run is state in runDir, spawned now.
+func newRecord(deps Deps, spec Spec, state shuttleengine.RunState, runDir string) *Record {
+	return &Record{
+		StrandGUID:    state.StrandGUID,
+		SessionID:     state.SessionID,
+		Engine:        state.Engine,
+		SpawnedAt:     deps.Clock.Now().UTC().Format(time.RFC3339),
+		ShuttleRunDir: runDir,
+		EventsPath:    state.EventsPath,
+		EventsOffset:  state.PromptOffset,
+		ReportPath:    spec.ReportPath,
+		ReplyPath:     spec.ReplyPath,
+	}
+}
+
+// startingFixer is a fixer whose provider is not up yet.
+// Its store holds a live record of at most one of its strands, the newest.
+type startingFixer struct {
+	deps  Deps
+	store Store
+	spec  Spec
+	// guid is the strand whose record the store holds, empty for none.
+	guid string
+}
+
+// record saves the live record of the strand state names, in place of that of an earlier strand of the same start.
+// A failed save is only logged.
+func (s *startingFixer) record(state shuttleengine.RunState, runDir string) {
+	s.discard()
+	if err := s.store.Save(newRecord(s.deps, s.spec, state, runDir)); err != nil {
+		logger.Warn("gatefixer: could not record the starting fixer", "strandGUID", state.StrandGUID, "error", err)
+		return
+	}
+	s.guid = state.StrandGUID
+}
+
+// discard drops the record the store holds of the start, if any.
+// A failure is only logged.
+func (s *startingFixer) discard() {
+	if s.guid == "" {
+		return
+	}
+	if err := s.store.Discard(s.guid); err != nil {
+		logger.Warn("gatefixer: could not drop the record of a fixer that did not start", "strandGUID", s.guid, "error", err)
+	}
+	s.guid = ""
+}
+
+// abandon stops the strand guid, which a failed spawn may have left live, and drops its record once it is stopped.
 // It returns cause joined with the stop's own error, wrapped as transient.
-func abandon(deps Deps, guid string, cause error) error {
-	return markTransient(errors.Join(cause, deps.Stopper.StopStrand(guid)))
+func (s *startingFixer) abandon(guid string, cause error) error {
+	stopErr := s.deps.Stopper.StopStrand(guid)
+	if stopErr == nil {
+		s.discard()
+	}
+	return markTransient(errors.Join(cause, stopErr))
 }
 
 // markTransient marks err as an agent start failure a single re-run may clear.

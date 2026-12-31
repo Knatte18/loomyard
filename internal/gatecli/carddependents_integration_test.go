@@ -26,7 +26,7 @@ func TestCardPackageReach(t *testing.T) {
 	guardsOf := func(sc scope) func(*testing.T, string, *bytes.Buffer) any {
 		return func(t *testing.T, root string, _ *bytes.Buffer) any {
 			t.Helper()
-			got, err := scanGuards(sc, root)
+			got, err := scanGuards(context.Background(), sc, root)
 			if err != nil {
 				t.Fatalf("scanGuards() error = %v", err)
 			}

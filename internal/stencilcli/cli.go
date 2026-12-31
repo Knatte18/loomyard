@@ -5,8 +5,10 @@
 package stencilcli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -226,7 +228,12 @@ type stencilInfo struct {
 	Path  string `json:"path"`
 	State string `json:"state"`
 	Kind  string `json:"kind"`
+	// Error says why the board copy cannot be read; it is empty in every state but stateUnreadable.
+	Error string `json:"error,omitempty"`
 }
+
+// stateUnreadable is the listed state of a board copy that stands on disk and cannot be read.
+const stateUnreadable = "unreadable"
 
 // listRegistryEntries returns one stencilInfo per known name in registry, tagged with kind.
 // Each row's board copy is read from baseDir.
@@ -242,12 +249,16 @@ func listRegistryEntries(baseDir string, registry stencilstore.Registry, kind st
 		onDisk, readErr := os.ReadFile(path)
 		exists := readErr == nil
 
-		list = append(list, stencilInfo{
+		entry := stencilInfo{
 			Name:  name,
 			Path:  path,
 			State: classifyLabel(stencilstore.Classify(onDisk, exists, shipped)),
 			Kind:  kind,
-		})
+		}
+		if !exists && !errors.Is(readErr, fs.ErrNotExist) {
+			entry.State, entry.Error = stateUnreadable, readErr.Error()
+		}
+		list = append(list, entry)
 	}
 	return list
 }

@@ -54,7 +54,8 @@ type Status struct {
 	Base string
 	// MergeCommit is the commit the merge left on Base, meaningful only for a merged pull request.
 	MergeCommit string
-	// Approved reports whether a reviewer's standing review approves HeadSHA.
+	// Approved reports whether the standing review of a reviewer who may push to the repository approves HeadSHA.
+	// It is false for a closed or merged pull request.
 	Approved bool
 	// ChangesRequested reports whether any reviewer's standing review requests changes.
 	ChangesRequested bool
@@ -213,6 +214,8 @@ func (c *Client) Edit(ctx context.Context, number int, text Text) error {
 
 // Status reads a pull request's state, with merged winning over closed, its branches and commits, title and body.
 // It reads the standing verdict across all its reviews.
+// An approval counts only from an account that may push to the repository, and a request for changes from any account.
+// Only an open pull request reads as approved.
 func (c *Client) Status(ctx context.Context, number int) (Status, error) {
 	pull, _, err := c.gh.PullRequests.Get(ctx, c.owner, c.repo, number)
 	if err != nil {
@@ -248,8 +251,34 @@ func (c *Client) Status(ctx context.Context, number int) (Status, error) {
 		}
 		opts.Page = resp.NextPage
 	}
-	status.Approved, status.ChangesRequested = standingReviews(reviews, status.HeadSHA)
+	approvers, changesRequested := standingReviews(reviews, status.HeadSHA)
+	status.ChangesRequested = changesRequested
+	if status.State != StateOpen {
+		return status, nil
+	}
+	if status.Approved, err = c.anyMayPush(ctx, approvers); err != nil {
+		return Status{}, fmt.Errorf("pullrequest: read who approved pull request #%d: %w", number, err)
+	}
 	return status, nil
+}
+
+// anyMayPush reports whether one of the accounts logins may push to the repository.
+// An account GitHub does not know may not.
+func (c *Client) anyMayPush(ctx context.Context, logins []string) (bool, error) {
+	for _, login := range logins {
+		level, resp, err := c.gh.Repositories.GetPermissionLevel(ctx, c.owner, c.repo, login)
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("read the permission of %s: %w", login, err)
+		}
+		// GitHub reports the maintain role as write.
+		if permission := level.GetPermission(); permission == "admin" || permission == "write" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Close posts one comment on a pull request, then closes it without merging.
@@ -473,10 +502,11 @@ func classifyRefusal(message string) RefusalKind {
 
 // standingReviews reads each reviewer's latest APPROVED, CHANGES_REQUESTED or DISMISSED review.
 // It ignores COMMENTED and PENDING reviews.
-// It reports whether a standing review approves the commit at head.
+// It returns the sorted logins of the reviewers whose standing review approves the commit at head.
+// A review whose account is gone names no login and approves nothing.
 // It reports whether any standing review requests changes.
 // The reviews must be in the order GitHub lists them, oldest first, so the last one from a reviewer is its latest.
-func standingReviews(reviews []*github.PullRequestReview, head string) (approved, changesRequested bool) {
+func standingReviews(reviews []*github.PullRequestReview, head string) (approvers []string, changesRequested bool) {
 	standing := map[string]*github.PullRequestReview{}
 	for _, review := range reviews {
 		switch review.GetState() {
@@ -484,13 +514,16 @@ func standingReviews(reviews []*github.PullRequestReview, head string) (approved
 			standing[review.GetUser().GetLogin()] = review
 		}
 	}
-	for _, review := range standing {
+	for login, review := range standing {
 		switch review.GetState() {
 		case "APPROVED":
-			approved = approved || review.GetCommitID() == head
+			if login != "" && review.GetCommitID() == head {
+				approvers = append(approvers, login)
+			}
 		case "CHANGES_REQUESTED":
 			changesRequested = true
 		}
 	}
-	return approved, changesRequested
+	slices.Sort(approvers)
+	return approvers, changesRequested
 }

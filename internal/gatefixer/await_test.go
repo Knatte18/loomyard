@@ -5,6 +5,7 @@ package gatefixer
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,6 +51,12 @@ func removeRunRecord(t *testing.T, rec *Record) {
 // stopped and interrupted.
 func markRunInterrupted(t *testing.T, rec *Record) {
 	t.Helper()
+	setRunRecordFields(t, rec, map[string]any{"outcome": "stopped", "interrupted": true})
+}
+
+// setRunRecordFields sets fields in rec's shuttle run record.
+func setRunRecordFields(t *testing.T, rec *Record, fields map[string]any) {
+	t.Helper()
 	path := filepath.Join(rec.ShuttleRunDir, "run.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -59,7 +66,7 @@ func markRunInterrupted(t *testing.T, rec *Record) {
 	if err := json.Unmarshal(data, &run); err != nil {
 		t.Fatalf("decode run record: %v", err)
 	}
-	run["outcome"], run["interrupted"] = "stopped", true
+	maps.Copy(run, fields)
 	data, err = json.Marshal(run)
 	if err != nil {
 		t.Fatalf("encode run record: %v", err)
@@ -115,6 +122,24 @@ func TestAwait(t *testing.T) {
 			},
 			wantStatus: StatusDone,
 			wantReply:  "fixed a",
+		},
+		{
+			// The start's lock is free once Start returned, so a pending mark reads as a cut-off start.
+			name: "CutOffStartOfALiveStrandIsInterrupted",
+			arrange: func(t *testing.T, _ *fixture, rec *Record) {
+				setRunRecordFields(t, rec, map[string]any{"startPending": true})
+			},
+			wantStatus: StatusDead,
+			wantReason: DeadReasonInterrupted,
+		},
+		{
+			name: "CutOffStartWithATurnEndIsInterruptedAndNotAsking",
+			arrange: func(t *testing.T, fx *fixture, rec *Record) {
+				setRunRecordFields(t, rec, map[string]any{"startPending": true})
+				appendTurnEnd(t, fx, rec)
+			},
+			wantStatus: StatusDead,
+			wantReason: DeadReasonInterrupted,
 		},
 		{
 			name:       "TurnEndWithoutReplyIsAsking",

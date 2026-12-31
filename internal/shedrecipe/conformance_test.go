@@ -156,6 +156,7 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("RecordWrite.ReadEntry", func(e *Env) { e.RecordWrite.ReadEntry = nil }),
 			envFailure("RecordWrite.ReadStored", func(e *Env) { e.RecordWrite.ReadStored = nil }),
 			envFailure("RecordWrite.Commit", func(e *Env) { e.RecordWrite.Commit = nil }),
+			envFailure("RecordWrite.LockRecord", func(e *Env) { e.RecordWrite.LockRecord = nil }),
 		}},
 		"RecordSeed": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
 			envFailure("RecordSeed.RecordPath", func(e *Env) { e.RecordSeed.RecordPath = "decision-record.md" }),
@@ -166,6 +167,7 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("RecordSeed.ReadStored", func(e *Env) { e.RecordSeed.ReadStored = nil }),
 			envFailure("RecordSeed.Commit", func(e *Env) { e.RecordSeed.Commit = nil }),
 			envFailure("RecordSeed.ReadSeed", func(e *Env) { e.RecordSeed.ReadSeed = nil }),
+			envFailure("RecordSeed.LockRecord", func(e *Env) { e.RecordSeed.LockRecord = nil }),
 		}},
 		"AheadCheck": {env: aheadCheckTestEnv, cfg: func(*testing.T, Env) Config { return aheadCheckTestConfig() }, failures: []constructionFailure{
 			envFailure("AheadCheck.RecordPath", func(e *Env) { e.AheadCheck.RecordPath = "plan-ahead.json" }),

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,6 +110,11 @@ func (s *memoryStore) Save(rec *Record) error {
 		}
 	}
 	s.records = append(s.records, rec)
+	return nil
+}
+
+func (s *memoryStore) Discard(guid string) error {
+	s.records = slices.DeleteFunc(s.records, func(rec *Record) bool { return rec.StrandGUID == guid })
 	return nil
 }
 

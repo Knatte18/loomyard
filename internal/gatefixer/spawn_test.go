@@ -43,8 +43,17 @@ func TestSpawnOrAttach(t *testing.T) {
 		if err := os.WriteFile(fx.replyPath, []byte("stale"), 0o644); err != nil {
 			t.Fatalf("seed stale reply: %v", err)
 		}
+		// A process that dies while the provider starts must leave its strand's record behind.
+		var liveWhileStarting *Record
+		fx.engine.StartupFn = func(string) shuttleengine.StartupState {
+			liveWhileStarting, _ = fx.store.Live()
+			return shuttleengine.StartupReady
+		}
 
 		rec := fx.spawn(t)
+		if liveWhileStarting == nil || liveWhileStarting.StrandGUID != rec.StrandGUID || liveWhileStarting.ReplyPath != fx.replyPath || liveWhileStarting.EventsPath != rec.EventsPath {
+			t.Errorf("live record while the provider started = %+v; want one of the strand %q with its reply and events", liveWhileStarting, rec.StrandGUID)
+		}
 		if _, err := os.Stat(fx.replyPath); !os.IsNotExist(err) {
 			t.Errorf("stat stale reply = %v; want it removed before the spawn", err)
 		}
@@ -92,7 +101,9 @@ func TestSpawnOrAttach(t *testing.T) {
 		name        string
 		arrange     func(t *testing.T, fx *fixture)
 		wantStopped bool
-		wantText    string
+		// wantRecorded is set when the failure leaves the strand's record live.
+		wantRecorded bool
+		wantText     string
 		// wantClass is the transient class the error carries.
 		wantClass shedengine.TransientClass
 	}{
@@ -101,6 +112,28 @@ func TestSpawnOrAttach(t *testing.T) {
 			arrange:   func(_ *testing.T, fx *fixture) { fx.starter.err = errors.New("provider never ready") },
 			wantText:  "provider never ready",
 			wantClass: shedengine.TransientAgentStart,
+		},
+		{
+			name: "ProviderThatNeverComesUpLeavesNoRecord",
+			arrange: func(_ *testing.T, fx *fixture) {
+				fx.starter.inner.SetClock(fx.clock)
+				fx.engine.StartupFn = func(string) shuttleengine.StartupState { return shuttleengine.StartupPending }
+			},
+			wantStopped: true,
+			wantText:    "start the",
+			wantClass:   shedengine.TransientAgentStart,
+		},
+		{
+			name: "FailedStartWhoseStopFailsKeepsTheRecord",
+			arrange: func(_ *testing.T, fx *fixture) {
+				fx.starter.inner.SetClock(fx.clock)
+				fx.engine.StartupFn = func(string) shuttleengine.StartupState { return shuttleengine.StartupPending }
+				fx.stopper.err = errors.New("pane will not die")
+			},
+			wantStopped:  true,
+			wantRecorded: true,
+			wantText:     "pane will not die",
+			wantClass:    shedengine.TransientAgentStart,
 		},
 		{
 			name: "SetupScreenStartIsNoTransient",
@@ -156,8 +189,9 @@ func TestSpawnOrAttach(t *testing.T) {
 			if len(fx.stopper.guids) != wantStops {
 				t.Errorf("stopped = %v; want %d stop", fx.stopper.guids, wantStops)
 			}
-			if len(fx.store.records) != 0 {
-				t.Errorf("store = %+v; want no record of a failed spawn", fx.store.records)
+			live, err := fx.store.Live()
+			if err != nil || (live != nil) != tt.wantRecorded {
+				t.Errorf("Live() = %+v, %v; want a live record %t", live, err, tt.wantRecorded)
 			}
 		})
 	}

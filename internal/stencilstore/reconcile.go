@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/stencil"
 )
@@ -298,7 +299,7 @@ func reconcileOne(path, name string, state State, onDisk, shipped []byte, mode M
 		}
 		return true, d.notice, nil
 	case actionRestamp:
-		if err := os.WriteFile(path, d.restamp, 0o644); err != nil {
+		if err := fsx.AtomicWriteInExistingDir(path, d.restamp, 0o644); err != nil {
 			return false, d.notice, fmt.Errorf("stencilstore: restamp stencil %q: %w", name, err)
 		}
 		return true, d.notice, nil
@@ -342,11 +343,12 @@ func logRefreshNotices(notices []refreshNotice, running string) {
 }
 
 // writeStamped writes shipped, stamped with hash and recording writer, to path, creating parent directories as needed.
+// A concurrent reader sees the old file or the new one, each whole.
 func writeStamped(path string, shipped []byte, hash string, writer Writer) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("stencilstore: create parent directory for %s: %w", path, err)
 	}
-	if err := os.WriteFile(path, ApplyWriter(ApplyStamp(shipped, hash), writer), 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, ApplyWriter(ApplyStamp(shipped, hash), writer), 0o644); err != nil {
 		return fmt.Errorf("stencilstore: write stencil at %s: %w", path, err)
 	}
 	return nil
@@ -365,7 +367,7 @@ func seedGitattributes(baseDir string) (bool, error) {
 	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		return false, fmt.Errorf("stencilstore: create stencils directory %s: %w", baseDir, err)
 	}
-	if err := os.WriteFile(path, []byte(gitattributesContent), 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, []byte(gitattributesContent), 0o644); err != nil {
 		return false, fmt.Errorf("stencilstore: write %s: %w", path, err)
 	}
 	return true, nil

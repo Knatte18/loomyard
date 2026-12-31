@@ -82,12 +82,6 @@ what is left of those was found and not filed.
   Outcome: every filed fault and every unfiled one shown is fixed; some rare shell spellings the report names still pass.
 - [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together.
   Outcome: every weakness shown is fixed; the suspicions the report lists were never shown.
-- [waits](bug-hunt-2026-12/waits.md) — where lym can wait or try again for ever.
-  Outcome: open; unfiled places stand, such as a farm listener that stops serving after one failed accept and child processes run with no deadline.
-- [hidden-failures](bug-hunt-2026-12/hidden-failures.md) — places where something went wrong or never ran and lym reports success, nothing or a wrong cause.
-  Outcome: open; seven unfiled faults stand, such as an unreadable test result file that is left out of the verdict.
-- [concurrent](bug-hunt-2026-12/concurrent.md) — faults that show when two processes, runs or machines touch the same thing at once.
-  Outcome: open; unfiled faults stand, such as a run's seed and its decision record, which are checked and then written without a lock.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the code cuts of 2026-12-28 removed or merged.
   Outcome: open; a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 - [data-races](bug-hunt-2027-01/data-races.md) — data races and tests that depend on order, from a run of every package under Go's race detector and two in shuffled order, with nine faults filed, two of them races in production code, and advice on a tier for race runs.

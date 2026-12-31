@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -113,6 +114,13 @@ func (s rowStore) Save(rec *Record) error {
 			}
 		}
 		return append(records, *rec), nil
+	})
+}
+
+// Discard removes the record of guid, so it spends none of the visit's fixer budget.
+func (s rowStore) Discard(guid string) error {
+	return s.update(func(records []Record) ([]Record, error) {
+		return slices.DeleteFunc(records, func(rec Record) bool { return rec.StrandGUID == guid }), nil
 	})
 }
 

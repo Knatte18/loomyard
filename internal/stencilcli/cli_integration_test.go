@@ -10,6 +10,7 @@ package stencilcli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,6 +160,7 @@ func stepDevBuildRefusesSync(t *testing.T, h *hubforge.Hub, worktree string) {
 
 // stepListAfterFirstSync runs the hub's first sync.
 // It asserts that list names every registered stencil and spec, and that every stencil is in the untouched state.
+// It then puts a directory in one copy's place for a while, and asserts that list calls that copy unreadable.
 func stepListAfterFirstSync(t *testing.T, h *hubforge.Hub, worktree string) {
 	if _, code, raw := runCLI(t, worktree, "sync"); code != 0 {
 		t.Fatalf("stencil sync = %d; want 0. output: %s", code, raw)
@@ -220,6 +222,28 @@ func stepListAfterFirstSync(t *testing.T, h *hubforge.Hub, worktree string) {
 		if _, ok := seen[name]; !ok {
 			t.Errorf("stencil list missing entry for spec %q", name)
 		}
+	}
+
+	path := stencilstore.Path(fabriclayout.StencilsDir(h.Path), registryNames[0])
+	aside := path + ".aside"
+	if err := os.Rename(path, aside); err != nil {
+		t.Fatalf("move a board copy aside: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := errors.Join(os.Remove(path), os.Rename(aside, path)); err != nil {
+			t.Errorf("put the board copy back: %v", err)
+		}
+	})
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatalf("put a directory in the board copy's place: %v", err)
+	}
+	env, code, raw = runCLI(t, worktree, "list")
+	if code != 0 {
+		t.Fatalf("stencil list over a copy that cannot be read = %d; want 0. output: %s", code, raw)
+	}
+	entry := diffAllEntry(t, env, registryNames[0])
+	if cause, _ := entry["error"].(string); entry["state"] != "unreadable" || cause == "" {
+		t.Errorf("list entry of a copy that cannot be read = %v; want the state %q with its cause", entry, "unreadable")
 	}
 }
 

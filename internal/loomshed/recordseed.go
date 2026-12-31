@@ -29,6 +29,8 @@ type RecordSeedDeps struct {
 	DiscussionDir string
 	// ReadStored returns the stored record; found is true only when the entry is flagged discussed and its file exists.
 	ReadStored func() (record []byte, found bool, err error)
+	// LockRecord takes the lock every writer of the record holds, waiting while another has it, and returns its release.
+	LockRecord func() (release func() error, err error)
 	// Commit commits the discussion directory.
 	// It is a no-op on a directory with no uncommitted change.
 	Commit func() error
@@ -67,6 +69,7 @@ func NewRecordSeed(name string, deps RecordSeedDeps) shedengine.ShedProducer {
 			SupportLogPath: deps.SupportLogPath,
 			DiscussionDir:  deps.DiscussionDir,
 			ReadStored:     deps.ReadStored,
+			LockRecord:     deps.LockRecord,
 			Commit:         deps.Commit,
 		},
 		noStoredReason: func() (string, error) { return recordSeedStuckReason(deps) },

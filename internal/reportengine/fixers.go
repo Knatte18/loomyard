@@ -43,7 +43,7 @@ type FixerTally struct {
 	Done int `json:"done"`
 	Dead int `json:"dead"`
 	// Timeouts counts the dead fixers whose timeout passed.
-	// Interrupted counts those a machine stop or a killed pane ended.
+	// Interrupted counts those a machine stop, a killed pane or a cut-off start ended.
 	Timeouts    int `json:"timeouts"`
 	Interrupted int `json:"interrupted"`
 	// Passed counts the episodes the gate passed over afterwards.

@@ -36,6 +36,7 @@ func newRecordSeedFixture(t *testing.T, stored []byte, discussionRow string) *re
 		SupportLogPath: filepath.Join(dir, "support-log.md"),
 		DiscussionDir:  dir,
 		ReadStored:     func() ([]byte, bool, error) { return stored, stored != nil, nil },
+		LockRecord:     func() (func() error, error) { return func() error { return nil }, nil },
 		Commit: func() error {
 			fixture.commits++
 			return nil

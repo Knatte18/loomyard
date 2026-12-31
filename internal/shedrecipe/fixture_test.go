@@ -343,6 +343,7 @@ func newTestEnv(t *testing.T) Env {
 			DiscussionDir:  dir,
 			ReadEntry:      func() (loomshed.BoardEntry, bool, error) { return loomshed.BoardEntry{Title: "A task"}, true, nil },
 			ReadStored:     func() ([]byte, bool, error) { return nil, false, nil },
+			LockRecord:     func() (func() error, error) { return func() error { return nil }, nil },
 			Commit:         func() error { return nil },
 		},
 		RecordSeed: loomshed.RecordSeedDeps{
@@ -350,6 +351,7 @@ func newTestEnv(t *testing.T) Env {
 			SupportLogPath: filepath.Join(dir, "support-log.md"),
 			DiscussionDir:  dir,
 			ReadStored:     func() ([]byte, bool, error) { return nil, false, nil },
+			LockRecord:     func() (func() error, error) { return func() error { return nil }, nil },
 			Commit:         func() error { return nil },
 			Slug:           "test-slug",
 			SeedPath:       filepath.Join(dir, "seed.json"),

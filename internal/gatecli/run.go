@@ -190,11 +190,12 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		if sc.guardDir, err = guardScanDir(cfg, request, sc); err != nil {
 			return refuseScope(out, err)
 		}
-		if sc, err = scanGuards(sc, request.root); err != nil {
-			return refuseScope(out, err)
-		}
+		sc, err = scanGuards(preCtx, sc, request.root)
 		if refusal := preTierExpiry(preCtx, runCtx, request, "scanning the guard tests"); refusal != "" {
 			return output.Err(out, refusal)
+		}
+		if err != nil {
+			return refuseScope(out, err)
 		}
 	}
 	// A marked scope's guards are already the call's own tests per directory.

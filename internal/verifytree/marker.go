@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
@@ -64,14 +65,15 @@ func ReadMarker(path string) (Marker, bool, error) {
 	return m, true, nil
 }
 
-// writeMarker writes m to path, with the start time of the process m.PID names.
+// writeMarker replaces the marker at path with m, with the start time of the process m.PID names.
+// A concurrent reader sees the old marker or the new one, each whole.
 func writeMarker(path string, m Marker) error {
 	m.StartTime, _ = proc.StartReading(m.PID)
 	data, err := yaml.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("verifytree: encode marker: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, data, 0o644); err != nil {
 		return fmt.Errorf("verifytree: write marker %s: %w", path, err)
 	}
 	return nil

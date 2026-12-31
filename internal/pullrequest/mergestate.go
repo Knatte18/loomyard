@@ -38,7 +38,8 @@ type MergeState struct {
 	Head string
 	// MergeableState is GitHub's mergeable_state of the pull request.
 	MergeableState string
-	// Approved reports whether a standing review approves Head.
+	// Approved reports whether the standing review of a reviewer who may push to the repository approves Head.
+	// It is false for a closed or merged pull request.
 	Approved bool
 	// Checks are the required checks of the base branch, each with its conclusion at Head.
 	Checks []Check

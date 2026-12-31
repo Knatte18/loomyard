@@ -1,6 +1,7 @@
 //go:build !windows
 
 // start_integration_test.go covers how `lym machine start` hands placed windows to a built lym's placement child.
+// It also covers that the wait for a `lym beam start` child ends though a program it left behind holds its output.
 // With a real hub and a recorded KDE session, the child's PATH reaches no desktop, so placement fails and settles entries.
 // That PATH links POSIX tools, so Windows is left out.
 
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/testkit/kdekit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -85,6 +88,33 @@ func recordedSessionOpener(t *testing.T, konsole string) func(dir, title, lymPat
 	launcher := termwindow.Konsole(konsole)
 	return func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error) {
 		return session.OpenWindow(launcher, dir, title, lymPath, arm)
+	}
+}
+
+func TestRunBeamStartDoesNotWaitForAProgramItsChildLeft(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		content, _ := os.ReadFile(filepath.Join(dir, "left-pid"))
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(content))); err == nil {
+			_ = proc.KillPID(pid)
+		}
+	})
+	script := `echo '{"ok":true,"result":{"beams":[{"worktree":"pay"}]}}'` + "\nsleep 120 &\necho $! > left-pid\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "child.sh"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	began := time.Now()
+	entries, err := runBeamStart("sh", dir, []string{"child.sh"})
+
+	if took := time.Since(began); took >= time.Minute {
+		t.Errorf("runBeamStart() took %v; want it back before the left program ends", took)
+	}
+	if err != nil || len(entries) != 1 || entries[0].Worktree != "pay" {
+		t.Errorf("runBeamStart() = %+v, %v; want the entry of pay and nil", entries, err)
 	}
 }
 

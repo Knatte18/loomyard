@@ -22,7 +22,10 @@
 //
 // SpawnOrAttach attaches to the live record a Store holds.
 // Otherwise it spawns a strand whose only output file is the reply file.
+// The strand is recorded before its provider's startup, so a process that dies meanwhile leaves a live record.
+// A later call then waits for that fixer or stops it, and one whose start was cut off reads as interrupted.
 // No fixer outlives its call unrecorded.
+// A start that fails leaves no live record, unless its strand could not be stopped.
 // Await waits, for a bounded time, for the strand to be done or dead.
 // Registrar builds the Deps.Register seam that registers a fixer's pane process,
 // so that ending its run also stops the fixer.

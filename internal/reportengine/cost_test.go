@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -241,6 +242,20 @@ func TestComputeCost(t *testing.T) {
 				motifRun(w, "j2", 60, motifUsage("2.0", 1, false))
 			},
 			want: []CostCell{{Recipe: "motif", Profile: "p", Runs: 1, MeanUSD: figure(2), MeanHours: figure(1)}},
+		},
+		{
+			// The run's wait record does not decode, so its hours may count waits; a pair still open gives no finding.
+			name:    "AFindingOfTheTimingBehindTheHoursIsReported",
+			minRuns: 1,
+			build: func(w *world) {
+				waits := map[string]string{path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName): "{"}
+				usage := usageFiles(map[string]string{"a": sessionText("10", time.Time{}, time.Time{})}, runText("tapestry", "p", false), landedText(60, 40))
+				w.taggedRun("n1", "sha-n1", 15, seedStartedAt(at(10)), []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(11))}, mergeFiles(usage, waits))
+				status := statusJSON(w.t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NamePreflight})
+				w.pairBranch("open", "p1", at(198), seedStartedAt(at(198)), status, nil)
+			},
+			want:         []CostCell{{Recipe: "tapestry", Profile: "p", Runs: 1, MeanUSD: figure(10), MeanHours: figure(1)}},
+			wantFindings: []string{tag("n1")},
 		},
 		{name: "SpendSplitsByRoleAndModel", minRuns: 1, build: buildRoleAndModelSpend, check: checkRoleAndModelSpend},
 	}

@@ -13,6 +13,7 @@
 //
 // WriteSeed stamps `started_at`, the RFC 3339 UTC time the run was seeded, when the seed has none.
 // It keeps a given stamp, so a re-written agreeing seed keeps its original stamp.
+// It holds the seed's lock from its check for a seed through its write, so no writer replaces another's seed.
 //
 // A seed decodes with any key this binary does not know, and an agreeing WriteSeed leaves the file as it is.
 // A run's parent is resolved at use from the pair's origin record alone.

@@ -20,8 +20,9 @@ const (
 	DeadReasonTimeout = "timeout"
 	// DeadReasonDied is a fixer whose strand is gone.
 	DeadReasonDied = "died"
-	// DeadReasonInterrupted is a fixer whose strand is gone and whose shuttle run lym recorded as interrupted.
-	// A machine stop or a killed pane leaves a run recorded that way.
+	// DeadReasonInterrupted is a fixer whose start was cut off.
+	// It is also one whose strand is gone and whose shuttle run lym recorded as interrupted.
+	// A machine stop or a killed pane leaves a run recorded as interrupted.
 	DeadReasonInterrupted = "interrupted"
 )
 
@@ -45,7 +46,8 @@ type Record struct {
 	// SessionID and Engine identify the fixer's session and the engine it ran under.
 	SessionID string `json:"sessionId,omitempty"`
 	Engine    string `json:"engine,omitempty"`
-	// SpawnedAt is the spawn time in RFC 3339, from which the timeout runs.
+	// SpawnedAt is the time in RFC 3339 from which the timeout runs.
+	// It is when the strand was made, and once the provider is up, when it came up.
 	SpawnedAt string `json:"spawnedAt"`
 	// ShuttleRunDir is the fixer's shuttle run directory, removed once the fixer is done.
 	ShuttleRunDir string `json:"shuttleRunDir,omitempty"`
@@ -73,4 +75,7 @@ type Store interface {
 	Live() (*Record, error)
 	// Save appends rec, or rewrites the record of rec.StrandGUID.
 	Save(rec *Record) error
+	// Discard drops the record of the strand guid, whose start failed, so that it is never live again.
+	// A store with no such record stays as it is.
+	Discard(guid string) error
 }

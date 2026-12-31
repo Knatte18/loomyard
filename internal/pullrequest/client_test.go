@@ -26,6 +26,8 @@ import (
 const (
 	pullsPath = "/repos/owner/repo/pulls"
 	rulesPath = "/repos/owner/repo/rules/branches"
+	// collaboratorsPath is where GitHub answers what an account may do in the repository.
+	collaboratorsPath = "/repos/owner/repo/collaborators"
 )
 
 // capturedRequest is one request the scripted server received.
@@ -116,8 +118,25 @@ func (s *scriptedServer) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Link", fmt.Sprintf(`<%s%s/1/reviews?page=2>; rel="next"`, s.URL, pullsPath))
 		reply(200, `[{"user": {"login": "a"}, "state": "APPROVED", "commit_id": "h1"}]`)
-	case "GET " + pullsPath + "/2/reviews", "GET " + pullsPath + "/3/reviews":
+	case "GET " + pullsPath + "/2/reviews":
+		// The merged pull request is approved by the account whose permission GitHub refuses to tell.
+		reply(200, `[{"user": {"login": "unreadable"}, "state": "APPROVED", "commit_id": "h2"}]`)
+	case "GET " + pullsPath + "/3/reviews":
 		reply(200, `[]`)
+	case "GET " + pullsPath + "/8":
+		reply(200, `{"state": "open", "head": {"sha": "h8"}}`)
+	case "GET " + pullsPath + "/8/reviews":
+		reply(200, `[{"user": {"login": "reader"}, "state": "APPROVED", "commit_id": "h8"}, {"user": {"login": "unknown"}, "state": "APPROVED", "commit_id": "h8"}]`)
+	case "GET " + pullsPath + "/15":
+		reply(200, `{"state": "open", "head": {"sha": "h15"}}`)
+	case "GET " + pullsPath + "/15/reviews":
+		reply(200, `[{"user": {"login": "unreadable"}, "state": "APPROVED", "commit_id": "h15"}]`)
+	case "GET " + collaboratorsPath + "/a/permission":
+		reply(200, `{"permission": "write"}`)
+	case "GET " + collaboratorsPath + "/reader/permission":
+		reply(200, `{"permission": "read"}`)
+	case "GET " + collaboratorsPath + "/unreadable/permission":
+		reply(403, `{"message": "Resource not accessible by integration"}`)
 	case "PUT " + pullsPath + "/10/merge":
 		reply(405, `{"message": "Squash merges are not allowed on this repository."}`)
 	case "PUT " + pullsPath + "/11/merge":
@@ -373,12 +392,17 @@ func TestClient_Calls(t *testing.T) {
 			{2, pullrequest.Status{State: pullrequest.StateMerged, HeadSHA: "h2", Base: "main", MergeCommit: "m2"}},
 			{3, pullrequest.Status{State: pullrequest.StateClosed, HeadSHA: "h3"}},
 			{6, pullrequest.Status{State: pullrequest.StateOpen, HeadSHA: "h6", Draft: true, MergeableState: "draft"}},
+			// One approver may only read the repository, and GitHub does not know the other.
+			{8, pullrequest.Status{State: pullrequest.StateOpen, HeadSHA: "h8"}},
 		}
 		for _, tt := range tests {
 			got, err := client.Status(ctx, tt.number)
 			if err != nil || got != tt.want {
 				t.Errorf("Status(%d) = %+v, %v; want %+v", tt.number, got, err, tt.want)
 			}
+		}
+		if got, err := client.Status(ctx, 15); err == nil || !strings.Contains(err.Error(), "unreadable") {
+			t.Errorf("Status(15) = %+v, %v; want an error naming the approver whose permission GitHub refused to tell", got, err)
 		}
 	})
 

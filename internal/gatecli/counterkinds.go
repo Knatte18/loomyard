@@ -151,9 +151,8 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			if dir == "" {
 				return
 			}
-			if results, read := readTRXResults(dir); read {
-				c.(*vstestCounter).addToolSkips(results.toolSkips)
-			}
+			results, _ := readTRXResults(dir)
+			c.(*vstestCounter).addToolSkips(results.toolSkips)
 		},
 		ownedResultsWord: vstestOwnedResultsWord,
 		startInvocation:  func(c counter) { c.(*vstestCounter).startInvocation() },
@@ -161,9 +160,14 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			if dir == "" {
 				return exit
 			}
-			if results, read := readTRXResults(dir); read {
-				c.(*vstestCounter).replaceInvocation(results)
+			vstest := c.(*vstestCounter)
+			results, read := readTRXResults(dir)
+			if read {
+				vstest.replaceInvocation(results)
+				return exit
 			}
+			vstest.addToolSkips(results.toolSkips)
+			vstest.addRunMessages(results.runMessages)
 			return exit
 		},
 		runMessages: func(c counter, tier string) []string {

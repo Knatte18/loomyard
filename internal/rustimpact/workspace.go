@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/tentrun"
@@ -20,6 +21,9 @@ import (
 
 // cargoProgram is the program whose metadata subcommand lists a workspace's members.
 const cargoProgram = "cargo"
+
+// cargoPipeWait bounds the wait for cargo's output once cargo has ended.
+const cargoPipeWait = 2 * time.Second
 
 // Workspace is a Cargo workspace as the derivation reads it.
 type Workspace struct {
@@ -124,10 +128,16 @@ func readMetadata(ctx context.Context, tent *tentrun.Tent, runDir string) (cargo
 	var output, complaints bytes.Buffer
 	cmd := exec.CommandContext(ctx, cargoProgram, "metadata", "--format-version", "1", "--no-deps", "--offline")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = runDir, &output, &complaints
+	cmd.WaitDelay = cargoPipeWait
 	logger.Info("rustimpact: spawning cargo metadata", "dir", runDir)
 	stay, err := tent.Enter(ctx, cmd)
 	if err == nil {
-		err = stay.End(cmd.Run())
+		runErr := cmd.Run()
+		// ErrWaitDelay means cargo exited 0 and only a program it left behind still held the output.
+		if errors.Is(runErr, exec.ErrWaitDelay) {
+			runErr = nil
+		}
+		err = stay.End(runErr)
 	}
 	logger.Info("rustimpact: cargo metadata exited", "dir", runDir, "err", err)
 	if err != nil {

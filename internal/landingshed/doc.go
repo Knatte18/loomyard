@@ -20,7 +20,7 @@
 // The session runs under the publish shell guard: it cannot push, merge, close or open a pull request.
 // The guard also refuses it a raw read of comments.
 // It reads them with `lym loom pr-comments`, which hands it the comments of accounts the hub does not trust as data.
-// The wait ends on an approval or a merge on GitHub, or on `lym loom pr-continue`.
+// The wait ends on a merge on GitHub or an approval from an account that may push, or on `lym loom pr-continue`.
 // The session or an orch runs that verb on the operator's word.
 // A wait on the pull request has no timeout.
 // A session that ends while the review is open halts the row, and `lym loom resume` resumes it.
@@ -101,6 +101,7 @@
 // keeps the lock and gates the same tree again until a call judges code.
 // It runs no fixer and spends no attempt, and no run lands ahead of the holder.
 // The orchestrator gets one notice after the first pause of the outage, since nothing halts.
+// A notice that cannot be sent is tried again after the next pause.
 // After a wake of the machine that notice waits out a grace, since the farm may only be reconnecting.
 // A record of the lock that no longer names the run after such a wait halts the row.
 // So does a `lym loom pause --after` naming Finalize, which is read all through the wait.

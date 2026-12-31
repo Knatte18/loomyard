@@ -294,6 +294,16 @@ func TestJudgeRedFirst_ReadsTheRunsExitCodeAndFailureReport(t *testing.T) {
 			captured: report("  " + pkg + gateslot.ReportOutsideAnyTestSuffix + ":"),
 			want:     redFirstVerdict{outcome: redFirstRed, red: []testreach.ChangedTest{clamp, scale}},
 		},
+		{
+			name: "APackageWhoseTestBinaryWasKilledJudgedNone", exitCode: 1,
+			captured: report("  "+pkg+gateslot.ReportOutsideAnyTestSuffix+":", "    signal: killed"),
+			want:     redFirstVerdict{outcome: redFirstUnjudged},
+		},
+		{
+			name: "ATestThatFailedBesideAKilledTestBinaryIsRed", exitCode: 1,
+			captured: report("  "+pkg+gateslot.ReportOutsideAnyTestSuffix+":", "    signal: killed", "  "+other.Package+" TestRun:"),
+			want:     redFirstVerdict{outcome: redFirstRed, red: []testreach.ChangedTest{other}},
+		},
 		{name: "ARunWithNoReportJudgedNone", exitCode: 1, captured: "timeout\n", want: redFirstVerdict{outcome: redFirstUnjudged}},
 		{
 			name: "AFailureOfAnotherTestJudgedNone", exitCode: 1,

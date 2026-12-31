@@ -1135,12 +1135,18 @@ func TestComputeTiming(t *testing.T) {
 			setup: func(w *world) {
 				status := statusJSON(w.t, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: loomshed.NamePreflight})
 				w.pairBranch("abandoned", "p1", at(198), seedStartedAt(at(198)), status, nil)
+				w.pairBranch("undecodable", "p2", at(198), seedStartedAt(at(198)), "{bad", nil)
 			},
 			check: func(t *testing.T, got TimingReport) {
 				if len(got.Runs) != 0 {
 					t.Errorf("runs = %+v; want none", got.Runs)
 				}
-				wantFindings(t, got, [2]string{fabriclayout.RecordsBranchName("abandoned"), "no archive tag at its tip and no live pair"})
+				wantFindings(t, got,
+					[2]string{fabriclayout.RecordsBranchName("abandoned"), "no archive tag at its tip and no live pair"},
+					[2]string{fabriclayout.RecordsBranchName("undecodable"), ""})
+				if finding := got.Findings[1]; finding.File != recordPaths(t, "undecodable").Status || strings.Contains(finding.Error, "abandoned") {
+					t.Errorf("finding of the status that does not decode = %+v; want one naming the status file, not an abandoned run", finding)
+				}
 			},
 		},
 		{

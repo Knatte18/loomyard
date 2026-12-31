@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -726,13 +727,14 @@ func readRecord(path string) record {
 	return rec
 }
 
-// writeRecord writes rec as YAML to the file at path, replacing what the file held.
+// writeRecord replaces the record at path with rec, as YAML.
+// A concurrent reader sees the old record or the new one, each whole.
 func writeRecord(path string, rec record) error {
 	data, err := yaml.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("verifytree: encode record: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, data, 0o644); err != nil {
 		return fmt.Errorf("verifytree: write record %s: %w", path, err)
 	}
 	return nil

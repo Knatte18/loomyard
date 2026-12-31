@@ -304,8 +304,11 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	cost := envelope.RequireOK(t, out)
 	cells, _ := cost.Raw["cells"].([]any)
 	costFindings, _ := cost.Raw["findings"].([]any)
-	if code != 0 || len(cells) != 1 || len(costFindings) != 0 {
-		t.Fatalf("cost: exit %d, cells %v, findings %v; want exit 0, one cell and no finding", code, cost.Raw["cells"], cost.Raw["findings"])
+	if code != 0 || len(cells) != 1 {
+		t.Fatalf("cost: exit %d, cells %v; want exit 0 and one cell", code, cost.Raw["cells"])
+	}
+	if len(costFindings) != 1 || !strings.Contains(fmt.Sprint(costFindings[0]), filepath.ToSlash(loomengine.DiscussionDecisionRecordRel())) {
+		t.Errorf("cost findings = %v; want exactly the timing's one, naming the decision record", costFindings)
 	}
 	if cell, _ := cells[0].(map[string]any); cell["recipe"] != shedrun.RecipeTapestry || cell["runs"] != 1.0 {
 		t.Errorf("cost cell = %v; want the one %s run", cells[0], shedrun.RecipeTapestry)

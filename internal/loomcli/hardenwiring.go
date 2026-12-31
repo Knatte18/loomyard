@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -137,7 +138,7 @@ func hardenCampaign(location *lymcwd.Location, cfg hardenshed.Config, runDir str
 		WorktreeRoot:       location.WorktreePath(),
 		AnchorPath:         location.AnchorPath(),
 		RunDir:             runDir,
-		RunLive:            hardenLiveRunner(location),
+		RunLive:            hardenLiveRunner(location, selfexec.LymBinary),
 		DecisionRecordPath: loomengine.DiscussionDecisionRecord(location),
 		Reap: func(row string, point hardenshed.ReapPoint) ([]hardenshed.StrayEntry, error) {
 			deps, err := HardenReapDeps(location, row, point)
@@ -284,11 +285,15 @@ func hardenLiveRun(exitCode int, stdout, stderr []byte) hardenshed.LiveRun {
 	return run
 }
 
-// hardenLiveRunner returns the live gate's spawn, which runs `lym gate test` in the worktree of location.
+// lymChildPipeWait bounds the wait for the output of a lym child that has ended.
+const lymChildPipeWait = 10 * time.Second
+
+// hardenLiveRunner returns the live gate's spawn.
+// The spawn runs `gate test` of the binary lymBinary names, in the worktree of location.
 // A nonzero exit of that call is part of the spawn's result, not an error.
-func hardenLiveRunner(location *lymcwd.Location) func(key string, copies int, packages []string) (hardenshed.LiveRun, error) {
+func hardenLiveRunner(location *lymcwd.Location, lymBinary func() (string, error)) func(key string, copies int, packages []string) (hardenshed.LiveRun, error) {
 	return func(key string, copies int, packages []string) (hardenshed.LiveRun, error) {
-		binary, err := selfexec.LymBinary()
+		binary, err := lymBinary()
 		if err != nil {
 			return hardenshed.LiveRun{}, fmt.Errorf("resolve the lym binary: %w", err)
 		}
@@ -298,6 +303,8 @@ func hardenLiveRunner(location *lymcwd.Location) func(key string, copies int, pa
 		cmd.Env = hardenLiveEnv(os.Environ())
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		// The gate bounds its own runs, so only a process it leaves behind could hold this wait.
+		cmd.WaitDelay = lymChildPipeWait
 		logger.Info("loomcli: starting the hardener live gate call", "args", args, "dir", cmd.Dir)
 		runErr := cmd.Run()
 		exitCode := 0
@@ -305,7 +312,8 @@ func hardenLiveRunner(location *lymcwd.Location) func(key string, copies int, pa
 		switch {
 		case errors.As(runErr, &exitErr):
 			exitCode = exitErr.ExitCode()
-		case runErr != nil:
+		// ErrWaitDelay means the call exited 0 and only a program it left behind still held the output.
+		case runErr != nil && !errors.Is(runErr, exec.ErrWaitDelay):
 			return hardenshed.LiveRun{}, fmt.Errorf("run lym %s: %w", strings.Join(args, " "), runErr)
 		}
 		logger.Info("loomcli: the hardener live gate call ended", "args", args, "exit_code", exitCode)

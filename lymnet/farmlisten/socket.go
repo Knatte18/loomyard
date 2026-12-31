@@ -16,6 +16,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netlog"
@@ -55,23 +56,40 @@ func listenSocket(path string) (net.Listener, error) {
 	return listener, nil
 }
 
+// The pause after a failed accept starts at acceptPauseBase.
+// It doubles to acceptPauseCeiling while accepts go on failing.
+const (
+	acceptPauseBase    = time.Second
+	acceptPauseCeiling = time.Minute
+)
+
 // serveSocket serves every gate call listener accepts until ctx ends, and returns once they have all ended.
-func (h *hub) serveSocket(ctx context.Context, listener net.Listener) error {
+// It tries again after a failed accept, such as one that met the limit on open files.
+func (h *hub) serveSocket(ctx context.Context, listener net.Listener) {
 	var serving sync.WaitGroup
 	defer serving.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
+	pause := acceptPauseBase
 	for {
 		conn, err := listener.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("farmlisten: accept a gate call: %w", err)
+		if err == nil {
+			pause = acceptPauseBase
+			serving.Go(func() { h.serveClient(ctx, conn) })
+			continue
 		}
-		serving.Go(func() { h.serveClient(ctx, conn) })
+		if ctx.Err() != nil {
+			return
+		}
+		netlog.Warn("farmlisten: could not accept a gate call; trying again after a pause", "pause", pause, "err", err)
+		select {
+		case <-time.After(pause):
+		case <-ctx.Done():
+			return
+		}
+		pause = min(2*pause, acceptPauseCeiling)
 	}
 }
 

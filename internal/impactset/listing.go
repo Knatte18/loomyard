@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -25,6 +26,9 @@ import (
 // Fields are tab-separated, the list error last,
 // and the imports within one field are joined by a semicolon.
 const goListFormat = `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .Imports ";"}}{{"\t"}}{{join .TestImports ";"}}{{"\t"}}{{join .XTestImports ";"}}{{"\t"}}{{.Incomplete}}{{"\t"}}{{with .Error}}{{.Err}}{{end}}{{"\x00"}}`
+
+// goListPipeWait bounds the wait for the output of `go list` once the command has ended.
+const goListPipeWait = 2 * time.Second
 
 // listedPackage is one package of a module as `go list` reports it under every tier tag.
 type listedPackage struct {
@@ -113,11 +117,13 @@ func runGoList(ctx context.Context, moduleDir string, env []string, flags ...str
 	cmd.Dir, cmd.Env = moduleDir, env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.WaitDelay = goListPipeWait
 	logger.Info("impactset: spawning go list", "dir", moduleDir)
 	err = cmd.Run()
 	logger.Info("impactset: go list exited", "dir", moduleDir, "err", err)
 	messages = strings.TrimSpace(stderr.String())
-	if err != nil {
+	// ErrWaitDelay means go exited 0 and only a program it left behind still held the output.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			return nil, messages, fmt.Errorf("%w: %s", err, messages)

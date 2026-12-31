@@ -5,6 +5,8 @@
 package loomcli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -254,7 +256,11 @@ func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileD
 			}
 			return nil
 		},
-		CreateBeam: func(project string) error { return createBeamFromParent(location, project, runLymChild) },
+		CreateBeam: func(project string) error {
+			return createBeamFromParent(location, project, func(dir string, args ...string) error {
+				return runLymChild(selfexec.LymBinary, dir, args...)
+			})
+		},
 		ReleaseParts: func(slugs []string) error {
 			board, err := openHubBoard(location)
 			if err != nil {
@@ -327,17 +333,29 @@ func createBeamFromParent(location *lymcwd.Location, project string, run func(di
 	return run(dir, "beam", "create", project)
 }
 
-// runLymChild runs this binary with args in dir and waits for it, returning its output in the error when it fails.
-func runLymChild(dir string, args ...string) error {
-	executable, err := selfexec.LymBinary()
+// lymChildTimeout bounds one lym child, past the time a new beam takes to be made and pushed.
+const lymChildTimeout = 10 * time.Minute
+
+// runLymChild runs the binary lymBinary names with args in dir and waits for it, killing it past a time limit.
+// The error of a failed child holds the child's output.
+func runLymChild(lymBinary func() (string, error), dir string, args ...string) error {
+	executable, err := lymBinary()
 	if err != nil {
 		return fmt.Errorf("find the lym binary: %w", err)
 	}
 	logger.Info("loom: spawning a lym child", "dir", dir, "args", strings.Join(args, " "))
-	command := exec.Command(executable, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), lymChildTimeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, executable, args...)
 	command.Dir = dir
+	command.WaitDelay = lymChildPipeWait
 	output, err := command.CombinedOutput()
-	if err != nil {
+	logger.Info("loom: a lym child ended", "dir", dir, "args", strings.Join(args, " "), "error", err)
+	if ctx.Err() != nil {
+		return fmt.Errorf("lym %s in %s was killed after %s: %w: %s", strings.Join(args, " "), dir, lymChildTimeout, ctx.Err(), strings.TrimSpace(string(output)))
+	}
+	// ErrWaitDelay means the child exited 0 and only a program it left behind still held the output.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return fmt.Errorf("lym %s in %s: %w: %s", strings.Join(args, " "), dir, err, strings.TrimSpace(string(output)))
 	}
 	return nil

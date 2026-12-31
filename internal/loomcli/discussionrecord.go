@@ -56,11 +56,27 @@ func approveDiscussion(location *lymcwd.Location, runID string) error {
 // and whose reviews read the record as they read one the run approved.
 // An absent entry, or one not flagged discussed, writes nothing and reports false.
 func seedDiscussedRecord(location *lymcwd.Location, runID string, record runRecord) (bool, error) {
-	board, err := boardengine.OpenHub(location.HubPath)
+	readStored := func() ([]byte, bool, error) {
+		board, err := boardengine.OpenHub(location.HubPath)
+		if err != nil {
+			return nil, false, err
+		}
+		return board.DecisionRecord(shedrun.ResolveRunID(location, runID))
+	}
+	return seedStoredRecordLocked(record, readStored, func() error { return commitDiscussion(location) })
+}
+
+// seedStoredRecordLocked writes the record readStored returns as record, with a support log when none exists,
+// and then runs commit.
+// It holds the record's decision lock from the read through the commit.
+// It writes nothing and reports false when readStored finds no record.
+func seedStoredRecordLocked(record runRecord, readStored func() ([]byte, bool, error), commit func() error) (bool, error) {
+	release, err := holdDecisionLock(record.path)
 	if err != nil {
 		return false, err
 	}
-	stored, found, err := board.DecisionRecord(shedrun.ResolveRunID(location, runID))
+	defer func() { _ = release() }()
+	stored, found, err := readStored()
 	if err != nil || !found {
 		return false, err
 	}
@@ -77,7 +93,7 @@ func seedDiscussedRecord(location *lymcwd.Location, runID string, record runReco
 	} else if err != nil {
 		return false, fmt.Errorf("stat the support log: %w", err)
 	}
-	if err := commitDiscussion(location); err != nil {
+	if err := commit(); err != nil {
 		return false, fmt.Errorf("commit the stored decision record: %w", err)
 	}
 	return true, nil

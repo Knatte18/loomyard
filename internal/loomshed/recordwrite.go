@@ -53,6 +53,8 @@ type RecordWriteDeps struct {
 	// ReadStored returns the stored record;
 	// found is true only when the entry is flagged discussed and its file exists.
 	ReadStored func() (record []byte, found bool, err error)
+	// LockRecord takes the lock every writer of the record holds, waiting while another has it, and returns its release.
+	LockRecord func() (release func() error, err error)
 	// Commit commits the discussion directory.
 	// It is a no-op on a directory with no uncommitted change.
 	Commit func() error
@@ -167,10 +169,16 @@ func StoredRecordSupportLog() []byte {
 // It is so when the board holds no entry for the run.
 // It is so too when the entry's body holds a CLI error envelope or its title, brief and body are all blank.
 // In the stored-only mode it is always so, with that mode's reason.
+// It holds the record's lock from its first look at the files through the commit.
 func (p *recordWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
+	release, err := p.deps.LockRecord()
+	if err != nil {
+		return "", shedengine.OutputPointer{}, p.fail(ctx, "lock the decision record", err)
+	}
+	defer func() { _ = release() }()
 
 	if err := p.removeTornFiles(); err != nil {
 		return "", shedengine.OutputPointer{}, p.fail(ctx, "clear the torn temp files", err)

@@ -39,7 +39,8 @@ type Result struct {
 // Await blocks for about wait, timed on deps.Clock, for rec's fixer to reach a terminal classification.
 // The fixer is done once rec.ReplyPath exists.
 // A fixer whose newest turn the usage limit ended is held while a Starter with the UsageLimitHolder capability holds it.
-// It is dead in three cases, checked in this order.
+// It is dead in four cases, checked in this order.
+// Its start was cut off, so it may never have had its task (DeadReasonInterrupted).
 // Its newest turn ended without a reply (DeadReasonAsking).
 // Its strand is gone.
 // The reason is then DeadReasonInterrupted when its run is recorded as interrupted.
@@ -70,6 +71,15 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 			return StatusDone, "", true, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", "", false, fmt.Errorf("gatefixer: stat fixer reply %s: %w", rec.ReplyPath, err)
+		}
+		if rec.ShuttleRunDir != "" {
+			cutOff, err := shuttleengine.StartCutOff(rec.ShuttleRunDir)
+			if err != nil {
+				return "", "", false, err
+			}
+			if cutOff {
+				return StatusDead, DeadReasonInterrupted, true, nil
+			}
 		}
 		held, err := holdAtUsageLimit(deps, rec, engine)
 		if err != nil {

@@ -84,8 +84,9 @@ func IsGuardScanError(err error) bool {
 // The packages are those under the tier tags `tier0` through `tier3`.
 // Each package with a test file has an entry, also when no test of it is marked.
 // A marker the scan rejects is a *GuardScanError.
-func ModuleGuardTests(moduleDir string) (map[string][]GuardTest, error) {
-	absolute, dirs, err := modulePackageDirs(context.Background(), moduleDir)
+// ctx bounds the listing of the packages.
+func ModuleGuardTests(ctx context.Context, moduleDir string) (map[string][]GuardTest, error) {
+	absolute, dirs, err := modulePackageDirs(ctx, moduleDir)
 	if err != nil {
 		return nil, err
 	}

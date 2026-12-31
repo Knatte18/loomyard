@@ -136,6 +136,7 @@
 // A wedged step there is ended only by `lym batten cancel` or the row's own halts.
 //
 // The Record-Write row's producer (NewRecordWrite) writes a darn run's decision record and support log with no agent.
+// It holds the lock every writer of the record holds, from its first look at the files through the commit.
 // BoardRecord renders the record with the entry's body verbatim in one fenced block under `## Goal`.
 // The block of an entry with a blank body holds its title and brief instead.
 // A board with no entry for the run is reported as Stuck.

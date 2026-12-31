@@ -648,7 +648,7 @@ type dotnetVerdict struct {
 }
 
 // judgeDotnetRedFirst judges the tier run of one test project's tests on the base.
-// results are the run's results by test method, none when it wrote no readable results file.
+// results are the run's results by test method, none when it wrote no results file or they cannot all be read.
 // running are the full names of the tests that a test host of the run was running when it died.
 // testDirs are the absolute directories in the checkout of that project and of the projects that serve tests alone.
 // An exit code 0 is green, unless the output reports no test discovered, so the filter selected none.

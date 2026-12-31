@@ -34,6 +34,7 @@ type OwnerArchivePair struct {
 // A re-run reuses the tags an earlier run made and pushes what is missing.
 // A review pair is left out, since nothing of it goes to origin.
 // It returns the tags it pushed.
+// In a repository with no origin remote a tip gets its local tag alone, which is not among them.
 // A tip that would publish a secret gets its local tag alone, is not among them and is posted in a notice.
 // Every pair is tried, and the error joins each pair's failure, each wrapping ErrArchiveFailed.
 // Its calls to origin go through the network gate ctx carries, ahead of the process's installed gate.
@@ -107,7 +108,8 @@ func postWithheldTag(hubPath, slug, dir, tag string) {
 }
 
 // archiveOwnerTip tags and pushes the tip of the branch checked out at dir when origin lacks it, and returns the tag.
-// It returns no tag for a missing directory, a repository with no origin remote or a tip origin holds.
+// It returns no tag for a missing directory or a tip origin holds.
+// With no origin remote it tags the tip in the local repository, and returns no tag either.
 // A tip that would publish a secret is tagged and not pushed: its tag comes back as withheld, with no tag.
 // With commitUncommitted set, uncommitted files are archived at a commit made off the tip; the branch and index stay put.
 func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side string, commitUncommitted bool) (tag, withheld string, err error) {
@@ -115,11 +117,10 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 		return "", "", nil
 	}
 	repo := reader.repo(dir)
-	if _, err := repo.RemoteURL(originRemoteName); err != nil {
-		if errors.Is(err, gitrepo.ErrRemoteNotConfigured) {
-			return "", "", nil
-		}
-		return "", "", fmt.Errorf("read the %q remote of %s: %w", originRemoteName, dir, err)
+	_, originErr := repo.RemoteURL(originRemoteName)
+	noOrigin := errors.Is(originErr, gitrepo.ErrRemoteNotConfigured)
+	if originErr != nil && !noOrigin {
+		return "", "", fmt.Errorf("read the %q remote of %s: %w", originRemoteName, dir, originErr)
 	}
 	branch, err := repo.CurrentBranch()
 	if err != nil {
@@ -134,18 +135,17 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 			return "", "", err
 		}
 	}
-	originTip, err := remoteHeadTip(repo, dir, branch)
+	tag = fabriclayout.OwnerArchiveTagName(slug, tip)
+	if noOrigin {
+		if err := createTagAt(repo, tag, tip, side); err != nil {
+			return "", "", err
+		}
+		logger.Info("fabricengine: owner archive tag kept on this machine, since the repository has no origin", "tag", tag, "worktree", dir)
+		return "", "", nil
+	}
+	facts, err := ownerTipFacts(repo, dir, branch, tip)
 	if err != nil {
 		return "", "", err
-	}
-	facts := fabriccore.OwnerTipFacts{Tip: tip, OriginTip: originTip}
-	if originTip != "" && originTip != tip {
-		if _, err := repo.FetchWithArgs(originRemoteName, originTip); err != nil {
-			return "", "", fmt.Errorf("fetch the tip %s of branch %q from %q: %w", originTip, branch, originRemoteName, err)
-		}
-		if facts.OriginContains, err = isAncestorOrEqual(repo, tip, originTip); err != nil {
-			return "", "", fmt.Errorf("compare the local and origin tips of branch %q: %w", branch, err)
-		}
 	}
 	if !fabriccore.OwnerTipToArchive(facts) {
 		return "", "", nil
@@ -154,7 +154,6 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 	if refused != nil && !errors.Is(refused, ErrSecretFile) {
 		return "", "", refused
 	}
-	tag = fabriclayout.OwnerArchiveTagName(slug, tip)
 	if err := createTagAt(repo, tag, tip, side); err != nil {
 		return "", "", err
 	}
@@ -166,6 +165,26 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 		return "", "", err
 	}
 	return tag, "", nil
+}
+
+// ownerTipFacts returns what origin holds of branch beside tip, a commit of the repository at dir.
+// Origin's own tip is fetched when it is another commit.
+func ownerTipFacts(repo *gitrepo.Repo, dir, branch, tip string) (fabriccore.OwnerTipFacts, error) {
+	originTip, err := remoteHeadTip(repo, dir, branch)
+	if err != nil {
+		return fabriccore.OwnerTipFacts{}, err
+	}
+	facts := fabriccore.OwnerTipFacts{Tip: tip, OriginTip: originTip}
+	if originTip == "" || originTip == tip {
+		return facts, nil
+	}
+	if _, err := repo.FetchWithArgs(originRemoteName, originTip); err != nil {
+		return fabriccore.OwnerTipFacts{}, fmt.Errorf("fetch the tip %s of branch %q from %q: %w", originTip, branch, originRemoteName, err)
+	}
+	if facts.OriginContains, err = isAncestorOrEqual(repo, tip, originTip); err != nil {
+		return fabriccore.OwnerTipFacts{}, fmt.Errorf("compare the local and origin tips of branch %q: %w", branch, err)
+	}
+	return facts, nil
 }
 
 // commitUncommittedOffTip commits the uncommitted files of the worktree at dir, untracked ones included, off tip.

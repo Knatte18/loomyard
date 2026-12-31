@@ -19,11 +19,13 @@ import (
 
 // recordWriteFixture is a Record-Write producer over a temp discussion directory,
 // with a counting commit seam and a stored-record seam that finds no record.
+// Both seams fail the test when they run without the record's lock.
 type recordWriteFixture struct {
 	producer    shedengine.ShedProducer
 	deps        RecordWriteDeps
 	commits     int
 	storedReads int
+	locked      bool
 }
 
 // newRecordWriteFixture returns a fixture whose board holds an entry with a title, a brief and the given body.
@@ -31,6 +33,16 @@ func newRecordWriteFixture(t *testing.T, body string, found bool) *recordWriteFi
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "discussion")
 	fixture := &recordWriteFixture{}
+	requireLocked := func(step string) {
+		if !fixture.locked {
+			t.Errorf("%s ran without the record's lock", step)
+		}
+	}
+	t.Cleanup(func() {
+		if fixture.locked {
+			t.Error("the record's lock is still held after the call; want it released")
+		}
+	})
 	fixture.deps = RecordWriteDeps{
 		RecordPath:     filepath.Join(dir, "decision-record.md"),
 		SupportLogPath: filepath.Join(dir, "support-log.md"),
@@ -39,10 +51,16 @@ func newRecordWriteFixture(t *testing.T, body string, found bool) *recordWriteFi
 			return BoardEntry{Title: "Fix the login redirect", Brief: "It loops after logout", Body: body}, found, nil
 		},
 		ReadStored: func() ([]byte, bool, error) {
+			requireLocked("ReadStored")
 			fixture.storedReads++
 			return nil, false, nil
 		},
+		LockRecord: func() (func() error, error) {
+			fixture.locked = true
+			return func() error { fixture.locked = false; return nil }, nil
+		},
 		Commit: func() error {
+			requireLocked("Commit")
 			fixture.commits++
 			return nil
 		},

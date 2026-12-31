@@ -667,6 +667,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			DiscussionDir:  filepath.Join(dir, "discussion"),
 			ReadEntry:      func() (loomshed.BoardEntry, bool, error) { return loomshed.BoardEntry{Title: "A task"}, true, nil },
 			ReadStored:     func() ([]byte, bool, error) { return nil, false, nil },
+			LockRecord:     func() (func() error, error) { return func() error { return nil }, nil },
 			Commit:         func() error { return nil },
 		},
 		RecordSeed: loomshed.RecordSeedDeps{
@@ -674,6 +675,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			SupportLogPath: filepath.Join(dir, "discussion", "support-log.md"),
 			DiscussionDir:  filepath.Join(dir, "discussion"),
 			ReadStored:     func() ([]byte, bool, error) { return nil, false, nil },
+			LockRecord:     func() (func() error, error) { return func() error { return nil }, nil },
 			Commit:         func() error { return nil },
 			Slug:           "test-slug",
 			SeedPath:       filepath.Join(dir, "seed.json"),

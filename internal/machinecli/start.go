@@ -5,6 +5,7 @@ package machinecli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamcli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -503,17 +505,32 @@ func (s startSession) keepAccountLaunchers(result *startResult) error {
 	return nil
 }
 
+const (
+	// beamStartTimeout bounds one `lym beam start` child.
+	// It lies well past one launch, since a child that starts every beam of a hub launches their sessions in turn.
+	beamStartTimeout = 30 * time.Minute
+	// beamStartPipeWait bounds the wait for the output of a child that has ended.
+	beamStartPipeWait = 10 * time.Second
+)
+
 // runBeamStart runs `<lymPath> <args>` in dir and returns the worktree entries of the envelope it prints.
+// It kills the child past a time limit.
 func runBeamStart(lymPath, dir string, args []string) ([]beamStartEntry, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(lymPath, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), beamStartTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, lymPath, args...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.WaitDelay = beamStartPipeWait
 	logger.Info("machinecli: spawning lym beam start", "exe", lymPath, "args", args, "dir", dir)
 	runErr := cmd.Run()
 	logger.Info("machinecli: lym beam start ended", "args", args, "dir", dir, "error", runErr)
 
 	entries, err := parseBeamStartOutput(stdout.Bytes(), stderr.Bytes(), runErr)
+	if err != nil && ctx.Err() != nil {
+		return nil, fmt.Errorf("lym %s in %s was killed after %s: %w", strings.Join(args, " "), dir, beamStartTimeout, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("lym %s in %s: %w", strings.Join(args, " "), dir, err)
 	}

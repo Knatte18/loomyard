@@ -4,6 +4,7 @@ package verifytree
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -101,6 +102,31 @@ func TestLandingFailureRecord(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("record = %+v; want %+v", got, want)
+		}
+
+		// Another process may be reading any file of the directory while it is written again.
+		for path, write := range map[string]func(content string) error{
+			p.LandingFailure: func(content string) error { return WriteLandingFailure(p, LandingFailure{Head: content}) },
+			p.Record: func(content string) error {
+				return writeRecord(p.Record, record{Entries: []entry{{Command: content}}})
+			},
+			p.Marker:                             func(content string) error { return writeMarker(p.Marker, Marker{Command: content}) },
+			filepath.Join(p.Dir, unrunTestsName): func(content string) error { return writeUnrunTests(p.Dir, []string{content}) },
+		} {
+			if err := write("the old content"); err != nil {
+				t.Fatal(err)
+			}
+			reader, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reader.Close() })
+			if err := write("new"); err != nil {
+				t.Fatal(err)
+			}
+			if seen, err := io.ReadAll(reader); err != nil || !strings.Contains(string(seen), "the old content") {
+				t.Errorf("a reader that opened %s before its rewrite read %q, %v; want the whole old file", filepath.Base(path), seen, err)
+			}
 		}
 	})
 

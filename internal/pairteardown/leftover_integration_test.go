@@ -58,11 +58,27 @@ func requirePairGone(t *testing.T, h *hubforge.Hub, slug string) {
 	}
 }
 
-// ownerArchiveTags returns the owner archive tags of slug on the bare repository bare.
-func ownerArchiveTags(t *testing.T, bare, slug string) []string {
+// ownerArchiveTags returns the owner archive tags of slug in the repository at dir, which may be bare.
+func ownerArchiveTags(t *testing.T, dir, slug string) []string {
 	t.Helper()
 
-	return strings.Fields(gitkit.Git(t, bare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+slug+"/*"))
+	return strings.Fields(gitkit.Git(t, dir, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+slug+"/*"))
+}
+
+// requireLocalWorkArchived fails the test unless the repository at dir holds one owner archive tag of slug.
+// The tagged commit must hold the files addLocalWork gave the pair.
+func requireLocalWorkArchived(t *testing.T, dir, slug string) {
+	t.Helper()
+
+	tags := ownerArchiveTags(t, dir, slug)
+	if len(tags) != 1 {
+		t.Fatalf("owner archive tags in %s = %q; want exactly one", dir, tags)
+	}
+	for file, want := range map[string]string{"uncommitted.txt": "uncommitted", "local.txt": "local"} {
+		if got := gitkit.Git(t, dir, "show", tags[0]+":"+file); got != want {
+			t.Errorf("%s at the archive tag = %q; want %q", file, got, want)
+		}
+	}
 }
 
 // addLocalWork gives the pair slug of h a local commit origin lacks and an uncommitted file.
@@ -193,15 +209,16 @@ func TestRemoveOrphanPair(t *testing.T) {
 		}
 
 		requirePairGone(t, h, slug)
-		tags := ownerArchiveTags(t, h.CodeBare, slug)
-		if len(tags) != 1 {
-			t.Fatalf("owner archive tags on the code origin = %q; want exactly one", tags)
+		requireLocalWorkArchived(t, h.CodeBare, slug)
+
+		// With no origin to push to, the local repository keeps the tag.
+		originless := orphanHub(t)
+		gitkit.Git(t, originless.PrimeWorktree(), "remote", "remove", "origin")
+		if _, err := pairteardown.RemoveOrphanPair(context.Background(), originless.Location, slug); err != nil {
+			t.Fatalf("RemoveOrphanPair() with no origin: error = %v; want nil", err)
 		}
-		for file, want := range map[string]string{"uncommitted.txt": "uncommitted", "local.txt": "local"} {
-			if got := gitkit.Git(t, h.CodeBare, "show", tags[0]+":"+file); got != want {
-				t.Errorf("%s at the archive tag = %q; want %q", file, got, want)
-			}
-		}
+		requirePairGone(t, originless, slug)
+		requireLocalWorkArchived(t, originless.PrimeWorktree(), slug)
 	})
 
 	t.Run("ABoardEntryNamingThePairRefusesTheRemoval", func(t *testing.T) {

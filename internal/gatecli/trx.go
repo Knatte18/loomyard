@@ -101,12 +101,13 @@ func (r trxTestResult) failed() bool {
 	return slices.Contains([]string{"Failed", "Error", "Timeout", "Aborted"}, r.Outcome)
 }
 
-// readTRXResults sums the `.trx` files directly under dir and reports whether any of them could be read.
+// readTRXResults sums the `.trx` files directly under dir.
+// It reports whether the sum holds every result, which takes at least one file and none that cannot be read.
 // A test counts as passed for the outcome Passed.
 // It counts as failed for Failed, Error, Timeout and Aborted, and as skipped otherwise.
 // A failed test keeps the first non-empty lines of its error message and stack trace, up to a fixed limit;
 // it counts the rest.
-// Only a file that is read and parsed adds results.
+// Beside a file that cannot be read, the others give their tool skips and run messages alone.
 func readTRXResults(dir string) (trxResults, bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -114,7 +115,7 @@ func readTRXResults(dir string) (trxResults, bool) {
 		return trxResults{}, false
 	}
 	var results trxResults
-	read := false
+	read, unreadable := false, false
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".trx" {
 			continue
@@ -122,13 +123,24 @@ func readTRXResults(dir string) (trxResults, bool) {
 		path := filepath.Join(dir, entry.Name())
 		file, err := parseTRXFile(path)
 		if err != nil {
-			logger.Warn("gate test: could not read a vstest results file; it is left out", "path", path, "cause", err)
+			logger.Warn("gate test: could not read a vstest results file; the console counts stand", "path", path, "cause", err)
+			unreadable = true
 			continue
 		}
 		read = true
 		results.add(file)
 	}
+	if unreadable {
+		return trxResults{toolSkips: results.toolSkips, runMessages: results.runMessages}, false
+	}
 	return results, read
+}
+
+// addRunMessages adds messages to the run-level messages the counter reports.
+func (c *vstestCounter) addRunMessages(messages []string) {
+	c.lines.mu.Lock()
+	defer c.lines.mu.Unlock()
+	c.runMessages = append(c.runMessages, messages...)
 }
 
 // methodResult is the result of one run of a test method.
@@ -139,16 +151,20 @@ type methodResult struct {
 }
 
 // readMethodResults returns the results in every `.trx` file under dir, by the method each ran.
-// A result whose definition its file lacks is left out, and so is a file that cannot be read.
+// A result whose definition its file lacks is left out.
+// It returns none when a file cannot be read or a directory cannot be listed.
+// The results read do not tell how the other tests ended.
 func readMethodResults(dir string) []methodResult {
 	var results []methodResult
+	unreadable := false
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || filepath.Ext(path) != ".trx" {
 			return err
 		}
 		file, err := parseTRXFile(path)
 		if err != nil {
-			logger.Warn("gate red-first: could not read a vstest results file; it is left out", "path", path, "cause", err)
+			logger.Warn("gate red-first: could not read a vstest results file; the failure report stands", "path", path, "cause", err)
+			unreadable = true
 			return nil
 		}
 		names := map[string]string{}
@@ -164,6 +180,10 @@ func readMethodResults(dir string) []methodResult {
 	})
 	if err != nil {
 		logger.Warn("gate red-first: could not list the vstest results; the failure report stands", "dir", dir, "cause", err)
+		return nil
+	}
+	if unreadable {
+		return nil
 	}
 	return results
 }

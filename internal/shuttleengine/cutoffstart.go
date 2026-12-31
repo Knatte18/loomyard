@@ -94,6 +94,13 @@ func (r *Runner) CutOffStarts(roles []string) ([]CutOffStart, error) {
 	return cut, errors.Join(failures...)
 }
 
+// StartCutOff reports whether the start of the run in runDir was cut off.
+// A run whose record does not read counts as not cut off.
+func StartCutOff(runDir string) (bool, error) {
+	_, cut, err := readCutOffStart(runDir)
+	return cut, err
+}
+
 // readCutOffStart reads the run record at runDir and reports whether the run's start was cut off.
 // A record that does not read counts as not cut off.
 func readCutOffStart(runDir string) (RunState, bool, error) {

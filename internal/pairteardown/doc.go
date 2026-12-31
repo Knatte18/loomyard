@@ -234,6 +234,7 @@
 // It ends the run's processes and the pair's reed session, and removes the pair in local mode with force.
 // RemoveOrphanPair removes a pair only when no board entry or batten run names it and it has no live process.
 // It archives the code and records tips under owner archive tags before it tears the pair down.
+// In a hub with no origin those tags stay in the local repositories.
 // Neither settles a board claim or touches a batten record, and a failed archive removes nothing.
 //
 // Both also look for submodule work before they start, so a pair that stays keeps its processes and gets no archive tag.

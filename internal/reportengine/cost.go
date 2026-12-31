@@ -116,6 +116,7 @@ type costRun struct {
 // A session's record that lists forks counts each fork under the fork's own role and the rest under the session's role;
 // a session with no forks counts wholly under its role.
 // A session that ran on several models counts each model's cost under that model.
+// The findings are those of the usage and then those of the timing the hours come from, each once.
 func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	since := opts.Since.UTC()
 	report := CostReport{
@@ -124,15 +125,9 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 		Findings:  []Finding{},
 	}
 
-	timing, err := ComputeTiming(src, TimingOptions{Since: since, By: BucketWeek})
+	activeSeconds, timingFindings, err := landedActiveSeconds(src, since)
 	if err != nil {
 		return CostReport{}, err
-	}
-	activeSeconds := map[string]int64{}
-	for _, run := range timing.Runs {
-		if run.State == RunStateLanded {
-			activeSeconds[run.Tag] = run.ActiveSeconds
-		}
 	}
 
 	groups := map[costCellKey][]costRun{}
@@ -172,11 +167,39 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 		groups[key] = append(groups[key], priceRun(usage, activeSeconds, tag.Name))
 		split.addRun(usage.Sessions)
 	}
+	for _, finding := range timingFindings {
+		if !slices.Contains(report.Findings, finding) {
+			report.Findings = append(report.Findings, finding)
+		}
+	}
 	report.ByRole = split.shares(split.byRole)
 	report.ByModel = split.shares(split.byModel)
 	report.ByRoleModel = split.shares(split.byRoleModel)
 	report.Warnings = unpricedModelWarnings(report.ByModel)
+	report.Cells = costCells(groups, opts.MinRuns)
+	return report, nil
+}
 
+// landedActiveSeconds returns the active seconds of each run landed since since, by its archive tag,
+// and the findings of timing those runs.
+func landedActiveSeconds(src Sources, since time.Time) (map[string]int64, []Finding, error) {
+	// A cost counts landed runs alone, so a pair's branch adds neither a run nor a finding.
+	src.Branches = nil
+	timing, err := ComputeTiming(src, TimingOptions{Since: since, By: BucketWeek})
+	if err != nil {
+		return nil, nil, err
+	}
+	activeSeconds := map[string]int64{}
+	for _, run := range timing.Runs {
+		if run.State == RunStateLanded {
+			activeSeconds[run.Tag] = run.ActiveSeconds
+		}
+	}
+	return activeSeconds, timing.Findings, nil
+}
+
+// costCells returns the cell of each group, sorted by recipe, then profile, a cell with stored records last.
+func costCells(groups map[costCellKey][]costRun, minRuns int) []CostCell {
 	keys := make([]costCellKey, 0, len(groups))
 	for key := range groups {
 		keys = append(keys, key)
@@ -191,10 +214,11 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 		}
 		return !a.storedRecord && b.storedRecord
 	})
+	cells := make([]CostCell, 0, len(keys))
 	for _, key := range keys {
-		report.Cells = append(report.Cells, costCell(key, groups[key], opts.MinRuns))
+		cells = append(cells, costCell(key, groups[key], minRuns))
 	}
-	return report, nil
+	return cells
 }
 
 // costCellRecipe returns the recipe of the cell that counts the run identified by rec.

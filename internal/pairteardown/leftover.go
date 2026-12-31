@@ -71,6 +71,7 @@ func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 // No board entry or batten record names the pair.
 // It first archives the pair's code and records tips that origin lacks under owner archive tags pushed to origin.
 // It commits the pair's uncommitted files onto the archived tip.
+// With no origin remote the tags stay in the local repositories.
 // It then ends the pair's session and removes the pair, leaving its branches on origin and settling no board claim.
 // A failed archive removes nothing.
 // A pair whose submodules hold work found nowhere else is left standing, with an error naming the submodule.
@@ -112,6 +113,7 @@ func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) 
 // Each pair's live processes are ended first.
 // Its tips that origin lacks are then archived under owner archive tags pushed to origin.
 // Its uncommitted files are committed onto the archived tip.
+// With no origin remote the tags stay in the local repositories.
 // The pair is then torn down with force.
 // Its branches stay on origin and no board claim is settled.
 // A pair whose slug a board entry or a batten run directory names is another run's and is left standing.

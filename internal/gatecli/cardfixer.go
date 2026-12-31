@@ -312,6 +312,15 @@ func (s keyFixerStore) Save(rec *gatefixer.Record) error {
 	return nil
 }
 
+// Discard marks the stored record dead when it is the live record of guid.
+func (s keyFixerStore) Discard(guid string) error {
+	live, err := s.Live()
+	if err != nil || live == nil || live.StrandGUID != guid {
+		return err
+	}
+	return s.markTerminal(gatefixer.StatusDead, gatefixer.DeadReasonDied)
+}
+
 // markTerminal gives the stored record the status and dead reason, leaving its other fields as they are.
 func (s keyFixerStore) markTerminal(status, deadReason string) error {
 	err := state.UpdateJSON(s.path(), s.path()+".lock", func(current gatefixer.Record, found bool) (gatefixer.Record, error) {

@@ -5,6 +5,7 @@ package landingshed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -212,7 +213,10 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		wantWaits  []time.Duration
 		wantHeld   bool
 		// wokeReads is how many reads, from the first on, find that the machine woke recently.
-		wokeReads   int
+		wokeReads int
+		// failedNotices is how many notices, from the first on, fail to go out.
+		failedNotices int
+		// wantNotices is how many notices are tried, the failed ones included.
 		wantNotices int
 		// wantCheckouts, when set, is the commits checked out for the gates, in order.
 		wantCheckouts []string
@@ -250,6 +254,18 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			wantHeld:    true,
 			wokeReads:   2,
 			wantNotices: 1,
+		},
+		{
+			name:          "OutageNoticeThatFailsIsSentAgainAfterTheNextPauseAndThenNoMore",
+			results:       []verifytree.Result{failing, failing, failing, crashed},
+			logs:          []string{refused, refused, refused, ""},
+			wantCalls:     []string{whole, whole, whole, whole},
+			wantMarked:    []bool{false, true, true, true},
+			wantHalt:      HaltRunnerCrash,
+			wantWaits:     []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute},
+			wantHeld:      true,
+			failedNotices: 1,
+			wantNotices:   2,
 		},
 		{
 			name:       "OutageThatEndsWithinTheGraceAfterAWakeSendsNoNotice",
@@ -354,7 +370,13 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					RecordsDir:   filepath.Join(dir, "records"),
 					ParentBranch: "main",
 					Queue:        queue,
-					Notify:       func(string) error { notices++; return nil },
+					Notify: func(string) error {
+						notices++
+						if notices <= tt.failedNotices {
+							return errors.New("the mail queue is locked")
+						}
+						return nil
+					},
 					WokeRecently: func() bool { wakeReads++; return wakeReads <= tt.wokeReads },
 					Gather: GatherDeps{Sleep: func(_ context.Context, wait time.Duration) error {
 						waited += wait
@@ -398,7 +420,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 				t.Errorf("leadBatch() waited %v; want %v", waits, tt.wantWaits)
 			}
 			if notices != tt.wantNotices {
-				t.Errorf("leadBatch() sent %d notices; want %d", notices, tt.wantNotices)
+				t.Errorf("leadBatch() tried %d notices; want %d", notices, tt.wantNotices)
 			}
 			for _, slug := range []string{"me", "other"} {
 				entry, _, err := queue.Read(slug)

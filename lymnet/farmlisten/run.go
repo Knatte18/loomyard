@@ -179,11 +179,7 @@ func Run(ctx context.Context, opts Options) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	if socket != nil {
-		serving.Go(func() {
-			if err := farms.serveSocket(ctx, socket); err != nil {
-				netlog.Warn("farmlisten: gate calls are no longer served", "err", err)
-			}
-		})
+		serving.Go(func() { farms.serveSocket(ctx, socket) })
 	}
 	if opts.Draining != nil {
 		serving.Go(func() { farms.drainWhen(ctx, opts.Draining, stop) })

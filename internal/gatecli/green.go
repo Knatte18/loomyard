@@ -778,6 +778,9 @@ func (g *greenRun) coversAllTargets(ctx context.Context, tier gateslot.Tier, key
 	return len(subtractPackages(all, packages)) == 0
 }
 
+// goListPipeWait bounds the wait for the output of `go list` once the command has ended.
+const goListPipeWait = 2 * time.Second
+
 // buildTagsPattern finds the build tags a tier's command compiles with.
 var buildTagsPattern = regexp.MustCompile(`-tags[= ]+"?([A-Za-z0-9_,!.-]+)"?`)
 
@@ -809,8 +812,10 @@ func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gatesl
 	})
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	cmd.WaitDelay = goListPipeWait
 	logger.Info("gate test: spawning go list", "dir", moduleDir, "targets", strings.Join(targets, " "))
-	if err := gaterun.RunAtLowPriority(cmd); err != nil {
+	// ErrWaitDelay means go exited 0 and only a program it left behind still held the output.
+	if err := gaterun.RunAtLowPriority(cmd); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return nil, fmt.Errorf("go list %s in %s: %w", strings.Join(targets, " "), moduleDir, err)
 	}
 	var packages []string

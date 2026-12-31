@@ -429,6 +429,7 @@ type redFirstVerdict struct {
 // The output's failure report names its package and name as failed under a tier or guard run.
 // What else the report holds does not matter.
 // Or it names its package as failed outside any test, which is how a test that does not build on the base fails.
+// A package whose test binary was killed makes none of its tests red.
 // A failing run that makes no test red judged none of them.
 func judgeRedFirst(exitCode int, captured string, tests []testreach.ChangedTest) redFirstVerdict {
 	if exitCode == 0 {

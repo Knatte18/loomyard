@@ -7,6 +7,7 @@ package gatecli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -190,9 +191,10 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 // A watched guard test is one that a `//lym:watch` marker covers.
 // When a narrower scope read its changes, it drops each watched guard test those changes leave alone.
 // A whole scope keeps them all.
-func scanGuards(sc scope, root string) (scope, error) {
+// ctx bounds the listing of the module's packages.
+func scanGuards(ctx context.Context, sc scope, root string) (scope, error) {
 	moduleDir := resolveRunDir(root, sc.guardDir)
-	all, err := impactset.ModuleGuardTests(moduleDir)
+	all, err := impactset.ModuleGuardTests(ctx, moduleDir)
 	if err != nil {
 		return scope{}, errors.New(guardScanRefusal(moduleDir, err))
 	}

@@ -56,7 +56,7 @@ func (o fixerOutcome) note() string {
 	case o.status == StatusDone:
 		return o.reply
 	case o.deadReason == DeadReasonInterrupted:
-		cause := "The cold fixer was interrupted, by a machine stop or a killed pane, before it replied"
+		cause := "The cold fixer was interrupted, by a machine stop, a killed pane or a cut-off start, before it replied"
 		if o.replaceErr != nil {
 			cause += fmt.Sprintf(", and its replacement could not be started (%v)", o.replaceErr)
 		}

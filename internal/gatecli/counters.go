@@ -297,10 +297,6 @@ func (k *keptLines) addCause(line string) {
 	}
 }
 
-// killedBinaryLine is the output go test adds to a package whose test binary SIGKILL ended.
-// The event carries the test that was running, when one was.
-const killedBinaryLine = "signal: killed"
-
 // lineReader splits written bytes into lines and hands each to handle, serialising concurrent writers.
 // A line is handed over without its newline, and terminated says whether a newline ended it.
 type lineReader struct {
@@ -530,7 +526,8 @@ func (c *goJSONCounter) observePackage(pkg *packageState, event goTestEvent) {
 	if !run.startedAt.IsZero() && !run.hasGap && timeErr == nil {
 		run.gapSeconds, run.hasGap = at.Sub(run.startedAt).Seconds(), true
 	}
-	if event.Action == "output" && strings.TrimSpace(event.Output) == killedBinaryLine {
+	// The event carries the test that was running, when one was.
+	if event.Action == "output" && strings.TrimSpace(event.Output) == gateslot.KilledBinaryLine {
 		pkg.killed = true
 	}
 	if event.Test != "" {
@@ -612,8 +609,13 @@ func (p *packageState) close(event goTestEvent) {
 
 // failure returns the failure of p, whose fail event no failed test explains.
 // It carries p's own lines and then build, the lines of the failed build buildFailed says the event named.
+// The line on a killed test binary comes first, so no cap on the lines hides it.
 func (p *packageState) failure(build keptLines, buildFailed bool) runFailure {
 	lines := slices.Concat(p.lines.lines, build.lines)
+	if p.killed {
+		lines = slices.DeleteFunc(lines, func(line string) bool { return line == gateslot.KilledBinaryLine })
+		lines = slices.Insert(lines, 0, gateslot.KilledBinaryLine)
+	}
 	dropped := p.lines.dropped + build.dropped
 	if len(lines) > failureKeptLines {
 		dropped += len(lines) - failureKeptLines

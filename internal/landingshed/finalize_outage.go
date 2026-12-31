@@ -31,6 +31,7 @@ const (
 // A call that failed with no failed run blames no run.
 // The run then keeps the parent lock and its place in the landing queue.
 // The orchestrator is told once, after the first pause that ends with no recent wake of the machine.
+// A notice that could not be sent is sent again after each later pause until one goes out.
 // Each later call is marked in the queue as the gate of the runs watch names, and watched for a run that joins them.
 // A nil watch marks and watches none.
 // A joining run that stops a call ends the calls with a nil ending.
@@ -57,8 +58,7 @@ func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate fu
 		}
 		// A sleep that broke the gate call is on record only a while after the wake, so it is read after the pause.
 		if !told && (fz.deps.WokeRecently == nil || !fz.deps.WokeRecently()) {
-			fz.tellOutage(result)
-			told = true
+			told = fz.tellOutage(result)
 		}
 		fz.join.watch = watch
 	}
@@ -131,10 +131,11 @@ func (fz *Finalize) holdPlace() {
 
 // tellOutage sends the orchestrator one notice of a landing gate that result kept from judging code.
 // It names the held lock, the gate's output and the way forward.
+// It reports whether nothing is left to send: the notice went out, or the landing has no orchestrator to notify.
 // A failed send is logged.
-func (fz *Finalize) tellOutage(result verifytree.Result) {
+func (fz *Finalize) tellOutage(result verifytree.Result) bool {
 	if fz.deps.Notify == nil {
-		return
+		return true
 	}
 	cause := "failed with no failed run, as when a farm takes no run of this hub"
 	if result.Cause == gateslot.CauseFarmFault {
@@ -145,5 +146,7 @@ func (fz *Finalize) tellOutage(result verifytree.Result) {
 		fz.deps.Slug, cause, fz.deps.ParentBranch, result.Log)
 	if err := fz.deps.Notify(singleLine(notice)); err != nil {
 		logger.Warn("landingshed: queue the notice of a landing gate with no failed run failed", "producer", finalizeName, "cause", err)
+		return false
 	}
+	return true
 }

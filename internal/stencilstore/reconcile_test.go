@@ -5,6 +5,7 @@
 package stencilstore
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -186,10 +187,18 @@ func TestReconcile_UntouchedBoardCopy(t *testing.T) {
 			if tt.updated != "" {
 				registry.defaults["family-one"] = []byte(tt.updated)
 			}
+			reader, err := os.Open(Path(baseDir, "family-one"))
+			if err != nil {
+				t.Fatalf("os.Open failed: %v", err)
+			}
+			t.Cleanup(func() { reader.Close() })
 
 			written, err := Reconcile(baseDir, registry, tt.mode, Source{Writer: runningWriter, Older: tt.older})
 			if err != nil {
 				t.Fatalf("Reconcile(...) returned error: %v", err)
+			}
+			if seen, err := io.ReadAll(reader); err != nil || string(seen) != string(beforeOne) {
+				t.Errorf("a reader that opened the stencil before the pass read %q, %v; want the whole old file %q", seen, err, beforeOne)
 			}
 
 			wantWritten := 0

@@ -48,7 +48,7 @@ const (
 // While the pull request is open and the review goes on,
 // the row sets the title and body again when GitHub holds other text than the change description yields.
 // An open pull request's review does not end while its title and body could not be built or set.
-// The wait ends when the pull request is merged or approved on GitHub, or on `lym loom pr-continue`.
+// The wait ends on a merge on GitHub or an approval from an account that may push, or on `lym loom pr-continue`.
 // It halts on a pull request closed without a merge and a commit pushed to the branch on GitHub by hand.
 // A session that ends while the review is open halts the row, and the resume resumes the session.
 // It takes no parent lock.

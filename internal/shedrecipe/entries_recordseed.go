@@ -11,7 +11,7 @@ import (
 // recordSeedEntry is the Constructor for the "RecordSeed" registry row.
 // It takes no Config key and returns the row's producer over Env.RecordSeed.
 // The record, support log, discussion directory and seed paths must be absolute, and the slug non-empty.
-// ReadStored, Commit and ReadSeed must be non-nil.
+// ReadStored, Commit, ReadSeed and LockRecord must be non-nil.
 func recordSeedEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	const entry = LoomSeedEngine
 	if err := configRejectUnknown(cfg); err != nil {
@@ -38,6 +38,7 @@ func recordSeedEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProdu
 		{"RecordSeed.ReadStored", deps.ReadStored},
 		{"RecordSeed.Commit", deps.Commit},
 		{"RecordSeed.ReadSeed", deps.ReadSeed},
+		{"RecordSeed.LockRecord", deps.LockRecord},
 	} {
 		if err := requireSeam(entry, seam.field, seam.value); err != nil {
 			return nil, err

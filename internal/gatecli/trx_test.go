@@ -32,11 +32,12 @@ func TestReadResultFiles(t *testing.T) {
 	const file = `<?xml version="1.0" encoding="utf-8"?>
 <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
   <Results>
-    <UnitTestResult testName="A" outcome="Passed" />
+    <UnitTestResult testId="a" testName="A" outcome="Passed" />
     <UnitTestResult testName="B" outcome="Failed"><Output><ErrorInfo><Message>boom
   second</Message><StackTrace>at B()</StackTrace></ErrorInfo></Output></UnitTestResult>
     <UnitTestResult testName="C" outcome="NotExecuted" />
   </Results>
+  <TestDefinitions><UnitTest id="a"><TestMethod className="Ns.Tests" name="A" /></UnitTest></TestDefinitions>
   <ResultSummary outcome="Failed"><RunInfos>
     <RunInfo outcome="Error"><Text>host crashed
 running: A</Text></RunInfo>
@@ -111,6 +112,11 @@ running: A</Text></RunInfo>
 				`<Output><ErrorInfo><Message>farmtool is not on PATH</Message></ErrorInfo></Output></UnitTestResult>`)},
 			wantCounts:    tierCounts{discovered: 5, passed: 4, skipped: 1},
 			wantToolSkips: []toolSkip{{test: "M", reason: "farmtool is not on PATH"}},
+		},
+		{
+			name: "a malformed TRX file beside a readable one leaves the counts to the console and keeps the run messages", reader: "trx",
+			files:        map[string]string{"good.trx": file, "torn.trx": "<TestRun"},
+			wantMessages: []string{"host crashed; running: A"},
 		},
 		{name: "a malformed TRX file reads nothing", reader: "trx", files: map[string]string{"bad.trx": "<TestRun"}},
 		{name: "a missing TRX directory reads nothing", reader: "trx", path: "none"},
@@ -238,6 +244,9 @@ running: A</Text></RunInfo>
 				}
 				if diff := cmp.Diff(tt.wantToolSkips, got.toolSkips, cmp.AllowUnexported(toolSkip{})); diff != "" {
 					t.Errorf("readTRXResults() tool skips mismatch (-want +got):\n%s", diff)
+				}
+				if methods := readMethodResults(path); !tt.wantRead && len(methods) != 0 {
+					t.Errorf("readMethodResults() = %+v beside a file that cannot be read; want none", methods)
 				}
 				counts, failures = got.counts, got.failures
 			case "junit":

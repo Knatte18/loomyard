@@ -19,6 +19,8 @@
 // whatever the token.
 // A reviewer's standing review is the latest of their approvals, change requests and dismissals,
 // so a later comment changes nothing.
+// An approval counts only from an account GitHub says may push to the repository, since anyone may review a public one.
+// Only an open pull request reads as approved.
 // ReadMergeState judges whether GitHub would merge a pull request now, naming each cause when it would not;
 // it waits up to MergeRetryWindow, on the told clock, for a mergeable_state GitHub has not yet computed.
 // SortedComments reads the comments on a pull request and sorts them by whether their author is trusted,

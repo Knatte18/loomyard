@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -40,6 +41,9 @@ type Seed struct {
 
 // DriverGo is the one driver a Seed's Driver field may hold: the driver implemented in Go.
 const DriverGo = "go"
+
+// seedLockSuffix ends the name of the lock guarding the run's seed.
+const seedLockSuffix = ".lock"
 
 // formerDriverLLM is the removed driver that a seed written before its removal may name.
 const formerDriverLLM = "llm"
@@ -177,6 +181,7 @@ func decodeSeed(data []byte) (Seed, error) {
 // WriteSeed writes seed for runID under l, creating the run's directory.
 // Writing the same seed twice is a no-op the second time.
 // A disagreeing existing seed is left in place, and the error wraps ErrDisagreeingSeed.
+// Of several concurrent writers of disagreeing seeds, exactly one writes its own.
 // Agreement means recipe, driver and params only, so a re-written agreeing seed keeps its original StartedAt.
 // An agreeing seed is left byte for byte, unknown keys included.
 // A seed with no StartedAt is stamped with the current time;
@@ -200,12 +205,28 @@ func WriteSeed(l *lymcwd.Location, runID string, seed Seed) error {
 		seed.StartedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 
-	path := SeedFile(l, runID)
 	encoded, err := json.MarshalIndent(seed, "", "  ")
 	if err != nil {
 		return fmt.Errorf("shedrun: encode seed for run %q: %w", runID, err)
 	}
 
+	path := SeedFile(l, runID)
+	lockPath := lock.TrackedFileLockPath(path, seedLockSuffix)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		return fmt.Errorf("shedrun: create the seed lock's directory for run %q: %w", runID, err)
+	}
+	held, err := lock.AcquireWriteLock(lockPath)
+	if err != nil {
+		return fmt.Errorf("shedrun: lock the seed of run %q: %w", runID, err)
+	}
+	defer func() { _ = held.Release() }()
+	return writeSeedOnce(path, runID, seed, encoded)
+}
+
+// writeSeedOnce writes encoded, the JSON of seed, at path unless a seed stands there.
+// A standing seed that agrees with seed is left as it is, and one that disagrees is an ErrDisagreeingSeed.
+// The caller must hold the seed's lock.
+func writeSeedOnce(path, runID string, seed Seed, encoded []byte) error {
 	existing, err := os.ReadFile(path)
 	if err != nil {
 		if !os.IsNotExist(err) {

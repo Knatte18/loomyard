@@ -9,6 +9,8 @@ import (
 	"os"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // FailureKind names which gate failed: the gate key a record's tier belongs to.
@@ -82,13 +84,14 @@ type LandingFailure struct {
 	Untraced []string `yaml:"untraced,omitempty"`
 }
 
-// WriteLandingFailure writes f as given to p.LandingFailure.
+// WriteLandingFailure replaces the record at p.LandingFailure with f as given.
+// A concurrent reader sees the old record or the new one, each whole.
 func WriteLandingFailure(p Paths, f LandingFailure) error {
 	data, err := yaml.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("verifytree: encode landing failure: %w", err)
 	}
-	if err := os.WriteFile(p.LandingFailure, data, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(p.LandingFailure, data, 0o644); err != nil {
 		return fmt.Errorf("verifytree: write landing failure %s: %w", p.LandingFailure, err)
 	}
 	return nil
