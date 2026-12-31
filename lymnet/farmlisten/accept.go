@@ -354,7 +354,8 @@ func (h *hub) turnAway(farm Farm) {
 	h.writeRecord()
 }
 
-// drop forgets the held farm and its queue, records it as lost, and ends every run on it with no result.
+// drop forgets the held farm and its queue, records it as lost, and ends every run still going on it with no result.
+// A run the farm had already ended keeps its result, and its client still gets the rest of its output.
 // The record is written before the runs end, so a gate call that a lost run refuses reads the farm as lost.
 func (h *hub) drop(held *heldFarm) {
 	h.mu.Lock()
@@ -370,7 +371,7 @@ func (h *hub) drop(held *heldFarm) {
 	close(held.lost)
 	h.mu.Unlock()
 	for _, relay := range relays {
-		relay.close()
+		relay.lose()
 	}
 }
 

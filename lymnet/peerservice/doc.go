@@ -98,7 +98,7 @@
 // SignalFarmListener, which any process of the user may call, ends that wait and has the hubs read anew.
 // A farm connection ends when the record no longer holds its peer under the key it proved.
 // One over the tailnet also ends when the status no longer admits its address.
-// A service that ends cuts the connections it carries, and the runs on them end with no result.
+// A service that ends cuts the connections it carries, and the runs still going on them end with no result.
 //
 // # Mail
 //

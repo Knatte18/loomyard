@@ -300,7 +300,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("AFarmIsRecordedAndRecordedLostWhenItLeaves", func(t *testing.T) {
+	t.Run("AFarmThatLeavesIsRecordedLostAndItsEndedRunKeepsItsWholeOutput", func(t *testing.T) {
 		t.Parallel()
 		paths := listening(t)
 
@@ -313,8 +313,70 @@ func TestRun(t *testing.T) {
 			t.Errorf("state = %+v; want this process, the farm's Hello and no farm lost", record)
 		}
 
+		// awaitFrame returns the run id of the next frame of frameType the farm receives.
+		awaitFrame := func(frameType farmwire.FrameType) uint32 {
+			t.Helper()
+			for {
+				frame, err := farmkit.Receive(t, conn)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if frame.Type == frameType {
+					return frame.RunID
+				}
+			}
+		}
+		sendFrame := func(frame farmwire.Frame) {
+			t.Helper()
+			if err := conn.Send(frame); err != nil {
+				t.Fatal(err)
+			}
+		}
+		asked := askLease(context.Background(), paths.Socket)
+		runID := awaitFrame(farmwire.FrameLeaseRequest)
+		sendFrame(frameOf(farmwire.FrameLeaseAnswer, runID,
+			farmwire.LeaseAnswer{RunID: runID, Granted: true, Slots: 1, Machine: "septim", Tree: "/tree"}))
+		granted := outcomeOf(t, asked)
+		if granted.Err != nil {
+			t.Fatalf("RequestFarmLease() error = %v", granted.Err)
+		}
+		t.Cleanup(func() { granted.Lease.Release() })
+		// The run's output is taken only once the test reads the pipe.
+		held, output := io.Pipe()
+		t.Cleanup(func() { held.Close() })
+		type runEnd struct {
+			result   farmwire.RunResult
+			finished bool
+			err      error
+		}
+		ran := make(chan runEnd, 1)
+		go func() {
+			result, finished, err := granted.Lease.Run(context.Background(), farmwire.RunRequest{Tier: "unit"},
+				func(io.Writer) error { return nil }, output)
+			output.Close()
+			ran <- runEnd{result, finished, err}
+		}()
+		awaitFrame(farmwire.FrameRunEnd)
+		// More than the gate call's socket holds, and less than the listener buffers.
+		const outputBytes = farmwire.RunBufferBytes * 3 / 4
+		for range outputBytes / farmwire.MaxFrameBytes {
+			sendFrame(farmwire.Frame{Type: farmwire.FrameRunData, RunID: runID, Body: make([]byte, farmwire.MaxFrameBytes)})
+		}
+		sendFrame(frameOf(farmwire.FrameRunEnd, runID, farmwire.RunResult{Started: true, AllRan: true}))
+		// A recorded report shows that the listener has read the run's end, which was sent before it.
+		sendFrame(frameOf(farmwire.FrameQueueReport, 0, farmwire.QueueReport{Slots: 3}))
+		waitState(t, paths, func(s farmlisten.State) bool { return s.Queue != nil })
+
 		conn.Close()
 		record = waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
+		taken, err := io.Copy(io.Discard, held)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := outcomeOf(t, ran); got.err != nil || !got.finished || !got.result.AllRan || taken != outputBytes {
+			t.Errorf("Run() of a run that ended before its farm was lost = %+v with %d bytes of output; want its result and all %d bytes",
+				got, taken, outputBytes)
+		}
 		if record.Lost == nil || record.Lost.Machine != "septim" || record.Lost.At.IsZero() || !record.Redialing(record.Lost.At) {
 			t.Errorf("state after the farm left = %+v; want septim lost, with the time, and redialing then", record)
 		}

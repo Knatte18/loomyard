@@ -315,6 +315,17 @@ func (r *runRelay) signal() {
 	}
 }
 
+// lose takes the loss of the farm's connection: a run the farm has not ended is over with no result.
+// A run it has ended is over once the client has the whole output.
+func (r *runRelay) lose() {
+	r.mu.Lock()
+	ended := r.ended
+	r.mu.Unlock()
+	if !ended {
+		r.close()
+	}
+}
+
 // close drops what is buffered and ends the relay for the client; later calls do nothing.
 func (r *runRelay) close() {
 	r.mu.Lock()

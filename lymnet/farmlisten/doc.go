@@ -99,7 +99,8 @@
 // The output and the chunks a client has not yet taken are buffered per run, each under its own bound.
 // The chunks' bound holds a whole results file and the written files, which a finished run sends at once.
 // A run whose buffer passes its bound is cancelled, so one stalled client never stalls the connection.
-// A lost connection ends every run on it with no result.
+// A lost connection ends every run still going on it with no result.
+// A run the farm had already ended keeps its result, which reaches the client after the whole output.
 // A run whose tree was still being sent is refused instead, since the farm had started nothing of it.
 // A lease outlives a run that ended with a result.
 // The gate call may send a follow-up run under it, which the farm runs on the same slots.
