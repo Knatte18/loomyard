@@ -60,6 +60,8 @@ for an `acted-on` study it opens with neither.
 - [full-auto-stretch-2026-12-28](autonomy/full-auto-stretch-2026-12-28.md) — thirteen hours of runs on their own: the stops, the unused capacity, the orch's choices and what woke it, with five proposals.
   Outcome: open; a landing beam cannot take its parent's place in the landing queue (proposal 3),
   and the change description still lists changed tests as not run although the landing gate runs them (proposal 5).
+- [hard-stuck-cases](hard-stuck-cases.md) — what stood still for long in December 2026, what hid it, what freed it, and what lym could have noticed by itself.
+  Outcome: open; five choices wait for the operator, first a hold that names what lifts it and a watch on locks held too long.
 
 ## bug-hunt — code read for faults no test caught
 
