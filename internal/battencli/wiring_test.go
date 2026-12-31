@@ -104,7 +104,8 @@ func pauseVerdict(t *testing.T, c *battenCLI, scope string) {
 		if err != nil {
 			return runfsm.Verdict{}, err
 		}
-		_, verdict := runfsm.Judge(runfsm.Records{}, runfsm.Inputs{PauseCovers: coverage.Covered}, runfsm.Aside{ShedPause: true})
+		inputs := runfsm.Inputs{PauseCovers: coverage.Covered, PauseOfHub: coverage.Entry.Scope == pauserecord.ScopeHub}
+		_, verdict := runfsm.Judge(runfsm.Records{}, inputs, runfsm.Aside{ShedPause: true})
 		return verdict, nil
 	}
 }
@@ -167,11 +168,12 @@ func TestBattenCLI_ActsOnEachMovedRule(t *testing.T) {
 	t.Run("APauseEntry", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			scope       string
-			wantCovered bool
+			scope string
+			// wantResume is the resume the refusal names, and empty for a scope that does not cover the run.
+			wantResume string
 		}{
-			{scope: slug, wantCovered: true},
-			{scope: pauserecord.ScopeHub, wantCovered: true},
+			{scope: slug, wantResume: "`lym tender resume " + slug + "`"},
+			{scope: pauserecord.ScopeHub, wantResume: "`lym tender resume`"},
 			{scope: "other-slug"},
 		}
 		for _, tt := range tests {
@@ -180,13 +182,13 @@ func TestBattenCLI_ActsOnEachMovedRule(t *testing.T) {
 
 			err := c.battenPreRun(ctx)
 
-			if !tt.wantCovered {
+			if tt.wantResume == "" {
 				if _, statErr := os.Stat(c.shedPaths.StatusPath); err != nil || statErr != nil {
 					t.Errorf("battenPreRun() under a pause of %q = %v, status stat %v; want a seeded status", tt.scope, err, statErr)
 				}
 				continue
 			}
-			requireRefusal(t, "battenPreRun() under a pause of "+tt.scope, err, "lym tender resume")
+			requireRefusal(t, "battenPreRun() under a pause of "+tt.scope, err, tt.wantResume)
 			if got := passExitCode(err); got != dobbyengine.PassExitCovered {
 				t.Errorf("passExitCode() under a pause of %q = %d; want %d", tt.scope, got, dobbyengine.PassExitCovered)
 			}
@@ -488,9 +490,7 @@ func TestBattenCLI_ActsOnEachMovedRule(t *testing.T) {
 		t.Parallel()
 		const wantRefusal = `battencli: --resume-parked is the dobby's own flag for a parked run it resumes, and "some-slug" is not such a run: ` +
 			`its parent's dobby does not name it as a run it drives; ` +
-			"way forward: wait for the owner machine's dobby to resume it once its dependencies land, " +
-			"or run `lym loom goto --to <row>` in the task worktree to move it, then `lym loom resume`, " +
-			"or run `lym batten cancel some-slug` to cancel it"
+			"way forward: run `lym batten run some-slug` from the prime without the flag, which goes on or names what the run waits for"
 		for _, driven := range []bool{true, false} {
 			c := newFakeReceiver(t, nil)
 			c.resumeParked = true

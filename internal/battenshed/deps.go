@@ -58,8 +58,8 @@ var ErrChildDriverStarting = errors.New("battenshed: the task worktree's driver 
 
 // ErrChildParked is the sentinel a spawn closure wraps when the child's bootstrap is refused.
 // The refusal means the run is parked at a dependency wait row while its dependencies are pending.
-// It is a yield with no spawn recorded: the dobby that drives the run resumes it once the dependencies land.
-var ErrChildParked = errors.New("battenshed: the task worktree's run is parked until its dependencies land")
+// It is a yield with no spawn recorded.
+var ErrChildParked = errors.New("battenshed: the task worktree's run is parked at a dependency wait row")
 
 // ErrChildRunBusy is the sentinel a refusal of the child's run wraps when it was refused because the child's run lock is held.
 var ErrChildRunBusy = errors.New("battenshed: the child's run lock is held")

@@ -29,6 +29,11 @@ type Inputs struct {
 	HoldMachine string
 	// PauseCovers is true when this machine's pause record covers the run.
 	PauseCovers bool
+	// PauseOfHub is true when the covering pause is one of the whole hub, for the covering-pause refusal.
+	PauseOfHub bool
+	// RemovedWait says which removed projects the run waits on for good, with the way forward.
+	// It is for the parked refusal, and empty when the run waits on none.
+	RemovedWait string
 	// PushOwed is true while a push of the run is owed:
 	// origin is unreachable, the records side was deferred or a teardown lock is held.
 	PushOwed bool
@@ -104,6 +109,9 @@ type Verdict struct {
 	ParkedAt string
 	// HoldMachine is copied from the inputs for the held refusal.
 	HoldMachine string
+	// PauseOfHub is copied from the inputs for the covering-pause refusal, and RemovedWait for the parked one.
+	PauseOfHub  bool
+	RemovedWait string
 }
 
 // Act answers whether a verb may act on the run the inputs describe, in the rule's order.
@@ -118,6 +126,7 @@ func Act(in Inputs) Verdict {
 		Answer: AnswerWait, State: in.State, Owner: in.Owner, AdoptSubject: in.AdoptSubject,
 		PushOwedError: in.PushOwedError, PushOwedWorktree: in.PushOwedWorktree, PushOwedWayForward: in.PushOwedWayForward,
 		CodeTip: in.CodeTip, CodeTipMachine: in.CodeTipMachine, CodeTipPairAbsent: in.CodeTipPairAbsent, HoldMachine: in.HoldMachine,
+		PauseOfHub: in.PauseOfHub, RemovedWait: in.RemovedWait,
 	}
 	switch {
 	case in.PushOwed:
@@ -179,6 +188,10 @@ func (v Verdict) Refusal(slug, retry string) error {
 	case ReasonPauseCovers:
 		reason = "a pause covers the run"
 		wayForward = fmt.Sprintf("run `lym tender resume %s`, then run %s again", slug, retry)
+		if v.PauseOfHub {
+			reason = "a hub-wide pause covers the run"
+			wayForward = fmt.Sprintf("run `lym tender resume`, then run %s again", retry)
+		}
 	case ReasonPaused:
 		reason = "the run is paused"
 		if v.PausedByIntent {
@@ -187,8 +200,11 @@ func (v Verdict) Refusal(slug, retry string) error {
 			wayForward = fmt.Sprintf("run `lym batten run %s` from the prime to resume the run, or `lym loom resume` in the task worktree to resume the inner run", slug)
 		}
 	case ReasonParked:
+		if stuck := v.ParkedForGood(slug); stuck != "" {
+			return fmt.Errorf("run %q cannot act: the run is %s", slug, stuck)
+		}
 		reason = fmt.Sprintf("the run is parked at %s until its dependencies land", v.ParkedAt)
-		wayForward = ParkedWayForward(slug)
+		wayForward = parkedWayForward(slug)
 	case ReasonCancelling:
 		finish := fmt.Sprintf("`lym batten cancel %s`", slug)
 		if v.CancelRemove {
@@ -204,8 +220,18 @@ func (v Verdict) Refusal(slug, retry string) error {
 	return fmt.Errorf("run %q cannot act: %s; way forward: %s", slug, reason, wayForward)
 }
 
-// ParkedWayForward words the way forward of a parked run of slug.
-func ParkedWayForward(slug string) string {
+// ParkedForGood says where the run of slug is parked and which removed projects it waits on, with the way forward.
+// It is empty for a run that is not parked or waits on no removed project.
+func (v Verdict) ParkedForGood(slug string) string {
+	if v.State != Parked || v.RemovedWait == "" {
+		return ""
+	}
+	return fmt.Sprintf("parked at %s: %s; the board refuses each of these while the run holds the entry, "+
+		"so first run `lym batten cancel %s --remove` from the prime, which ends the run", v.ParkedAt, v.RemovedWait, slug)
+}
+
+// parkedWayForward words the way forward of a parked run of slug.
+func parkedWayForward(slug string) string {
 	return fmt.Sprintf("wait for the owner machine's dobby to resume it once its dependencies land, "+
 		"or run `lym loom goto --to <row>` in the task worktree to move it, then `lym loom resume`, "+
 		"or run `lym batten cancel %s` to cancel it", slug)

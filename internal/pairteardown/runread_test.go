@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -31,8 +32,11 @@ type runFakes struct {
 	parkedHere, parkedOnOrigin string
 	parkedHereErr              error
 
-	owners      boardengine.Owners
-	pauseCovers bool
+	owners boardengine.Owners
+	// pauseScope is the scope of the covering pause, and empty reads as no pause.
+	pauseScope string
+	// removedWait is the text of the entry's wait on a removed project.
+	removedWait string
 
 	skipPush          bool
 	originParentHolds bool
@@ -56,15 +60,18 @@ func (f runFakes) reader() runReader {
 		batten: func(string) (shedengine.Status, bool, error) {
 			return shedengine.Status{State: shedengine.StateRunning, CurrentProducer: f.battenRow}, f.battenRow != "", nil
 		},
-		pairHere:          answer(f.pairHere),
-		childHere:         child(f.childHere),
-		childOnOrigin:     child(f.childOrigin),
-		parkedHere:        func(string) (string, error) { return f.parkedHere, f.parkedHereErr },
-		parkedOnOrigin:    func(string) (string, error) { return f.parkedOnOrigin, nil },
-		owners:            func() (boardengine.Owners, error) { return f.owners, nil },
-		identity:          func() (machinename.Identity, error) { return machinename.Identity{Name: "here"}, nil },
-		parentOf:          func(string) (string, error) { return "", nil },
-		pauseCovers:       answer(f.pauseCovers),
+		pairHere:       answer(f.pairHere),
+		childHere:      child(f.childHere),
+		childOnOrigin:  child(f.childOrigin),
+		parkedHere:     func(string) (string, error) { return f.parkedHere, f.parkedHereErr },
+		parkedOnOrigin: func(string) (string, error) { return f.parkedOnOrigin, nil },
+		owners:         func() (boardengine.Owners, error) { return f.owners, nil },
+		identity:       func() (machinename.Identity, error) { return machinename.Identity{Name: "here"}, nil },
+		parentOf:       func(string) (string, error) { return "", nil },
+		removedWait:    func(string) (string, error) { return f.removedWait, nil },
+		pauseCoverage: func(string) (pauserecord.Coverage, error) {
+			return pauserecord.Coverage{Covered: f.pauseScope != "", Entry: pauserecord.Entry{Scope: f.pauseScope}}, nil
+		},
 		owedPush:          func(string) ([]fabriclayout.FailedPush, error) { return f.owedPush, nil },
 		codeTip:           func(string) (fabriclayout.CodeTipReading, error) { return f.codeTip, nil },
 		localHoldsTip:     func(string, string) (bool, error) { return f.localHoldsTip, nil },
@@ -100,6 +107,11 @@ func TestReadRun(t *testing.T) {
 			name:      "AParkMarkOfAPairOnAnotherMachineIsReadFromOrigin",
 			fakes:     runFakes{battenRow: runShedRow, childOrigin: working, parkedOnOrigin: "Ahead-Await"},
 			wantState: runfsm.Parked, wantParked: "Ahead-Await",
+		},
+		{
+			name:      "AParkedRunCarriesItsWaitOnARemovedProject",
+			fakes:     runFakes{battenRow: runShedRow, pairHere: true, childHere: working, parkedHere: "Ahead-Await", removedWait: "waits on gone"},
+			wantState: runfsm.Parked, wantParked: "Ahead-Await", wantIn: runfsm.Inputs{RemovedWait: "waits on gone"},
 		},
 		{
 			name:      "AParkMarkThatDoesNotDecodeReadsAsNone",
@@ -143,10 +155,15 @@ func TestReadRun(t *testing.T) {
 		},
 		{
 			name: "AnotherMachinesRunUnderAPause",
-			fakes: runFakes{battenRow: runShedRow, childOrigin: working, pauseCovers: true, owners: boardengine.Owners{
+			fakes: runFakes{battenRow: runShedRow, childOrigin: working, pauseScope: "slug", owners: boardengine.Owners{
 				Entries: map[string]boardengine.OwnerEntry{"slug": {IsProject: true, Beam: true, Owner: "other"}},
 			}},
 			wantState: runfsm.Running, wantIn: runfsm.Inputs{Owner: "other", AdoptSubject: "slug", OwnedElsewhere: true, PauseCovers: true},
+		},
+		{
+			name:      "ARunUnderAPauseOfTheHub",
+			fakes:     runFakes{battenRow: runShedRow, childOrigin: working, pauseScope: pauserecord.ScopeHub},
+			wantState: runfsm.Running, wantIn: runfsm.Inputs{PauseCovers: true, PauseOfHub: true},
 		},
 		{
 			name:      "AnOwedPushIsCarried",

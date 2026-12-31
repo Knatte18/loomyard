@@ -97,7 +97,8 @@ const (
 	ClassHandBack = "hand-back"
 	// ClassChase is a chase of the orch over a standing stall.
 	ClassChase = "chase"
-	// ClassRunNotice is a run notice: a dead driver, a usage limit, an API-error stall, a quiet child or a held gate slot.
+	// ClassRunNotice is a run notice: a dead driver, a usage limit, an API-error stall or a quiet child.
+	// A held gate slot and a park on a project removed without landing are run notices too.
 	ClassRunNotice = "run-notice"
 	// ClassLanding is the notice of a run that landed, bar a Sketch line, a dossier line and an empty landing's line.
 	ClassLanding = "landing"

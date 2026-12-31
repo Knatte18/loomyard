@@ -44,7 +44,7 @@ func (p *innerRunProducer) spawnWaits(spawnErr error) bool {
 		logger.Info("battenshed: the inner shed run's driver is still starting; a later pass adopts it once it holds its driver lock", "producer", p.name, "slug", p.slug, "error", spawnErr)
 		return true
 	case errors.Is(spawnErr, ErrChildParked):
-		reportWait(p.name, "the child's run is parked at a dependency wait row until its dependencies land; its dobby resumes it then", p.scratchDir, "slug", p.slug)
+		reportWait(p.name, strings.Join(strings.Fields(spawnErr.Error()), " "), p.scratchDir, "slug", p.slug)
 		return true
 	}
 	return false

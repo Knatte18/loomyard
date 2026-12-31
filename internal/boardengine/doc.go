@@ -30,7 +30,7 @@
 // A landing member is a task or project under the project; a note never lands and holds no project open.
 // Removing an entry, like pruning a done one, strips its slug from every other entry's depends_on.
 // A project removed before it landed is the exception: its slug stays, and the wait is never met.
-// Dependencies.RemovedWait gives the refusal of a start that waits on such a project, with the way forward.
+// Dependencies.RemovedWait gives the error of an entry that waits on such a project, with the way forward.
 // A merge instead moves each unmet wait of an open entry on a removed entry, a project too, to the upserted entry.
 // The moved wait is named once, and the upserted entry never waits on itself.
 // A running action is the exception: its wait on a removed entry is not moved.

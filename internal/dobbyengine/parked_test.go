@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,7 +291,7 @@ func TestParkedRuns(t *testing.T) {
 		}
 	})
 
-	t.Run("a pending dependency resets the resume count", func(t *testing.T) {
+	t.Run("a pending dependency resets the resume count, and a wait on a removed project is noticed until one post goes out", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, parkedRun("p", false))
 		park := withParkSeams(h)
@@ -302,6 +303,26 @@ func TestParkedRuns(t *testing.T) {
 
 		if got := h.stateOf("p").Park; got.Resumes != 0 || len(park.resumed) != 2 {
 			t.Errorf("park memory %+v after %d resumes; want the count reset", got, len(park.resumed))
+		}
+		if len(park.posted) != 0 {
+			t.Errorf("posts = %q; want none for a dependency that can still land", park.posted)
+		}
+
+		park.postErrs = []error{errors.New("creel down")}
+		h.fake.runs[0].Verdict.RemovedWait = "waits on gone"
+		for range 3 {
+			h.tick(true)
+		}
+
+		if len(park.posted) != 2 || !strings.HasPrefix(park.posted[1], "[dobby notice] p: parked at Dependency-Await: waits on gone; ") {
+			t.Errorf("posts = %q; want the failed notice of the removed project and its retry, then none", park.posted)
+		}
+
+		h.fake.runs[0].Verdict.RemovedWait = ""
+		h.tick(true)
+
+		if got := h.stateOf("p").Park.RemovedNoticed; got != "" {
+			t.Errorf("remembered notice once the wait is gone = %q; want none", got)
 		}
 	})
 

@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -51,8 +53,10 @@ type runReader struct {
 	identity func() (machinename.Identity, error)
 	// parentOf names the slug of the pair slug was forked from, "" for the prime.
 	parentOf func(slug string) (string, error)
-	// pauseCovers reports whether this machine's pause record covers the slug.
-	pauseCovers func(slug string) (bool, error)
+	// removedWait says which removed projects the slug's board entry waits on, with the way forward, empty for none.
+	removedWait func(slug string) (string, error)
+	// pauseCoverage reads what this machine's pause record says about the slug.
+	pauseCoverage func(slug string) (pauserecord.Coverage, error)
 	// owedPush lists the failed-push records that hold a push of the slug's run owed, newest first.
 	owedPush func(slug string) ([]fabriclayout.FailedPush, error)
 	// codeTip reads the code tip the slug's last transition on origin names, and whether origin lacks it.
@@ -113,6 +117,9 @@ func NewRunListing(prime *lymcwd.Location, parentOf func(slug string) (string, e
 		task, found := entries[slug]
 		return task.Status, found, nil
 	}
+	reader.removedWait = func(slug string) (string, error) {
+		return removedWaitIn(slices.Collect(maps.Values(entries)), slug), nil
+	}
 	reader.owners = sync.OnceValues(reader.owners)
 	reader.identity = sync.OnceValues(reader.identity)
 	reader.parentOf = parentOf
@@ -131,6 +138,19 @@ func (l *RunListing) ReadPushed(slug string) (runfsm.Records, runfsm.Inputs, err
 	reader := l.reader
 	reader.pairHere = func(string) (bool, error) { return false, nil }
 	return reader.read(slug)
+}
+
+// removedWaitIn returns the text of slug's wait on projects removed from entries before they landed.
+// It is empty when slug waits on none or has no entry.
+func removedWaitIn(entries []boardengine.Task, slug string) string {
+	at := slices.IndexFunc(entries, func(entry boardengine.Task) bool { return entry.Slug == slug })
+	if at < 0 {
+		return ""
+	}
+	if removed := boardengine.NewReading(entries, boardengine.ForeignRecord{}).Waits().RemovedWait(entries[at]); removed != nil {
+		return removed.Error()
+	}
+	return ""
 }
 
 // hubRunReader wires a runReader over the hub of prime, whose git reads open their repositories through handles.
@@ -207,13 +227,19 @@ func hubRunReader(prime *lymcwd.Location, handles *fabricengine.RepoHandles) run
 			return identity, nil
 		},
 		parentOf: func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) },
-		pauseCovers: func(slug string) (bool, error) {
+		removedWait: func(slug string) (string, error) {
+			board, err := boardengine.Read(boardDir)
+			if err != nil {
+				return "", err
+			}
+			return removedWaitIn(board.Tasks, slug), nil
+		},
+		pauseCoverage: func(slug string) (pauserecord.Coverage, error) {
 			geometry, err := hubgeom.PauseGeometry(prime)
 			if err != nil {
-				return false, err
+				return pauserecord.Coverage{}, err
 			}
-			coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, slug, time.Now())
-			return coverage.Covered, err
+			return pauserecord.ReadCoverage(geometry.RecordPath, slug, time.Now())
 		},
 		owedPush: func(slug string) ([]fabriclayout.FailedPush, error) {
 			return fabricengine.FailedPushesOwedBy(prime.HubPath, slug)
@@ -325,13 +351,21 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 			return fail("the park mark", err)
 		}
 	}
+	if records.ParkedAt != "" {
+		if inputs.RemovedWait, err = r.removedWait(slug); err != nil {
+			return fail("the waits of the board entry", err)
+		}
+	}
 
 	if err := r.readOwner(slug, &inputs); err != nil {
 		return fail("the owner", err)
 	}
-	if inputs.PauseCovers, err = r.pauseCovers(slug); err != nil {
+	pause, err := r.pauseCoverage(slug)
+	if err != nil {
 		return fail("the pause record", err)
 	}
+	inputs.PauseCovers = pause.Covered
+	inputs.PauseOfHub = pause.Covered && pause.Entry.Scope == pauserecord.ScopeHub
 
 	owed, err := r.owedPush(slug)
 	if err != nil {

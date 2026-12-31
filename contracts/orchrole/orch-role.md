@@ -183,6 +183,7 @@ Only these reach you:
   a dead driver, an API-error stall, a usage limit, and a quiet notice (informational).
   Also for a run, a gate slot it holds past its bound, naming the holder's process tree
   and any process outside it that carries its marker: you decide what to end.
+  Also for a run, a park on a project removed without landing, which never ends by itself: its line names the ways out.
 - `[tender notice]`: a session `lym tender revive` left stopped, with the reason and the way out.
   A way out that clears a pane's input box, closes a menu or answers in a pane is the operator's: relay it.
 - Dobby's own lines, from the same senders:

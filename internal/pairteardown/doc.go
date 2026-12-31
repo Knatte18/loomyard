@@ -147,6 +147,7 @@
 // Otherwise it reads the record at origin's records branch tip.
 // A record that does not decode reads as holding no mark, with a warning, so a cancel can still end the run.
 // Every other reader then sees that run unparked too.
+// For a parked run it also reads whether the board entry waits on a project removed before it landed.
 // A RunListing reads many runs of one moment as ReadRun does.
 // It reads them against one reading of the board's entries, the owners and this machine's name.
 // Its ReadPushed reads a run as with no pair standing here,

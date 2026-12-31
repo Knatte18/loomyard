@@ -447,11 +447,12 @@ func UndrivenReason(prime *lymcwd.Location, slug string) string {
 
 // ResumeParkedRefusal returns the refusal of a --resume-parked pass of slug's run.
 // reason says why the parent's dobby does not drive that run.
-// The flag is the dobby's own; the way forward is the parked run's own.
+// The flag is the dobby's own, so the way forward is a run without it.
 // prefix leads the text, naming the refusing module.
 func ResumeParkedRefusal(prefix, slug, reason string) error {
-	return fmt.Errorf("%s: --%s is the dobby's own flag for a parked run it resumes, and %q is not such a run: %s; way forward: %s",
-		prefix, shedrun.ResumeParkedFlag, slug, reason, runfsm.ParkedWayForward(slug))
+	return fmt.Errorf("%s: --%s is the dobby's own flag for a parked run it resumes, and %q is not such a run: %s; "+
+		"way forward: run `lym batten run %s` from the prime without the flag, which goes on or names what the run waits for",
+		prefix, shedrun.ResumeParkedFlag, slug, reason, slug)
 }
 
 // refuseResumeParked refuses a --resume-parked pass unless the parent's dobby drives the run.

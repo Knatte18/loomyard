@@ -196,7 +196,7 @@
 //     Its verdict waits, so the pass planning gives it no pass at a start, a lift or a probe tick,
 //     and the dobby's start after a hub start, a beam start or a hibernate wake leaves its session and window closed.
 //     The run notices and the stall chase skip it, so it is never reported as a dead driver,
-//     but for the resume cap's notice below.
+//     but for the resume cap's notice below, and one per wait on a project removed without landing, which never ends.
 //     Its pair stays local and is no leftover.
 //   - While Pending lists a dependency of its entry, the dobby ends its processes, its reed session and with it its window,
 //     once per park, through Deps.CloseParked, which reads the committed park mark itself.

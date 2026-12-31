@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -476,8 +477,9 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 	// reading is the part of a run's view a round compares.
 	// takesSlot is whether the run alone holds the next task back under a beam.max_runs of one.
+	// namesRemoved is whether the run's refusal says that it waits on the removed project gone.
 	type reading struct {
-		parked, dependencyPending, childDriverLockHeld, childDriving, unread, setAside, codeTipWait, takesSlot bool
+		parked, dependencyPending, childDriverLockHeld, childDriving, unread, setAside, codeTipWait, takesSlot, namesRemoved bool
 	}
 	// role is the state a round sets one run up in, and the reading it wants of that run.
 	type role struct {
@@ -561,6 +563,14 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 			},
 		},
 		{
+			name: "AParkedRunThatWaitsOnARemovedProject",
+			board: `{"version":1,"entries":[` +
+				`{"id":0,"slug":"alpha","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["gone"]}]}`,
+			roles: map[string]role{
+				"alpha": {parked: true, want: reading{parked: true, dependencyPending: true, namesRemoved: true}},
+			},
+		},
+		{
 			name: "RunsOnADetachedHeadStayListed",
 			board: `{"version":1,"entries":[` +
 				`{"id":0,"slug":"alpha","title":"L","kind":"task","labels":["bug"],"status":"landing · Finalize"},` +
@@ -592,6 +602,10 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 			Covers: func(string) bool { return false },
 		})
 		return len(view.Waiting) == 1 && view.Waiting[0].AtMaxRuns
+	}
+	namesRemoved := func(run dobbyengine.RunView) bool {
+		refusal := run.Verdict.Refusal(run.Slug, "the verb")
+		return refusal != nil && strings.Contains(refusal.Error(), "waits on gone, which was removed from the board without landing")
 	}
 	for _, round := range rounds {
 		t.Run(round.name, func(t *testing.T) {
@@ -673,7 +687,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 			}
 			got := map[string]reading{}
 			for _, view := range views {
-				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.ChildDriverLockHeld, view.ChildDriving, view.Unread != "", view.SetAside != "", view.Verdict.Reason == runfsm.ReasonCodeTip, takesSlot(view)}
+				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.ChildDriverLockHeld, view.ChildDriving, view.Unread != "", view.SetAside != "", view.Verdict.Reason == runfsm.ReasonCodeTip, takesSlot(view), namesRemoved(view)}
 			}
 			want := map[string]reading{}
 			for slug, run := range round.roles {

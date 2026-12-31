@@ -61,7 +61,7 @@ func (d Dependencies) Pending(task Task) []string {
 	return pending
 }
 
-// RemovedWaitError is the refusal of a start that waits on projects removed before they landed.
+// RemovedWaitError is the error of an entry that waits on projects removed before they landed.
 type RemovedWaitError struct {
 	// Slug is the entry that waits.
 	Slug string
@@ -77,7 +77,7 @@ func (e *RemovedWaitError) Error() string {
 		e.Slug, strings.Join(e.Removed, ", "), e.Slug, e.Slug)
 }
 
-// RemovedWait returns the refusal of a start of task that waits on projects removed before they landed.
+// RemovedWait returns the error of a task that waits on projects removed before they landed.
 // It is nil when task waits on none.
 func (d Dependencies) RemovedWait(task Task) *RemovedWaitError {
 	var removed []string

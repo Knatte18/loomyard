@@ -312,6 +312,8 @@ type daemon struct {
 	parkCloses logger.EpisodeSet
 	// parkCapNotices guards each failing post or record of a parked run's resume-cap notice by its slug.
 	parkCapNotices logger.EpisodeSet
+	// parkRemovedNotices guards each failing post of a parked run's removed-project notice by its slug.
+	parkRemovedNotices logger.EpisodeSet
 
 	// tickCtx is the context of the tick in flight, for the seams a pass exit reaches.
 	tickCtx context.Context
