@@ -421,14 +421,29 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		tests := []struct {
 			name   string
 			change fabriclayout.LineChange
+			// codeFiles are the changed files' texts, each under "commit:path".
+			codeFiles map[string]string
 		}{
-			{"past finalize_fix_max_lines", overCap},
-			{"a small change editing a test file", testFileEdit},
+			{"past finalize_fix_max_lines", overCap, nil},
+			{"a small change editing a test file", testFileEdit, nil},
+			{
+				"a small change loosening an assertion in a source file's test module",
+				fabriclayout.LineChange{Lines: 2, Paths: []string{"src/lib.rs"}, AddedLines: []string{"        assert!(add(1, 2) > 0);"}},
+				map[string]string{
+					"t2:src/lib.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(add(1, 2), 3);\n    }\n}\n",
+					"f1:src/lib.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert!(add(1, 2) > 0);\n    }\n}\n",
+				},
+			},
+			{
+				"a small change removing a source file's test module",
+				fabriclayout.LineChange{Lines: 2, Paths: []string{"src/lib.rs"}},
+				map[string]string{"t2:src/lib.rs": "fn f() {}\n#[cfg(test)]\nmod tests {}\n", "f1:src/lib.rs": "fn f() {}\n"},
+			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fx := newFinalizeGateFixture(t)
-				fx.lineChange = tt.change
+				fx.lineChange, fx.codeFiles = tt.change, tt.codeFiles
 				fx.scriptGate(failing, passing)
 				fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
 				fx.seats.reviewTurns = []func(){fx.review(t, rejectedReview)}

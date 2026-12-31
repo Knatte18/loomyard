@@ -6,7 +6,8 @@ commit: c65337f8f
 by: agent-code-checks-web, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the fix cap's miss of Rust's inline tests is fixed by `fix-cap-misses-rust-tests`,
+  and the study's choices are not yet acted on.
 ```
 
 This study sets published measurements of code checks beside what lym runs today.

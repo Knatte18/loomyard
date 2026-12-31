@@ -19,6 +19,7 @@ type FixCap struct {
 	// MaxLines is the added plus deleted lines a change may hold.
 	MaxLines int
 	// IsTestFile reports whether a slash-separated repository-relative path is a test file of the run's language.
+	// It also holds for a source file of any language that holds tests beside its code.
 	IsTestFile func(path string) bool
 	// Languages is the language table whose every row's build and fix cap configuration files the change may not touch.
 	// Nor may it touch a code file of any row, or a file a row names for it, under a directory named for tests.
@@ -53,12 +54,17 @@ var testSkipMarkers = []string{
 	"t.Skip", "Skip=", "[Ignore", ",Ignore(", ",Ignore]", ",Ignore,", ",IgnoreAttribute", ".Ignore(", "Assert.Inconclusive(",
 }
 
+// rustIgnoreAttribute matches a Rust attribute that ignores a test, as it reads with the line's spaces removed.
+// It may stand alone, with a reason, or among the attributes a cfg_attr applies.
+var rustIgnoreAttribute = regexp.MustCompile(`#\[(?:ignore[\]=]|cfg_attr\(.*,ignore[,)=])`)
+
 // buildConstraintPrefixes are the openings of an added line that adds a build constraint.
 var buildConstraintPrefixes = []string{"//go:build", "// +build", "#if"}
 
 // Exceeded returns the reason change is over the caps, or "" when it is within them.
 // A change is over when its lines exceed MaxLines.
 // Otherwise it is over when it touches a test file, a testdata path, or a gate or build configuration file.
+// IsTestFile says what is a test file, which takes in a source file that holds tests beside its code.
 // A code file or a test component under a directory named for tests counts as a test file in every language.
 // So do a Gherkin scenario file and a snapshot test's output in any directory.
 // It is also over when an added line skips a test or adds a build constraint.
@@ -81,10 +87,9 @@ func (c FixCap) Exceeded(change fabriclayout.LineChange) string {
 	for _, line := range change.AddedLines {
 		trimmed := strings.TrimSpace(line)
 		unspaced := strings.Join(strings.Fields(line), "")
-		for _, marker := range testSkipMarkers {
-			if strings.Contains(unspaced, marker) {
-				return fmt.Sprintf("the change adds a line that skips a test: %s", trimmed)
-			}
+		if rustIgnoreAttribute.MatchString(unspaced) ||
+			slices.ContainsFunc(testSkipMarkers, func(marker string) bool { return strings.Contains(unspaced, marker) }) {
+			return fmt.Sprintf("the change adds a line that skips a test: %s", trimmed)
 		}
 		for _, prefix := range buildConstraintPrefixes {
 			if strings.HasPrefix(trimmed, prefix) {

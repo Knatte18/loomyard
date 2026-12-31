@@ -255,6 +255,9 @@ The `files` group:
   `config_name_suffixes` names further configuration files by lowercase suffixes of their base names,
   in any letter case, such as `.lock.json`.
   `test_dir_extensions` names files that count as tests under a directory named for tests, such as `.razor`.
+  `inline_test_pattern` is a regular expression that matches in a source file that holds tests beside its code,
+  such as a Rust file with a `#[cfg(test)]` module.
+  The cap counts such a file as a test file when the pattern matches it before or after the fix.
 - `path_bound_build`, optional: the folders the language's tools build for one place, such as a virtual environment.
   `lym hub move` names each one that still holds the hub's old path, in a hub of any language.
   `marker` is a file that stands directly in every such folder and in no other.
@@ -298,6 +301,7 @@ A plan may change code of several rows; `contracts/specs/loom-plan-spec.md` says
   The landing's fixer cap reads them; a row without patterns reads every path as a test file.
   Whatever the patterns, the cap also counts as a test file a code file, or a file `fix_cap.test_dir_extensions` names,
   under a directory with the word test, tests, spec or specs in its name, such as `MyApp.Test` or `__tests__`,
+  a source file that `fix_cap.inline_test_pattern` matches before or after the fix,
   a `.feature` file in any directory,
   and a snapshot file: `*.verified.*`, `*.approved.*`, `*.received.*`, `*.snap` and everything under `__snapshots__`.
 - `kind`: the plan kind.

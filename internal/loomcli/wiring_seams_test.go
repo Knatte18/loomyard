@@ -28,6 +28,7 @@ var intentionallyNil = map[string]string{
 	"Landing.AutorunApproval":             "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.FixerSeats":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.LineChange":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.CodeFileAt":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.IsTestFile":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.RowEntry":                    "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.TaskRemoteTip":               "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",

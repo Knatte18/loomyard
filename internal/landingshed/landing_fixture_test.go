@@ -297,6 +297,8 @@ type finalizeGateFixture struct {
 	// lineChange is what LineChange answers, and lineChangeCalls records each "from..to".
 	lineChange      fabriclayout.LineChange
 	lineChangeCalls []string
+	// codeFiles are the texts CodeFileAt answers, each under "commit:path".
+	codeFiles map[string]string
 }
 
 // newFinalizeGateFixture returns a fixture with a passing gate, a configured fixer, task head "t2", row entry 1
@@ -330,6 +332,10 @@ func newFinalizeGateFixture(t *testing.T) *finalizeGateFixture {
 	deps.LineChange = func(from, to string) (fabriclayout.LineChange, error) {
 		fx.lineChangeCalls = append(fx.lineChangeCalls, from+".."+to)
 		return fx.lineChange, nil
+	}
+	deps.CodeFileAt = func(commit, path string) ([]byte, bool, error) {
+		text, found := fx.codeFiles[commit+":"+path]
+		return []byte(text), found, nil
 	}
 	if err := os.MkdirAll(fx.gate.paths.Dir, 0o755); err != nil {
 		t.Fatal(err)

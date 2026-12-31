@@ -4,6 +4,7 @@ package langtable
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -64,6 +65,19 @@ func (r Row) IsFixCapConfig(p string) bool {
 	return r.IsBuildConfig(p) || slices.Contains(config.Extensions, strings.ToLower(path.Ext(p))) ||
 		slices.ContainsFunc(config.BaseNames, func(name string) bool { return strings.EqualFold(name, path.Base(p)) }) ||
 		hasSuffixIn(strings.ToLower(path.Base(p)), r.Files.FixCap.ConfigNameSuffixes)
+}
+
+// MayHoldInlineTests reports whether p, a slash-separated path, is a source file that may hold tests beside its code.
+// It is none in a row that names no inline test pattern.
+func (r Row) MayHoldInlineTests(p string) bool {
+	return r.Files.FixCap.InlineTestPattern != "" && slices.Contains(r.Files.SourceExtensions, path.Ext(p))
+}
+
+// HoldsInlineTests reports whether source, the text of the file at p, holds tests beside its code.
+// It may also hold for a file that only mentions a test attribute.
+// That over-covers rather than lets a test edit through.
+func (r Row) HoldsInlineTests(p string, source []byte) bool {
+	return r.MayHoldInlineTests(p) && regexp.MustCompile(r.Files.FixCap.InlineTestPattern).Match(source)
 }
 
 // hasSuffixIn reports whether name ends in one of suffixes.

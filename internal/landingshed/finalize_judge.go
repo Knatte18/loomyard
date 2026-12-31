@@ -90,7 +90,13 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the fixer's change: %w", finalizeName, err))
 	}
-	capReason := FixCap{MaxLines: fz.deps.Config.FinalizeFixMaxLines, IsTestFile: fz.deps.IsTestFile, Languages: langtable.Shipped()}.Exceeded(change)
+	languages := langtable.Shipped()
+	inlineTestFiles, err := fz.inlineTestFiles(languages, ranges, change.Paths)
+	if err != nil {
+		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the files the fixer changed: %w", finalizeName, err))
+	}
+	isTestFile := func(p string) bool { return fz.deps.IsTestFile(p) || slices.Contains(inlineTestFiles, p) }
+	capReason := FixCap{MaxLines: fz.deps.Config.FinalizeFixMaxLines, IsTestFile: isTestFile, Languages: languages}.Exceeded(change)
 	if capReason == "" || rec.Reviewed == head || rec.AcceptedHead == head {
 		return letThrough(rec)
 	}
@@ -160,6 +166,43 @@ func (fz *Finalize) lineChangeOver(ranges []CommitRange) (fabriclayout.LineChang
 	slices.Sort(sum.Paths)
 	sum.Paths = slices.Compact(sum.Paths)
 	return sum, nil
+}
+
+// inlineTestFiles returns those of paths that hold tests beside their code, by any row of languages.
+// A file counts when it does so at either end of any of ranges, so one whose tests the change removed counts too.
+func (fz *Finalize) inlineTestFiles(languages langtable.Table, ranges []CommitRange, paths []string) ([]string, error) {
+	var holding []string
+	for _, p := range paths {
+		for _, row := range languages.Rows() {
+			if !row.MayHoldInlineTests(p) {
+				continue
+			}
+			holds, err := fz.heldInlineTests(row, ranges, p)
+			if err != nil {
+				return nil, err
+			}
+			if holds {
+				holding = append(holding, p)
+			}
+		}
+	}
+	return holding, nil
+}
+
+// heldInlineTests reports whether the file at p holds tests beside its code, by row, at either end of any of ranges.
+func (fz *Finalize) heldInlineTests(row langtable.Row, ranges []CommitRange, p string) (bool, error) {
+	for _, r := range ranges {
+		for _, commit := range []string{r.From, r.To} {
+			source, found, err := fz.deps.CodeFileAt(commit, p)
+			if err != nil {
+				return false, err
+			}
+			if found && row.HoldsInlineTests(p, source) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // haltReviewCapped halts the entry for the operator when its fix reviews run out of rounds without an approval.

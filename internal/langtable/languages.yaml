@@ -450,6 +450,11 @@ languages:
       build_config:
         base_names: [Cargo.toml, Cargo.lock, rust-toolchain.toml]
         extensions: []
+      fix_cap:
+        # A cfg or cfg_attr attribute that names test, such as #[cfg(test)] or #[cfg(all(test, unix))],
+        # a cfg_attr that applies an attribute with test in its name, such as #[cfg_attr(unix, rstest)],
+        # or an attribute with test in its name, such as #[test], #[tokio::test] or #[rstest].
+        inline_test_pattern: '#\s*!?\s*\[\s*(cfg(_attr)?\s*\([^\]]*\btest\b|cfg_attr\s*\([^\]]*,\s*(\w+\s*::\s*)*\w*test|(\w+\s*::\s*)*\w*test)'
       workspace_files: [Cargo.toml]
       # Code that reads a path cargo hands it as it compiles, such as CARGO_MANIFEST_DIR or CARGO_BIN_EXE_<name>,
       # keeps the path, and cargo builds it anew for no other place.

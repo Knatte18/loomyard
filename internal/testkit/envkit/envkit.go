@@ -251,6 +251,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 		DecisionRecordPath: filepath.Join(dir, "decision-record.md"),
 		PlanDir:            filepath.Join(dir, "plan"),
 		LineChange:         func(string, string) (fabriclayout.LineChange, error) { return fabriclayout.LineChange{}, nil },
+		CodeFileAt:         func(string, string) ([]byte, bool, error) { return nil, false, nil },
 		IsTestFile:         func(string) bool { return false },
 		RowEntry:           func(string) (int, error) { return 1, nil },
 		TaskRemoteTip:      func() (string, error) { return "", nil },

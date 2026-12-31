@@ -342,6 +342,13 @@ func landingDeps(
 			}
 			return f.LineChange(from, to)
 		},
+		CodeFileAt: func(commit, path string) ([]byte, bool, error) {
+			f, err := fabricengine.Open(l)
+			if err != nil {
+				return nil, false, err
+			}
+			return f.CodeFileAt(commit, path)
+		},
 		IsTestFile: fixerTestFileMatcher(recipe, geom.PlanDefault, fixerPlanDir(l, recipe)),
 		RowEntry: func(row string) (int, error) {
 			status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(l, shedrun.SelfRunID), shedrun.StatusLock(l, shedrun.SelfRunID))

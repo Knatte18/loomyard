@@ -189,6 +189,27 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 			t.Errorf("Shipped().IsAnyTestFile(%q) = %v; want %v", tt.path, got, tt.want)
 		}
 	}
+
+	inline := []struct {
+		language, path, source string
+		want                   bool
+	}{
+		{"rust", "src/lib.rs", "fn f() {}\n\n#[cfg(test)]\nmod tests {}\n", true},
+		{"rust", "src/lib.rs", "#[cfg(all(\n    unix,\n    test,\n))]\nmod tests {}\n", true},
+		{"rust", "src/tests.rs", "#[test]\nfn adds() {}\n", true},
+		{"rust", "src/tests.rs", "#[tokio::test(flavor = \"multi_thread\")]\nasync fn adds() {}\n", true},
+		{"rust", "src/tests.rs", "#[cfg_attr(not(target_arch = \"wasm32\"), test)]\nfn adds() {}\n", true},
+		{"rust", "src/tests.rs", "#[cfg_attr(unix, rstest)]\nfn adds() {}\n", true},
+		{"rust", "src/lib.rs", "#[derive(Debug)]\npub struct Latest;\n#[cfg(unix)]\nfn test() {}\n", false},
+		{"rust", "README.md", "#[test]\n", false},
+		{"go", "x.go", "// #[test]\n", false},
+	}
+	for _, tt := range inline {
+		row, _ := langtable.Shipped().Lookup(tt.language)
+		if got := row.HoldsInlineTests(tt.path, []byte(tt.source)); got != tt.want {
+			t.Errorf("Lookup(%q).HoldsInlineTests(%q, %q) = %v; want %v", tt.language, tt.path, tt.source, got, tt.want)
+		}
+	}
 }
 
 func TestShipped_SessionFactsOfEachRow(t *testing.T) {

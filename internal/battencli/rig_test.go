@@ -286,6 +286,7 @@ var intentionallyNil = map[string]string{
 	"Landing.AutorunApproval":             "loom-only seam, batten lands no branch",
 	"Landing.FixerSeats":                  "loom-only seam, batten lands no branch",
 	"Landing.LineChange":                  "loom-only seam, batten lands no branch",
+	"Landing.CodeFileAt":                  "loom-only seam, batten lands no branch",
 	"Landing.IsTestFile":                  "loom-only seam, batten lands no branch",
 	"Landing.RowEntry":                    "loom-only seam, batten lands no branch",
 	"Landing.TaskRemoteTip":               "loom-only seam, batten lands no branch",

@@ -173,6 +173,7 @@ A Rust glyph's unit is a file's repository-relative path: `src/ring.rs#` is the 
 `src/token.rs#Token.Display.fmt` the method `fmt` of `impl Display for Token`,
 and `src/lib.rs#vec_of!` a `macro_rules!` macro.
 The landing's fixer cap reads every path of a Rust plan as a test file, since unit tests sit in source files.
+In a run without a plan it reads a `.rs` file as one when the file holds a test attribute, such as `#[test]` or `#[cfg(test)]`.
 
 ## The farm
 

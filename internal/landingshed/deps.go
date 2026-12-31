@@ -496,6 +496,9 @@ type Deps struct {
 	PlanDir string
 	// LineChange reads the paths, line count and added lines of the change between two commits of the task pair.
 	LineChange func(from, to string) (fabriclayout.LineChange, error)
+	// CodeFileAt reads the file at a slash-separated repository-relative path in a commit of the task pair.
+	// It reports false when the commit holds no such file.
+	CodeFileAt func(commit, path string) ([]byte, bool, error)
 	// IsTestFile reports whether a slash-separated repository-relative path is a test file of the run's language.
 	IsTestFile func(path string) bool
 	// RowEntry answers the current entry of the named row from the run's status history.

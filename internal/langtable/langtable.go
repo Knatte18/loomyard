@@ -425,6 +425,17 @@ type FixCapFiles struct {
 	Config BuildConfig `yaml:"config"`
 	// ConfigNameSuffixes are lowercase suffixes of the base names of further configuration files, such as .lock.json.
 	ConfigNameSuffixes []string `yaml:"config_name_suffixes"`
+	// InlineTestPattern is a regular expression that matches somewhere in a source file that holds tests beside its code;
+	// empty for a language that keeps its tests in files of their own.
+	InlineTestPattern string `yaml:"inline_test_pattern"`
+}
+
+// check refuses an InlineTestPattern that is no regular expression.
+func (f FixCapFiles) check() error {
+	if _, err := regexp.Compile(f.InlineTestPattern); err != nil {
+		return fmt.Errorf("its fix_cap inline_test_pattern %q does not compile (%w); want a regular expression", f.InlineTestPattern, err)
+	}
+	return nil
 }
 
 // Gate are the facts about one language's gate.
@@ -719,6 +730,7 @@ var interpreterPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 // A row's session settings must be of the form NAME=value too, each name once.
 // A row's preset must map module names to dotted keys and their values, each name once.
 // The before_path of a row's path_bound_build must compile as a regular expression.
+// So must the inline_test_pattern of its fix_cap.
 // A row's machine block, which a row may leave out, must name each program's docs and a route or the fact it requires.
 // Its probe_env entries must be of the form NAME=value too.
 func Parse(data []byte) (Table, error) {
@@ -829,6 +841,9 @@ func parseRow(spelled rowFile) (Row, error) {
 		return Row{}, refusal("%w", err)
 	}
 	if err := spelled.RawRuns.check(); err != nil {
+		return Row{}, refusal("%w", err)
+	}
+	if err := spelled.Files.FixCap.check(); err != nil {
 		return Row{}, refusal("%w", err)
 	}
 	if err := spelled.Files.PathBoundBuild.check(); err != nil {
