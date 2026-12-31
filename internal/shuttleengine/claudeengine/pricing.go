@@ -28,11 +28,13 @@ type modelPrice struct {
 // 1.25x input for the five-minute lifetime and 2x for the one-hour one.
 // The Opus 5.6, Sonnet 5.6 and Sonnet 5.5 rows come from Anthropic's own price page instead, read 2026-12-22:
 // https://platform.claude.com/docs/en/about-claude/pricing.
+// The Fable 5.2 row comes from the same page, read 2026-12-31.
 // The Haiku 5.5 long-prompt rate card comes from shared/model-migration.md, "Migrating to Claude Haiku 5.5".
 // It keeps the same cache multipliers.
 // The skill measures the prompt with count_tokens, which counts the whole prompt whether cached or not,
 // so a message's prompt is its input + cache write + cache read.
 var prices = map[string]modelPrice{
+	"claude-fable-5-2":  {Input: 8, CacheWrite5m: 10, CacheWrite1h: 16, CacheRead: 0.20, Output: 40},
 	"claude-fable-5-1":  {Input: 10, CacheWrite5m: 12.5, CacheWrite1h: 20, CacheRead: 0.25, Output: 50},
 	"claude-fable-5":    {Input: 10, CacheWrite5m: 12.5, CacheWrite1h: 20, CacheRead: 1, Output: 50},
 	"claude-opus-5-6":   {Input: 4, CacheWrite5m: 5, CacheWrite1h: 8, CacheRead: 0.20, Output: 20},
