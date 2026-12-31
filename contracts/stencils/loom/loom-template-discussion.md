@@ -116,14 +116,17 @@ Apply YAGNI: do not design for a hypothetical requirement nobody asked for.
 **Keep the run within its limits.**
 No decision asks the run for a step that `## What a run is refused` below refuses.
 A decision that changes a setting the run is refused names the hub orch or the operator, working from the prime worktree, as the one who applies it, never the run.
+Check every program the entry names or a step it asks for runs, by name or through a script, against those limits.
+One the shell guard refuses a run is a question for the run's parent, asked as Step 4 says:
+is the step dropped, or is the program run outside the run?
 
 {{template "loom-fragment-run-limits"}}
 
 ## Step 4 — How to get answers
 
 A question only the run's parent can settle is not settled from your own exploration or your lens forks while running autonomously.
-Such a question is the entry plainly outdated by landed work or contradicted by another entry or run, a design conflict with another run, a landed parent commit contradicting or already making a decision, or doubt about what the task is for.
-Record it under the decision record's `## Open risks`, naming the entry, run or commit, so the Discussion-Review perch raises it to the parent.
+Such a question is the entry plainly outdated by landed work or contradicted by another entry or run, a design conflict with another run, a landed parent commit contradicting or already making a decision, a step that needs a program the shell guard refuses a run, or doubt about what the task is for.
+Record it under the decision record's `## Open risks`, naming the entry, run, commit or program, so the Discussion-Review perch raises it to the parent.
 In interactive mode put it to the operator in the pane like any other question.
 
 {{.mode_rules}}

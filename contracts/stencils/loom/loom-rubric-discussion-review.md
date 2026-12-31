@@ -68,6 +68,8 @@ Do not flag any of the following as a finding:
 - **A Decision that crosses a run limit.**
   A Decision that asks the run for a step `## What a run is refused` below refuses is a finding.
   Its fix files a follow-up as a note, or names the hub orch or the operator, working from the prime worktree, as the one who applies a refused write.
+  A step of the board entry that needs a program the shell guard refuses a run is a finding of class `decision`,
+  whether the record asks for it or passes over it, unless the record says who runs the program outside the run or that the step is dropped.
 - **The writer/reviewer symmetry note.**
   The discussion writer's own stencil is `{{.stencils_dir}}/loom/loom-template-discussion.md`, and the record rules it follows are in `{{.specs_dir}}/loom/loom-discussion-spec.md`: read them to learn what the writer was told not to gather.
   Whatever it says not to gather, this rubric must not flag as missing, or the additive bias reappears even with the writer-side fix in place.
@@ -87,7 +89,7 @@ Their generic meanings are in burler's review step; this section does not restat
 In this segment, `design` means the design is wrong: a wrong or missing decision, or a false premise.
 A recurring enumeration gap is filed once as a `design` finding about the method, not once per missing item.
 In this segment, `decision` means a question only the run's parent can settle:
-the board entry plainly outdated by landed work or contradicted by another entry or run, a design conflict with another run, a landed parent commit that contradicts a decision or makes one the writer cannot settle by citing or dropping it, or doubt about what the task is for.
+the board entry plainly outdated by landed work or contradicted by another entry or run, a design conflict with another run, a landed parent commit that contradicts a decision or makes one the writer cannot settle by citing or dropping it, a step that needs a program the shell guard refuses a run, or doubt about what the task is for.
 A choice the writer can make is never `decision`.
 Neither is a question an `Added after Discussion` entry or a board note titled `Decision for <slug>:` already answers;
 a writer's `## Open risks` line that such an answer settles is a `consistency` finding whose fix drops the line.

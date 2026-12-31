@@ -24,6 +24,15 @@ If it is missing or empty, stop and report that to your parent instead of invent
 
 Then read `{{.relevant_path}}` if it exists: it lists the files and members the Discussion found relevant, and it never adds scope.
 
+A part plans no step that crosses a limit of `## What a run is refused` below.
+Before you split, test each program the record's steps call, directly or from a script, against the limits there.
+Reading a script a step runs, for this test alone, is allowed at every reading depth.
+Where a step needs a program the shell guard refuses a run,
+ask your parent to record that the step is dropped or that someone outside the run runs the program,
+naming both the program and the step.
+Split the task without that step only after the record holds that entry.
+With no parent recorded, stop and report the step rather than splitting with or without it.
+
 ## Step 2 — Read only what your depth allows
 
 {{.depth_block}}
@@ -99,6 +108,8 @@ Create `{{.parts_dir}}` if it does not exist, and write `{{.parts_path}}`, and n
 - A shared spot needs `Needed by` and `Needs`; list `Decisions`, `Exports` and `Uses` when it has them.
   `Uses` lists the part exports the spot's cards use, each from the first part `Needed by` names or an earlier one.
 - No ref is exported twice, by two parts, two shared spots or one of each.
+
+{{template "loom-fragment-run-limits"}}
 
 ## Step 6 — Self-check before ending your turn
 

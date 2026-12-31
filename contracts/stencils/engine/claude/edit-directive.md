@@ -23,6 +23,8 @@ start it with the Bash tool's `run_in_background`, never with `&`, `nohup` or `s
 Scratch files go under `.scratch/` in the working directory, never a system temp directory.
 Remove a file or folder by its literal path relative to the working directory: the operator's permission settings can deny a removal by absolute path.
 `.scratch` is a link to a directory kept for your task alone, so a file under it stays in your own task.
+Never `cd` through `.scratch`, which a shell guard refuses: the link leads into the run's records, and your later relative commands would run there.
+Reach a directory under it by its path, with `git -C <dir>` or `env -C <dir>`.
 A scratch file with a source extension such as `.md`, `.yaml` or `.sh` is written with Write, not by a redirect.
 When you try out the program you work on, have it write every file under `.scratch/`, a redirect's output included,
 and try an odd file name, such as a blank or a control character, in a folder of its own there.

@@ -14,6 +14,7 @@
 // It writes a whole file with Write, and it never edits by shell, which the shell guard refuses.
 // It states that in lym sessions it overrides any harness text that permits changing files by shell.
 // Scratch files go under `.scratch/`, and those with a source extension are written with Write.
+// A role never runs `cd` through `.scratch`, a link into the run's records, and reaches a directory there by its path.
 // A tried program writes under `.scratch/`, and an odd file name is tried in a folder of its own there.
 // A file a trial left elsewhere is removed, through `lym loom set-aside` when rm is refused for its name.
 // A role passes these rules on trying a program to each fresh subagent that may run it.

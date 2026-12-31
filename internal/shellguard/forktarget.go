@@ -27,7 +27,7 @@ const forkTargetRefusal = "a fork of this session writes files only under " + Sc
 
 // steerForkTargetWrite refuses a fork's shell write and names where and how the fork may write instead.
 // It must contain no single/double quote or backslash (checked by a test).
-const steerForkTargetWrite = forkTargetRefusal + ". Spell the written path out literally, " + ScratchDirName + " included, as in " + ScratchDirName + "/trial-x/out.txt, or open the command with a cd into such a folder; run a git write as git -C on a throwaway repository there; and quote a > that is meant as text"
+const steerForkTargetWrite = forkTargetRefusal + ". Spell the written path out literally, " + ScratchDirName + " included, as in " + ScratchDirName + "/trial-x/out.txt; run a git write as git -C on a throwaway repository there; and quote a > that is meant as text"
 
 // forkAnyWordWriters are the commands the row refuses when any of their words is a path outside a scratch directory.
 var forkAnyWordWriters = []string{"tee", "touch", "mkdir", "mv"}
@@ -57,12 +57,6 @@ func outsideScratchPath(firstExcluded string) string {
 	return `(` + segment([]string{ScratchDirName}, "&"+firstExcluded) + further +
 		`|/` + segment([]string{ScratchDirName, "dev"}, "") + further + `)`
 }
-
-// forkCommandOpeningPattern matches the payload of a command that does not open with a cd into a scratch directory.
-var forkCommandOpeningPattern = sync.OnceValue(func() string {
-	return commandFieldPattern + `[[:space:]]*([^c[:space:]]|c([^d]|d[^[:space:]])` +
-		`|cd[[:space:]]+(\\"|')?` + outsideScratchPath("") + `[` + pathBreakers + `])`
-})
 
 // forkWritePattern returns the grep -E pattern matching the shell writes the fork target row refuses.
 // It matches a redirect into a path outside a scratch directory, a file descriptor duplication aside.
@@ -100,14 +94,13 @@ func forkTargetRow() Row {
 		// A guardrail, not a barrier.
 		// A write by a script file or by the program the command runs passes.
 		// So does one behind xargs or find -exec, a quoted path with a space, and one through .scratch/.. or a link.
-		// So does every write after an opening cd into a scratch directory, also once the command has left it.
 		// So do a git write by --git-dir or --work-tree, the plumbing that moves HEAD, a new branch or tag, and an rm.
 		// A path spelled through a variable is falsely denied, and so is one outside every worktree but for /dev.
-		// So is a relative write after a cd into a scratch directory that does not open the command.
+		// So is a relative write behind env -C on a scratch directory.
 		// So are a > in shell arithmetic, cp -t, a flag as the last word, a git write behind env -C and its dry run.
 		// So are a trailing comment, as in cp a .scratch/t/ # copy, and a value of an option, as in mkdir -m 755 .scratch/a.
 		Name:     "fork-target-write",
-		Patterns: []string{ForkCallPattern, forkCommandOpeningPattern(), forkWritePattern()},
+		Patterns: []string{ForkCallPattern, forkWritePattern()},
 		Steer:    steerForkTargetWrite,
 		Notice:   forkTargetRefusal + ".",
 		Switch:   SwitchForkTarget,

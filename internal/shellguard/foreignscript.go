@@ -17,6 +17,15 @@ const foreignScriptWayForward = " run is refused in a run session here, since no
 	"and never read the record files lym keeps, such as its gate run records, in place of the lym verb that reports them. " +
 	"Name a figure no lym verb reports in your report, and the orch files it as a note"
 
+// foreignScriptNamedByTask ends the foreign-script row's steer.
+// It says what a session does when its task names a refused program.
+// It must contain no single/double quote or backslash (checked by a test).
+const foreignScriptNamedByTask = ". When the task itself names such a program, the refusal still stands " +
+	"and nothing the record says lifts it; leave the step out, name it in your report as not made, " +
+	"and ask your parent with lym creel post --parent --expect-reply to record that the step is dropped or run outside the run; " +
+	"with no parent, or in a session that may not send mail, the report alone carries it, " +
+	"and your own instructions say whether to stop"
+
 // knowsEveryLanguage reports whether hub, a hub's language rows, holds a row and each row lists source extensions.
 // A row that lists none stands for a language the table does not know, whose interpreters are unknown too.
 func knowsEveryLanguage(hub []langtable.Row) bool {
@@ -55,14 +64,14 @@ func foreignScriptRows(languages langtable.Table, hub []langtable.Row) []Row {
 	if last > 0 {
 		listed = strings.Join(interpreters[:last], ", ") + " or " + listed
 	}
-	steer := "a " + listed + foreignScriptWayForward
+	refusal := "a " + listed + foreignScriptWayForward
 	return []Row{{
 		// Installed for every run that is not interactive, on every engine, when the launch knows the hub's languages.
 		// A guardrail, not a barrier: foreignScriptPattern states what it lets through and what it falsely denies.
 		Name:     "foreign-script",
 		Patterns: []string{foreignScriptPattern(interpreters)},
-		Steer:    steer,
-		Notice:   steer + ".",
+		Steer:    refusal + foreignScriptNamedByTask,
+		Notice:   refusal + ".",
 		Switch:   SwitchDenyForeignScripts,
 	}}
 }

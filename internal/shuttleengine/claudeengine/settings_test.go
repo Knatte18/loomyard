@@ -512,8 +512,8 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 19 {
-				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, edit trailing space, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, yes to tenter, tmux and script, session bus, hub tmux server, amend, LLM credit, push and hand push denies and the web hook", preToolUse)
+			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 20 {
+				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, edit trailing space, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, yes to tenter, tmux and script, session bus, hub tmux server, amend, LLM credit, push, hand push and scratch cd denies and the web hook", preToolUse)
 			}
 		})
 	}
@@ -631,10 +631,10 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 			}
 
 			// Every input installs the python, raw go, shell-edit, computed-rm, sleep and headless claude denies.
-			// It also installs the adopt takeover, session bus, hub tmux server, push and hand push denies,
+			// It also installs the adopt takeover, session bus, hub tmux server, push, hand push and scratch cd denies,
 			// and every input but one that sets the exemption the tmux and script deny.
 			// No Bash entry is left beyond these.
-			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, peerGrantCommands, tentYesCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands, llmCreditCommands, pushCommands, handPushCommands []string
+			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, peerGrantCommands, tentYesCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands, llmCreditCommands, pushCommands, handPushCommands, scratchCdCommands []string
 			for _, command := range matcherCommands(doc, "Bash") {
 				switch {
 				case strings.Contains(command, shellRow(t, "llm-credit").Steer):
@@ -643,6 +643,8 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 					pushCommands = append(pushCommands, command)
 				case strings.Contains(command, shellRow(t, "hand-push").Steer):
 					handPushCommands = append(handPushCommands, command)
+				case strings.Contains(command, shellRow(t, "scratch-cd").Steer):
+					scratchCdCommands = append(scratchCdCommands, command)
 				case strings.Contains(command, shellRow(t, "amend").Steer):
 					amendCommands = append(amendCommands, command)
 				case strings.Contains(command, shellRow(t, "tmux-script").Steer):
@@ -721,6 +723,9 @@ func TestBuildSettings_AgentWorktreeGuard(t *testing.T) {
 			}
 			if len(handPushCommands) != 1 {
 				t.Errorf("hand push Bash PreToolUse entries = %q; want exactly one (data: %s)", handPushCommands, data)
+			}
+			if len(scratchCdCommands) != 1 {
+				t.Errorf("scratch cd Bash PreToolUse entries = %q; want exactly one (data: %s)", scratchCdCommands, data)
 			}
 			if len(hubTmuxServerCommands) != 1 {
 				t.Errorf("hub tmux server Bash PreToolUse entries = %q; want exactly one (data: %s)", hubTmuxServerCommands, data)
@@ -1136,9 +1141,9 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 		wantRefused bool
 		wantErr     bool
 	}{
-		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\n", 18, true, false},
-		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 18, true, false},
-		{"AbsentGateConfigRendersNoRefuseRawRow", "", 16, false, false},
+		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\n", 19, true, false},
+		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 19, true, false},
+		{"AbsentGateConfigRendersNoRefuseRawRow", "", 17, false, false},
 		{"UnparsableGateConfigRefusesBeforeArtifacts", "slots: [\n", 0, false, true},
 		{"InvalidRefuseRawBesideAScopelessGateKeyRefusesBeforeArtifacts", "slots: 2\nrefuse_raw: [\"go  test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 0, false, true}}
 	for _, tt := range gateTests {

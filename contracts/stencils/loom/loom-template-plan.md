@@ -53,7 +53,10 @@ No card crosses a limit of `## What a run is refused` below.
 A decided step that changes this task's own board entry's body or scope goes the same route as a scope addition:
 ask your parent to record the drop, and plan without the step only once the record carries that entry.
 With no parent recorded, stop and report the step instead of planning on or without it.
-The route admits a drop of an own-entry step only: no other decided step is dropped through it.
+Before you write a card, check every program the record's steps run, by name or through a script, against those limits.
+A decided step that needs a program the shell guard refuses a run goes the same route, naming the program and the step:
+your parent records that the step is dropped or that the program is run outside the run.
+The route admits these two kinds of step only: no other decided step is dropped through it.
 A decision that asks the run for a refused config write goes to your parent,
 to record that the hub orch or the operator applies it from the prime worktree.
 

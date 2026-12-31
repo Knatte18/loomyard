@@ -68,6 +68,9 @@ Do not flag any of the following as a finding:
   A card whose change `## What a run is refused` below refuses is a finding.
   A refused config write is a finding of class `decision`, whose fix names the setting and its value for the hub orch or the operator to apply from the prime worktree;
   a task filed or promoted is fixed by filing the follow-up as a note.
+  A card that runs a program the shell guard refuses a run is a finding of class `decision`,
+  whose fix names the program and the step, for the parent to record as dropped or run outside the run;
+  when the decision record already records that, the finding is class `consistency` and its fix removes the step from the card.
 - **A config value against its key's limits.**
   A card that sets a config key to a value, in a hub's config or in a test's fixture, is read against the key's limits:
   its format, its floor and ceiling, and the values it accepts.
@@ -114,7 +117,9 @@ Do not flag any of the following as a finding:
   In a repository with neither file this check does not apply.
 - **Fidelity to the answer key.**
   Every Decision and every Constraint in `_lym/discussion/decision-record.md` is carried by some card, and no card introduces scope the answer key does not license.
-  A Decision step no card carries is accepted only when the step changes this task's own board entry's body or scope and the decision record carries an `Added after Discussion` entry recording its drop;
+  A Decision step no card carries is accepted only when it is of one of two kinds and the decision record carries an `Added after Discussion` entry for it:
+  a step that changes this task's own board entry's body or scope, whose drop the entry records,
+  and a step that needs a program the shell guard refuses a run, which the entry records as dropped or as run outside the run;
   any other uncarried Decision stays a finding.
   That path is anchor-relative: it resolves from this session's own working directory, and it is deliberately not the absolute form the artifact list uses.
   The answer key is the measuring stick and never the subject — every finding is raised against the plan, never against the decision record.

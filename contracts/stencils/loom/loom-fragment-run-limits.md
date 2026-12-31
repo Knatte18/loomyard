@@ -56,3 +56,7 @@ A step, decision, card or fix that crosses one is refused, and the one who acts 
   the shell guard refuses a run session the interpreters of every language that is none of them.
   It never reads lym's record files, such as `.lym/gate/runs/*.json`, in place of the verb that reports them.
   A figure no lym verb reports is named in the run's report, and the orch files it as a note.
+  The shell guard's refusal stands also when the board entry or the decision record names a program that needs such an interpreter:
+  no entry, record or answer lifts it for the run.
+  The run's parent records that the step is dropped, or that the orch or the operator runs the program outside the run,
+  as it records a drop under the first limit above.

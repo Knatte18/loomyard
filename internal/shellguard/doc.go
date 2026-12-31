@@ -90,7 +90,7 @@
 // They also give the way forward for work that needs Python itself:
 // the agent says so to the operator or its parent, who can turn the switch off for the hub.
 // The switch lifts the python row alone;
-// where the foreign-script row refuses Python, the steer has the session name the need in its report.
+// where the foreign-script row refuses Python, the steer has the session ask its parent and name the need in its report.
 // The computed-path rm row's steer and notice name a literal path relative to the working directory as the way forward.
 // An operator's permission settings can deny rm -rf on every absolute path, which no row here decides.
 // The headless claude row's steer and notice name a subagent through the Agent tool as the way to hand work off.
@@ -143,6 +143,12 @@
 // every one the table lists, a row's or an unrowed one, that no row of the hub lists.
 // Its way forward is lym's verbs, jq, grep or awk, or a helper in a language of the repository,
 // and a figure no lym verb reports goes into the run's report for the orch to file as a note.
+// A task that names a refused program lifts nothing:
+// the steer has the session ask its parent to record that the step is dropped or run outside the run.
+//
+// The scratch cd row, a SwitchNone row, refuses a cd or pushd through a `.scratch` directory.
+// That directory is a link into lym's records, where the shell would stay for every later relative command.
+// Its way forward is git -C or env -C with the path.
 //
 // The peer grant row, a SwitchNone row, refuses lym peer join, keep-off, forget, admit and block --remove.
 // Only the operator opts a machine in, admits one, lets a removed machine in again or changes a kept-off row.

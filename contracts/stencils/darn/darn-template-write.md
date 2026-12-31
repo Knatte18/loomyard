@@ -76,6 +76,9 @@ Check whether landed work, another board entry or another run overtook or contra
   Write the change description as the stop report with the content the body asks for, in the final-summary spec's form.
   Then create the stop marker, an empty file, at `{{.stop_marker_path}}`, and the condition stop marker, an empty file, at `{{.condition_stop_marker_path}}`, and end your turn with no commit.
   Stop this way only on a condition the body's own text names, never on one you infer.
+- Check every program the record's steps run, by name or through a script, against `## What a run is refused` below.
+  When a step needs one the shell guard refuses a run, and neither an `Added after Discussion` entry nor a parent's ruling settles it,
+  raise it now by the rules that section's follow-up gives, naming the program and the step.
 
 ## Step 4 — Make the change
 
@@ -111,7 +114,9 @@ Once the entry exists, the omission is no deviation from the amended board entry
 Once a Code-Review round has run, your parent's ruling records the drop, and the omission stays named in the design decisions.
 With no parent to ask, stop and report the step,
 unless a parent's ruling in the record's `## Rulings` section says the scope is closed and files the drop: then leave the step out and name it.
-The route admits a drop of an own-entry step only: no other step is left out through it.{{.sealed_expectation}}{{.bug_entry}}{{.test_rules}}
+A step that needs a program the shell guard refuses a run goes the same route:
+ask your parent to record that the step is dropped or that the program is run outside the run.
+The route admits these two kinds of step only: no other step is left out through it.{{.sealed_expectation}}{{.bug_entry}}{{.test_rules}}
 
 {{template "loom-fragment-tooling-names"}}
 
