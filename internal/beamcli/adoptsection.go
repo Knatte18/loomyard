@@ -39,7 +39,7 @@ func adoptSectionOf(hold boardengine.Hold, own bool) *adoptSection {
 		At:       hold.At,
 		Subjects: subjects,
 		Lines: []string{
-			fmt.Sprintf("adopt hold (%s) by %s since %s over %s", hold.Kind, hold.Machine, hold.At.Format(time.RFC3339), strings.Join(subjects, ", ")),
+			fmt.Sprintf("adopt hold (%s) by %s since %s over %s", hold.Kind, hold.Machine, hold.At.Format(time.RFC3339), boardengine.SubjectList(subjects)),
 		},
 	}
 	if hold.Kind == boardengine.HoldKindAdoptFix {
@@ -50,10 +50,14 @@ func adoptSectionOf(hold boardengine.Hold, own bool) *adoptSection {
 			section.Tries[held.Subject] = held.Tries
 			tries[i] = fmt.Sprintf("%s %d", held.Subject, held.Tries)
 		}
-		section.Lines = append(section.Lines, fmt.Sprintf("fix task %s, tries %s", hold.FixTask, strings.Join(tries, ", ")))
+		line := "fix task " + hold.FixTask
+		if len(tries) > 0 {
+			line += ", tries " + strings.Join(tries, ", ")
+		}
+		section.Lines = append(section.Lines, line)
 	}
 	if own {
-		section.Rerun = "lym adopt " + strings.Join(subjects, " ")
+		section.Rerun = boardengine.AdoptCommand(subjects)
 		section.Lines = append(section.Lines, "way forward: "+section.Rerun)
 	}
 	return section

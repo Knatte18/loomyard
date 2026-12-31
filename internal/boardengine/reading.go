@@ -24,6 +24,7 @@ func Read(boardDir string) (Reading, error) {
 	reading := NewReading(store.ListTasksFull(), store.foreign.withUnread(readForeignMarks(boardDir).Unread))
 	reading.Owners = ownersOf(store.primeOwner, store.tasks)
 	reading.Owners.Registry, reading.Owners.Holds = store.machines, store.holds
+	reading.Owners = reading.Owners.withOpenHolds()
 	return reading, nil
 }
 

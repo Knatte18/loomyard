@@ -122,15 +122,21 @@ func TestGreenEnd(t *testing.T) {
 			})
 		}
 
-		t.Run("ADoneFixTaskAndAnotherProjectsAreLeft", func(t *testing.T) {
+		t.Run("ADoneFixTaskIsLeftAndAnotherProjectsUntilThatProjectLands", func(t *testing.T) {
 			t.Parallel()
 			f := newGreenFixture(t)
 			other := fixTask("adopt-fix-beta-t1", nil)
 			other.Project = "beta"
-			f.tasks = []boardengine.Task{fixTask("adopt-fix-alpha-t1", statusOf("done")), other}
+			beta := boardengine.Task{Slug: "beta", Kind: boardengine.KindProject}
+			f.tasks = []boardengine.Task{fixTask("adopt-fix-alpha-t1", statusOf("done")), other, beta}
 
-			if lines := greenEnd(f.deps); len(lines) != 0 || len(f.removedEntries) != 0 {
-				t.Errorf("greenEnd() = %q, removed = %q; want nothing removed", lines, f.removedEntries)
+			if lines := append(greenEnd(f.deps), removeLandedFixTasks(f.deps)...); len(lines) != 0 || len(f.removedEntries) != 0 {
+				t.Errorf("lines = %q, removed = %q; want nothing removed", lines, f.removedEntries)
+			}
+
+			f.tasks[2].Status = statusOf("done")
+			if lines := removeLandedFixTasks(f.deps); len(lines) != 0 || !slices.Equal(f.removedEntries, []string{"adopt-fix-beta-t1"}) {
+				t.Errorf("removeLandedFixTasks() = %q, removed = %q; want beta's fix task alone removed", lines, f.removedEntries)
 			}
 		})
 

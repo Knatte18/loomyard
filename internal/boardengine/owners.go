@@ -88,6 +88,7 @@ type Owners struct {
 
 // ParseOwners decodes board.json bytes into Owners.
 // Blank input is a board with no entry.
+// The holds come as recorded, with the subjects that are done since.
 func ParseOwners(boardJSON []byte) (Owners, error) {
 	if len(bytes.TrimSpace(boardJSON)) == 0 {
 		return Owners{}, nil

@@ -63,6 +63,19 @@ func TestAdoptSectionOf(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "ThisMachinesHoldWithNoOpenSubjectNamesTheCheckOfRoot",
+			hold: boardengine.Hold{Kind: boardengine.HoldKindAdoptFix, Machine: "osl46", At: at, FixTask: "fix-1"},
+			own:  true,
+			want: adoptSection{
+				Kind: "adopt-fix", Machine: "osl46", At: at, Subjects: []string{}, FixTask: "fix-1", Tries: map[string]int{}, Rerun: "lym adopt check root",
+				Lines: []string{
+					"adopt hold (adopt-fix) by osl46 since 2026-11-17T09:00:00Z over no open subject",
+					"fix task fix-1",
+					"way forward: lym adopt check root",
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

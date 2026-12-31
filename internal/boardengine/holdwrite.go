@@ -97,6 +97,8 @@ type AdoptWrite struct {
 // This machine must hold nothing over other subjects, an overlapping set included.
 // Another machine's hold must not stand, unless TakeHold rewrites it over the same subjects to name this machine.
 // The rewrite keeps the hold's kind, fix task, try counts and prior owners.
+// A subject whose entry is done counts neither among the subjects adopted nor in a hold.
+// A hold with no other subject left gives way to a new adopt hold, another machine's only under TakeHold.
 // After the push, the adopt is final only when each subject's owner and the hold read as this machine.
 // A hold another machine pushes in the meantime wins over this write.
 // With origin unreachable, the error matches ErrOwnerOriginUnreachable under errors.Is.
@@ -135,6 +137,7 @@ func WriteAdopt(boardDir string, req AdoptRequest) (AdoptWrite, error) {
 // It pushes in one commit.
 // Each subject's Tries comes from tries,
 // and a subject absent from tries keeps its own.
+// A subject whose entry is done leaves the hold.
 // The hold is returned only when this machine's hold still stands as written after the push.
 // This machine's hold must already stand, written by an adopt,
 // and another machine's hold is never rewritten.

@@ -396,6 +396,33 @@ func TestAdopt(t *testing.T) {
 		}},
 		{name: "RefusesNote", req: request{Slugs: []string{"note1"}}, wantErr: "lym board promote"},
 		{name: "RefusesDoneTaskNamingResume", req: request{Slugs: []string{"done1"}}, wantErr: "lym tender resume done1"},
+		{name: "ALandedBeamUnderThisMachinesHoldRefusesNamingTheAdoptOfTheRest", req: request{Slugs: []string{"landed", "root"}}, setup: func(w *world) {
+			w.owners.Entries["landed"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here, Done: true}
+			w.owners.Holds = []boardengine.Hold{*holdOver(there, "root")}
+		}, wantErr: "`lym adopt root` goes on with the hold", check: requireNoWrite},
+		{name: "ABeamThatLandsMidAdoptLeavesTheAdoptOfTheRestGoingOn", req: request{Slugs: []string{"alpha", "beta"}}, setup: func(w *world) {
+			w.onPull = func(w *world, pull int) {
+				if pull == 3 {
+					entry := w.owners.Entries["alpha"]
+					entry.Done = true
+					w.owners.Entries["alpha"] = entry
+					w.owners.Holds = []boardengine.Hold{*holdOver(there, "beta")}
+				}
+			}
+		}, check: func(t *testing.T, w *world, _ outcome, _ error) {
+			if !w.called("check:beta") || !slices.Equal(w.beamUps, []string{"beta"}) {
+				t.Errorf("calls = %v; want beta checked and brought up alone", w.order)
+			}
+		}},
+		{name: "RefusesADoneTaskUnderThisMachinesHoldNamingResume", req: request{Slugs: []string{"done1"}}, setup: func(w *world) {
+			w.owners.Holds = []boardengine.Hold{*holdOver(there, "root")}
+		}, wantErr: "lym tender resume done1", check: requireNoWrite},
+		{name: "ATakeHoldNamingALandedBeamRefusesNamingTheTakeHoldOfTheRest", req: request{Slugs: []string{"landed", "root"}, TakeHold: true}, setup: func(w *world) {
+			w.owners.Entries["landed"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: there, Done: true}
+			hold := holdOver(here, "root")
+			hold.Machine = there
+			w.owners.Holds = []boardengine.Hold{*hold}
+		}, wantErr: "`lym adopt --take-hold root`", check: requireNoWrite},
 		{name: "RefusesNoSlugWithoutRootOrAll", req: request{}, wantErr: "or pass --all"},
 		{name: "TakeHoldWithAllRefusesNamingBeamStatus", req: request{All: true, TakeHold: true}, wantErr: "lym beam status", check: func(t *testing.T, w *world, _ outcome, err error) {
 			requireNoWrite(t, w, outcome{}, err)

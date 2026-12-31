@@ -303,6 +303,27 @@ func TestConcurrentWriterFlow(t *testing.T) {
 			}
 			wantOriginHolder(t, originOwners(), "osl46")
 		}},
+		{"AHoldOverABeamThatLandedIsAdoptedAgainOverTheRestAndCleared", func(t *testing.T) {
+			board, other, _, originOwners := setUp(t)
+			mustAdopt(t, board, adopt(here, "beamer", "boxed"))
+			pullClone(t, other)
+			otherMachineEdits(t, other, func(_ map[string]any, entry func(string) map[string]any) {
+				entry("beamer")["status"] = boardengine.StatusDone
+			})
+
+			again := mustAdopt(t, board, adopt(here, "boxed"))
+
+			want := []boardengine.HoldSubject{{Subject: "boxed", PriorOwner: "box"}}
+			if !again.Kept || !slices.Equal(again.Hold.Subjects, want) {
+				t.Errorf("WriteAdopt() after beamer landed = %+v; want the standing hold kept over %v", again, want)
+			}
+			if cleared, err := boardengine.ClearHold(board, here); err != nil || !cleared {
+				t.Errorf("ClearHold() = %v, %v; want true, nil", cleared, err)
+			}
+			if holds := originOwners().Holds; len(holds) != 0 {
+				t.Errorf("origin holds = %+v; want none", holds)
+			}
+		}},
 		{"AClearHoldWhoseReplayLostItsRemovalRefuses", func(t *testing.T) {
 			board, other, _, originOwners := setUp(t)
 			mustAdopt(t, board, adopt(here, "beamer"))

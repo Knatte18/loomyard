@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamcli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -162,6 +163,15 @@ func TestStatus_PrintsThePrimesDobbyAndEachLocalBeams(t *testing.T) {
 	here, err := boardengine.EnsureIdentity()
 	if err != nil {
 		t.Fatalf("EnsureIdentity() = %v; want nil", err)
+	}
+	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	cfg.Path = h.BoardDir()
+	// A hold leaves out a subject its board lacks.
+	if _, err := boardengine.New(cfg).UpsertTask(map[string]any{"slug": "b", "kind": "project", "title": "b", "labels": []string{"bug"}}); err != nil {
+		t.Fatalf("seed the board entry b: %v", err)
 	}
 	adopt := boardengine.AdoptRequest{Machine: here.Name, Identity: here, Slugs: []string{"b"}, Now: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)}
 	if _, err := boardengine.WriteAdopt(h.BoardDir(), adopt); err != nil {

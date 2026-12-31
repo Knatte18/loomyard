@@ -106,6 +106,10 @@ func newHoldCheckFixture() *holdCheckFixture {
 			f.calls = append(f.calls, "green:"+subject)
 			return nil
 		},
+		RemoveLandedFixTasks: func() []string {
+			f.calls = append(f.calls, "landed")
+			return nil
+		},
 		ClearHold: func() (bool, error) {
 			f.calls = append(f.calls, "clear")
 			return f.cleared, f.clearErr
@@ -180,10 +184,10 @@ func TestRunHoldCheck(t *testing.T) {
 
 		result, err := runHoldCheck(context.Background(), f.deps, "alpha")
 
-		if err == nil || !mentions([]string{err.Error()}, "origin down", "lym adopt alpha", "once origin answers") {
+		if err == nil || !mentions([]string{err.Error()}, "origin down", "lym adopt check alpha", "once origin answers") {
 			t.Errorf("runHoldCheck() error = %v; want it to name the cause and the re-run once origin answers", err)
 		}
-		if !mentions(f.notices, "the hold over alpha still stands", "origin down", "lym adopt alpha") || !slices.Equal(f.notices, result.Lines) {
+		if !mentions(f.notices, "the hold over alpha still stands", "origin down", "lym adopt check alpha") || !slices.Equal(f.notices, result.Lines) {
 			t.Errorf("notices = %q, lines = %q; want one line naming the standing hold, the cause and the re-run, posted", f.notices, result.Lines)
 		}
 		if !slices.Equal(f.calls, []string{"pull"}) {
@@ -206,6 +210,12 @@ func TestRunHoldCheck(t *testing.T) {
 		if f.reached("check:") {
 			t.Errorf("calls = %q; want no check run", f.calls)
 		}
+
+		// An own hold with no subject is not read in place of one with some, which its clear would drop unchecked.
+		picked, _, _ := selectHold([]boardengine.Hold{holdOf(nil), holdOf(nil, "beta")}, nil, boardengine.RootSubject)
+		if names := holdSubjectNames(picked); !slices.Equal(names, []string{"beta"}) {
+			t.Errorf("selectHold() subjects = %q; want beta", names)
+		}
 	})
 
 	t.Run("AllGreenRemovesFixTasksClearsTheHoldBringsEachSubjectUpAndDropsBoltHoldEntriesLast", func(t *testing.T) {
@@ -217,12 +227,25 @@ func TestRunHoldCheck(t *testing.T) {
 		if err != nil || !result.Green || !result.Ran || result.State != checkGreen || result.HoldLost {
 			t.Errorf("runHoldCheck() = %+v, %v; want green with every check run", result, err)
 		}
-		want := []string{"pull", "hold", "check:beta", "check:alpha", "pull", "hold", "green:alpha", "green:beta", "clear", "beamup:alpha", "beamup:beta", "drop"}
+		want := []string{"pull", "hold", "check:beta", "check:alpha", "pull", "hold", "green:alpha", "green:beta", "landed", "clear", "beamup:alpha", "beamup:beta", "drop"}
 		if !slices.Equal(f.calls, want) {
 			t.Errorf("calls = %q; want %q", f.calls, want)
 		}
 		if result.States["alpha"] != checkGreen || result.States["beta"] != checkGreen {
 			t.Errorf("states = %v; want each subject green", result.States)
+		}
+
+		// A hold with no subject left is cleared with no check.
+		empty := newHoldCheckFixture()
+		empty.holds = []holdRead{{hold: holdOf(nil), own: true, found: true}}
+
+		result, err = runHoldCheck(context.Background(), empty.deps, "alpha")
+
+		if err != nil || !result.Green || !result.Ran || result.State != checkGreen {
+			t.Errorf("runHoldCheck() over an empty hold = %+v, %v; want green", result, err)
+		}
+		if want := []string{"pull", "hold", "pull", "hold", "landed", "clear", "drop"}; !slices.Equal(empty.calls, want) {
+			t.Errorf("calls over an empty hold = %q; want %q", empty.calls, want)
 		}
 	})
 
@@ -265,9 +288,27 @@ func TestRunHoldCheck(t *testing.T) {
 		if err != nil || result.Green || !result.HoldLost || !mentions(result.Lines, "otherbox") {
 			t.Errorf("runHoldCheck() = %+v, %v; want the hold lost to otherbox", result, err)
 		}
-		for _, prefix := range []string{"green:", "clear", "beamup:", "drop"} {
+		for _, prefix := range []string{"green:", "landed", "clear", "beamup:", "drop"} {
 			if f.reached(prefix) {
 				t.Errorf("calls = %q; want no %q call", f.calls, prefix)
+			}
+		}
+
+		// Another adopt of this machine replaced the hold, so the new one stands unchecked.
+		replaced := newHoldCheckFixture()
+		replaced.holds = []holdRead{
+			{hold: holdOf(nil, "alpha"), own: true, found: true},
+			{hold: holdOf(nil, "gamma"), own: true, found: true},
+		}
+
+		result, err = runHoldCheck(context.Background(), replaced.deps, "alpha")
+
+		if err != nil || result.Green || !result.HoldLost || result.State != holdStateLost || !mentions(result.Lines, "gamma", "lym adopt gamma") {
+			t.Errorf("runHoldCheck() over a replaced hold = %+v, %v; want the hold lost, with a line naming gamma", result, err)
+		}
+		for _, prefix := range []string{"green:", "landed", "clear", "beamup:", "drop"} {
+			if replaced.reached(prefix) {
+				t.Errorf("calls over a replaced hold = %q; want no %q call", replaced.calls, prefix)
 			}
 		}
 	})
@@ -285,6 +326,23 @@ func TestRunHoldCheck(t *testing.T) {
 		}
 		if f.reached("beamup:") {
 			t.Errorf("calls = %q; want no beam up", f.calls)
+		}
+
+		// Another adopt of this machine replaced the hold, so no fix task is filed over the new one.
+		replaced := newHoldCheckFixture()
+		replaced.records["alpha"] = failedSubjectRecord("alpha")
+		replaced.holds = []holdRead{
+			{hold: holdOf(nil, "alpha"), own: true, found: true},
+			{hold: holdOf(nil, "gamma"), own: true, found: true},
+		}
+
+		result, err = runHoldCheck(context.Background(), replaced.deps, "alpha")
+
+		if err != nil || !result.HoldLost || result.State != holdStateLost || !mentions(result.Lines, "gamma") {
+			t.Errorf("runHoldCheck() over a replaced hold = %+v, %v; want the hold lost, with a line naming gamma", result, err)
+		}
+		if replaced.reached("fix:") || replaced.reached("beamup:") {
+			t.Errorf("calls over a replaced hold = %q; want no fix and no beam up", replaced.calls)
 		}
 	})
 
@@ -379,7 +437,7 @@ func TestRunHoldCheck(t *testing.T) {
 		if err != nil || result.Green || result.State != checkFailed || result.FixTask != "adopt-fix-alpha-t1" || !result.Ran {
 			t.Errorf("runHoldCheck() = %+v, %v; want failed with the filed task", result, err)
 		}
-		want := []string{"pull", "hold", "check:beta", "check:alpha", "fix:alpha", "beamup:alpha", "beamup:beta"}
+		want := []string{"pull", "hold", "check:beta", "check:alpha", "pull", "hold", "fix:alpha", "beamup:alpha", "beamup:beta"}
 		if !slices.Equal(f.calls, want) {
 			t.Errorf("calls = %q; want %q, the one fix for alpha and no clear", f.calls, want)
 		}

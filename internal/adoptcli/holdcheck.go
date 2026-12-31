@@ -34,7 +34,7 @@ const (
 	holdStateNoHold = "no_hold"
 	// holdStateAlreadyRunning is the state of a check that stopped because another check of a subject holds its lock.
 	holdStateAlreadyRunning = "already_running"
-	// holdStateLost is the state of a check whose hold another machine took, or that cleared, before the check's end.
+	// holdStateLost is the state of a check whose hold was taken, replaced or cleared before the check's end.
 	holdStateLost = "hold_lost"
 	// holdStateNotCleared is the state of a green check whose end could not finish, so the hold stands.
 	holdStateNotCleared = "not_cleared"
@@ -42,29 +42,32 @@ const (
 
 // holdCheckDeps holds the seams of one hold check.
 // PullBolt brings the local Bolt level with origin.
-// Hold reads the hold standing in the local Bolt for the subject first:
-// this machine's hold that covers first, else this machine's first hold, else another machine's first hold.
+// Hold reads the hold standing in the local Bolt for the subject first.
+// It picks in this order: this machine's hold that covers first, its first hold with a subject, its first hold.
+// With none of these it reads another machine's first hold.
 // It reports whether that hold reads as this machine's, and found false when no hold stands.
 // Check runs the adopt check of one subject, reporting whether it ran, with rerun the command that checks the hold again.
 // Fix runs the fix loop of a subject's failed check, given the subject's tries from the hold.
 // It returns the task filed or standing, its lines, and the refusal the hold write met, nil when none.
 // Green runs a subject's green end and returns its lines.
+// RemoveLandedFixTasks removes the fix tasks left under landed beams and returns its lines.
 // ClearHold removes this machine's hold, reporting whether one stood.
 // DropBoltHold lifts this machine's bolt-hold entries from the pause record, turning one with a hold reason into a hold.
 // BeamUp brings the subject's worktree up; a nil BeamUp brings nothing up.
 // Notice posts a line about a subject to its nearest live orch, and LimitNotice posts it as the subject's dobby notice.
 // Notice posts from the prime for a subject whose worktree does not resolve.
 type holdCheckDeps struct {
-	PullBolt     func() error
-	Hold         func(first string) (hold boardengine.Hold, own, found bool, err error)
-	Check        func(ctx context.Context, subject, rerun string) (record CheckRecord, ran bool, err error)
-	Fix          func(subject string, tries int, record CheckRecord, rerun string) (task string, lines []string, lost *boardengine.HoldRefusal)
-	Green        func(subject, rerun string) []string
-	ClearHold    func() (bool, error)
-	DropBoltHold func() error
-	BeamUp       func(subject string) error
-	Notice       func(subject, line string) error
-	LimitNotice  func(subject, line string) error
+	PullBolt             func() error
+	Hold                 func(first string) (hold boardengine.Hold, own, found bool, err error)
+	Check                func(ctx context.Context, subject, rerun string) (record CheckRecord, ran bool, err error)
+	Fix                  func(subject string, tries int, record CheckRecord, rerun string) (task string, lines []string, lost *boardengine.HoldRefusal)
+	Green                func(subject, rerun string) []string
+	RemoveLandedFixTasks func() []string
+	ClearHold            func() (bool, error)
+	DropBoltHold         func() error
+	BeamUp               func(subject string) error
+	Notice               func(subject, line string) error
+	LimitNotice          func(subject, line string) error
 }
 
 // holdCheckResult is what one hold check did.
@@ -73,7 +76,7 @@ type holdCheckDeps struct {
 // Ran reports whether every subject's check ran.
 // States holds each checked subject's check state.
 // FixTask is the fix task filed or standing, empty when none.
-// HoldLost reports that this machine's hold no longer stood at the check's end, so nothing was brought up.
+// HoldLost reports that the hold the check covered no longer stood at its end, so nothing was brought up.
 // Lines holds every line posted.
 type holdCheckResult struct {
 	State    string
@@ -115,52 +118,65 @@ func (r *holdCheckRun) sayLimit(subject, line string) {
 // A hold of this machine that stands is the only thing it checks for:
 // with none, or with another machine's, it checks nothing and returns the result no_hold with no error.
 // A first outside the hold's subjects is refused, naming the hold's subjects.
+// A hold with no subject, as of one whose every beam has landed, is cleared with no check, whatever first is.
 // A check that did not run because its lock is held ends the call with Ran false.
 // With every subject green it reads the hold once more.
 // A take-hold during the checks then leaves the hold and the fix task alone.
-// It then removes each subject's fix task and clears the hold.
+// So does a hold of this machine that now covers a subject the checks did not.
+// It then removes each subject's fix task and those left under landed beams, and clears the hold.
 // It brings each subject's worktree up and lifts the bolt-hold entries.
 // An entry with a hold reason is not lifted and stays as a hold.
 // With a subject failed it files the fix task of the first failing subject in the hold's order.
 // It keeps that subject's tries in the hold.
 // It brings each subject's worktree up so the task's dobby starts it.
+// A hold of this machine that by then covers a subject the checks did not is left alone, with nothing filed.
 // An error it returns is posted too, saying that the hold still stands.
 func runHoldCheck(ctx context.Context, deps holdCheckDeps, first string) (holdCheckResult, error) {
 	run := &holdCheckRun{
 		deps: deps, result: holdCheckResult{States: map[string]string{}},
-		names: []string{first}, rerun: rerunOf([]string{first}),
+		names: []string{first}, rerun: checkAgain(first),
 	}
 	err := run.check(ctx, first)
 	if err != nil {
-		run.say(first, fmt.Sprintf("the adopt check of %s ended early, so the hold over %s still stands: %v; run %s to check it again", first, strings.Join(run.names, ", "), err, run.rerun))
+		run.say(first, fmt.Sprintf("the adopt check of %s ended early, so the hold over %s still stands: %v; run %s to check it again", first, boardengine.SubjectList(run.names), err, run.rerun))
 	}
 	return run.result, err
+}
+
+// checkAgain returns the command that runs the check of subject again, which takes nothing over.
+func checkAgain(subject string) string {
+	return "lym adopt check " + subject
 }
 
 // check checks every subject of this machine's hold, first first, and settles the end in the run's result.
 func (r *holdCheckRun) check(ctx context.Context, first string) error {
 	if err := r.deps.PullBolt(); err != nil {
-		return fmt.Errorf("pull Bolt before the adopt check of %s: %w; way forward: re-run lym adopt %s once origin answers", first, err, first)
+		return fmt.Errorf("pull Bolt before the adopt check of %s: %w; way forward: re-run %s once origin answers", first, err, checkAgain(first))
 	}
 	hold, own, found, err := r.deps.Hold(first)
 	if err != nil {
-		return fmt.Errorf("read the hold before the adopt check of %s: %w; way forward: fix the cause it names, then run lym adopt %s", first, err, first)
+		return fmt.Errorf("read the hold before the adopt check of %s: %w; way forward: fix the cause it names, then run %s", first, err, checkAgain(first))
 	}
 	if !found {
 		r.result.State = holdStateNoHold
-		r.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked; way forward: run lym adopt %s, which writes the hold and checks", first, first))
+		r.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked; way forward: only to take %s over, run lym adopt %s, which writes the hold and checks", first, first, first))
 		return nil
 	}
 	if !own {
 		r.result.State = holdStateNoHold
-		r.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked: machine %s holds the hub; way forward: wait for its adopt to finish, then run lym adopt %s", first, hold.Machine, first))
+		r.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked: machine %s holds the hub; way forward: wait for its adopt to finish, and only to take %s over then run lym adopt %s", first, hold.Machine, first, first))
 		return nil
 	}
 
 	r.names = holdSubjectNames(hold)
 	r.rerun = rerunOf(r.names)
+	if len(r.names) == 0 {
+		r.result.Ran = true
+		r.endGreen(first)
+		return nil
+	}
 	if !slices.Contains(r.names, first) {
-		return fmt.Errorf("the adopt check of %s is outside this machine's hold, which covers %s; way forward: run %s", first, strings.Join(r.names, ", "), r.rerun)
+		return fmt.Errorf("the adopt check of %s is outside this machine's hold, which covers %s; way forward: run %s", first, boardengine.SubjectList(r.names), r.rerun)
 	}
 
 	order := append([]string{first}, slices.DeleteFunc(slices.Clone(r.names), func(name string) bool { return name == first })...)
@@ -188,12 +204,12 @@ func (r *holdCheckRun) check(ctx context.Context, first string) error {
 		return nil
 	}
 	subject := hold.Subjects[failing]
-	r.endFailed(subject.Subject, subject.Tries, records[subject.Subject])
-	return nil
+	return r.endFailed(first, subject.Subject, subject.Tries, records[subject.Subject])
 }
 
 // endGreen settles a check whose every subject is green.
-// When this machine's hold no longer stands as the end begins, it removes no fix task and brings nothing up.
+// It clears no hold, removes no fix task and brings nothing up in two cases, each judged as the end begins:
+// this machine's hold no longer stands, or it covers a subject the check did not.
 func (r *holdCheckRun) endGreen(first string) {
 	notCleared := func(cause string) {
 		r.result.State = holdStateNotCleared
@@ -216,11 +232,17 @@ func (r *holdCheckRun) endGreen(first string) {
 		r.lost(first, holder)
 		return
 	}
+	if r.lostToReplacement(first, hold) {
+		return
+	}
 
 	for _, subject := range r.names {
 		for _, line := range r.deps.Green(subject, r.rerun) {
 			r.say(subject, line)
 		}
+	}
+	for _, line := range r.deps.RemoveLandedFixTasks() {
+		r.say(first, line)
 	}
 	cleared, err := r.deps.ClearHold()
 	var refusal *boardengine.HoldRefusal
@@ -254,6 +276,19 @@ func (r *holdCheckRun) lost(subject, holder string) {
 	r.say(subject, fmt.Sprintf("the hold of this machine no longer stands: machine %s took it, so nothing was brought up here; way forward: wait for its adopt to finish, then run %s if needed", holder, r.rerun))
 }
 
+// lostToReplacement ends the check with the hold lost when hold covers a subject the check did not.
+// It reports whether it did.
+func (r *holdCheckRun) lostToReplacement(subject string, hold boardengine.Hold) bool {
+	// A subject that landed leaves the hold, so only an added one tells that another adopt replaced it.
+	held := holdSubjectNames(hold)
+	if !slices.ContainsFunc(held, func(name string) bool { return !slices.Contains(r.names, name) }) {
+		return false
+	}
+	r.result.State, r.result.HoldLost = holdStateLost, true
+	r.say(subject, fmt.Sprintf("another adopt of this machine replaced the hold, which now covers %s, so nothing was brought up here; way forward: wait for that adopt's own check, then run %s if the hold still stands", boardengine.SubjectList(held), rerunOf(held)))
+	return true
+}
+
 // bringUp brings each subject's worktree up, adding a line naming `lym beam start` for each that fails.
 func (r *holdCheckRun) bringUp() {
 	if r.deps.BeamUp == nil {
@@ -270,11 +305,23 @@ func (r *holdCheckRun) bringUp() {
 // failing is the first failed subject in the hold's order, and tries is its count recorded in the hold.
 // A subject that failed before any tier ended gets no fix task.
 // A hold write that lost the hold to another machine brings nothing up.
-func (r *holdCheckRun) endFailed(failing string, tries int, record CheckRecord) {
+// A hold that another adopt of this machine replaced gets no fix task.
+func (r *holdCheckRun) endFailed(first, failing string, tries int, record CheckRecord) error {
 	r.result.State = checkFailed
 	if record.FailedTier == nil {
 		r.say(failing, fmt.Sprintf("the adopt check of %s failed before any tier ended, so no fix task was filed; way forward: fix what its notice names, then run %s", failing, r.rerun))
-		return
+		return nil
+	}
+	if err := r.deps.PullBolt(); err != nil {
+		return fmt.Errorf("pull Bolt before the fix task of %s: %w", failing, err)
+	}
+	hold, own, found, err := r.deps.Hold(first)
+	if err != nil {
+		return fmt.Errorf("read the hold before the fix task of %s: %w", failing, err)
+	}
+	// A hold that cleared or moved to another machine is left to the hold write, which refuses it.
+	if found && own && r.lostToReplacement(first, hold) {
+		return nil
 	}
 	task, lines, lost := r.deps.Fix(failing, tries, record, r.rerun)
 	r.result.FixTask = task
@@ -287,9 +334,10 @@ func (r *holdCheckRun) endFailed(failing string, tries int, record CheckRecord) 
 	}
 	if lost != nil && !lost.OwnStands {
 		r.result.State, r.result.HoldLost = holdStateLost, true
-		return
+		return nil
 	}
 	r.bringUp()
+	return nil
 }
 
 // hubHoldCheckDeps fills holdCheckDeps over the hub of prime.
@@ -326,6 +374,13 @@ func hubHoldCheckDeps(prime *lymcwd.Location, terminal io.Writer, noOrch bool) (
 				return []string{fmt.Sprintf("the green end of the adopt check of %s did not run (%v); way forward: fix the cause it names, then re-run %s", subject, err, rerun)}
 			}
 			return greenEnd(green)
+		},
+		RemoveLandedFixTasks: func() []string {
+			green, err := hubGreenDeps(prime, boardengine.RootSubject, "")
+			if err != nil {
+				return []string{fmt.Sprintf("the fix tasks left under landed beams were not looked for (%v); way forward: remove any that `lym board list` shows under a done beam", err)}
+			}
+			return removeLandedFixTasks(green)
 		},
 		ClearHold: func() (bool, error) {
 			here, err := machinename.ReadIdentity()
@@ -381,8 +436,10 @@ func requirePosted(posted bool, err error) error {
 	return err
 }
 
-// readOwnHold reads the hold the local Bolt records for the subject first:
-// this machine's hold that covers first, else this machine's first hold, else another machine's first hold.
+// readOwnHold reads the hold the local Bolt records for the subject first.
+// It picks in this order: this machine's hold that covers first, its first hold with a subject, its first hold.
+// With none of these it reads another machine's first hold.
+// The hold comes without the subjects that landed since it was written.
 // own reports whether that hold reads as this machine's, and found is false when no hold stands.
 func readOwnHold(boardDir, first string) (hold boardengine.Hold, own, found bool, err error) {
 	owners, err := boardengine.ReadOwners(boardDir)
@@ -401,18 +458,33 @@ func readOwnHold(boardDir, first string) (hold boardengine.Hold, own, found bool
 			otherHolds = append(otherHolds, standing)
 		}
 	}
+	hold, own, found = selectHold(ownHolds, otherHolds, first)
+	return hold, own, found, nil
+}
+
+// selectHold returns the hold a check of first reads, of this machine's ownHolds and the other machines' otherHolds.
+// It picks in this order: the own hold that covers first, the first own hold with a subject, the first own hold.
+// With none of these it picks the first of another machine.
+// own reports whether it is one of ownHolds, and found is false when both are empty.
+func selectHold(ownHolds, otherHolds []boardengine.Hold, first string) (hold boardengine.Hold, own, found bool) {
 	for _, standing := range ownHolds {
 		if slices.ContainsFunc(standing.Subjects, func(subject boardengine.HoldSubject) bool { return subject.Subject == first }) {
-			return standing, true, true, nil
+			return standing, true, true
+		}
+	}
+	// A check of an empty hold clears every own hold, so one with a subject left goes ahead of it.
+	for _, standing := range ownHolds {
+		if len(standing.Subjects) > 0 {
+			return standing, true, true
 		}
 	}
 	switch {
 	case len(ownHolds) > 0:
-		return ownHolds[0], true, true, nil
+		return ownHolds[0], true, true
 	case len(otherHolds) > 0:
-		return otherHolds[0], false, true, nil
+		return otherHolds[0], false, true
 	}
-	return boardengine.Hold{}, false, false, nil
+	return boardengine.Hold{}, false, false
 }
 
 // dropBoltHoldEntries lifts every bolt-hold entry of the pause record at recordPath that carries no hold reason.

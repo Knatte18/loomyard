@@ -306,7 +306,7 @@ func otherMachineRefusal(standing Hold, ownStands bool) *HoldRefusal {
 
 // adoptAgainWayForward returns the way forward of running the adopt over subjects again.
 func adoptAgainWayForward(subjects []string) string {
-	return "run `lym adopt " + strings.Join(subjects, " ") + "`"
+	return "run `" + AdoptCommand(subjects) + "`"
 }
 
 // adoptSubjects returns the subjects req adopts: its beam slugs, then the root subject when the prime is one.
@@ -326,9 +326,23 @@ type adoptHoldPlan struct {
 }
 
 // planAdoptHold judges the holds that stand on store over the subjects req adopts and returns how the hold is settled.
+// A landed subject counts neither among the subjects nor in a hold.
+// A hold with no other subject left is replaced by a new one, another machine's only when req.TakeHold is set.
 // registry is the registry as it stands once this machine is registered.
 func planAdoptHold(store *Store, registry Registry, req AdoptRequest, subjects []string) (adoptHoldPlan, error) {
-	for i, standing := range store.holds {
+	owners := ownersOf(store.primeOwner, store.tasks)
+	owners.Holds = store.holds
+	holds := owners.withOpenHolds().Holds
+	open := owners.OpenSubjects(subjects)
+	if len(open) == 0 {
+		return adoptHoldPlan{}, &HoldRefusal{
+			Reason:     fmt.Sprintf("%s landed already, so there is nothing to adopt", strings.Join(subjects, " ")),
+			WayForward: "name an open beam or `root`, which `lym board list` shows",
+		}
+	}
+	subjects = open
+
+	for i, standing := range holds {
 		if registry.ReadsAsHere(standing.Machine, req.Identity) {
 			continue
 		}
@@ -336,6 +350,9 @@ func planAdoptHold(store *Store, registry Registry, req AdoptRequest, subjects [
 			return adoptHoldPlan{}, otherMachineRefusal(standing, false)
 		}
 		held := holdSubjectNames(standing.Subjects)
+		if len(held) == 0 {
+			continue
+		}
 		if !sameSubjectSet(held, subjects) {
 			return adoptHoldPlan{}, &HoldRefusal{
 				Reason:     fmt.Sprintf("machine %q holds the hub for an adopt of %s, not of the subjects adopted now", standing.Machine, strings.Join(held, " ")),
@@ -350,17 +367,20 @@ func planAdoptHold(store *Store, registry Registry, req AdoptRequest, subjects [
 		}
 		return adoptHoldPlan{hold: rewritten, index: i}, nil
 	}
-	for i, standing := range store.holds {
+	for i, standing := range holds {
 		if sameSubjectSet(holdSubjectNames(standing.Subjects), subjects) {
 			return adoptHoldPlan{hold: standing, index: i, kept: true}, nil
 		}
 	}
-	if len(store.holds) > 0 {
-		held := holdSubjectNames(store.holds[0].Subjects)
-		return adoptHoldPlan{}, &HoldRefusal{
-			Reason:     fmt.Sprintf("this machine's hold covers %s, not the subjects adopted now", strings.Join(held, " ")),
-			WayForward: adoptAgainWayForward(held) + " first",
+	index := -1
+	for i, standing := range holds {
+		if held := holdSubjectNames(standing.Subjects); len(held) > 0 {
+			return adoptHoldPlan{}, &HoldRefusal{
+				Reason:     fmt.Sprintf("this machine's hold covers %s, not the subjects adopted now", strings.Join(held, " ")),
+				WayForward: adoptAgainWayForward(held) + " first",
+			}
 		}
+		index = i
 	}
 
 	hold := Hold{Kind: HoldKindAdopt, Machine: req.Machine, At: req.Now}
@@ -375,7 +395,7 @@ func planAdoptHold(store *Store, registry Registry, req AdoptRequest, subjects [
 		}
 		hold.Subjects = append(hold.Subjects, HoldSubject{Subject: subject, PriorOwner: prior})
 	}
-	return adoptHoldPlan{hold: hold, index: -1}, nil
+	return adoptHoldPlan{hold: hold, index: index}, nil
 }
 
 // planAdopt sets on store the adopt req asks for over subjects.
@@ -415,6 +435,7 @@ func planAdopt(store *Store, req AdoptRequest, subjects []string) (written []str
 // planFixHold rewrites this machine's hold on store to kind adopt-fix naming fixTask, with FixMachine here's name.
 // Each subject's Tries comes from tries,
 // and a subject absent from it keeps its own.
+// A landed subject leaves the hold.
 // It returns the hold as written and whether the store changed.
 func planFixHold(store *Store, here machinename.Identity, fixTask string, tries map[string]int) (Hold, bool, error) {
 	own := -1
@@ -429,9 +450,8 @@ func planFixHold(store *Store, here machinename.Identity, fixTask string, tries 
 	if own < 0 {
 		return Hold{}, false, &HoldRefusal{Reason: "no hold of this machine stands", WayForward: adoptAgainWayForward(slices.Sorted(maps.Keys(tries)))}
 	}
-	want := store.holds[own]
+	want := ownersOf(store.primeOwner, store.tasks).openHold(store.holds[own])
 	want.Kind, want.FixTask, want.FixMachine = HoldKindAdoptFix, fixTask, here.Name
-	want.Subjects = slices.Clone(want.Subjects)
 	for i, subject := range want.Subjects {
 		if count, counted := tries[subject.Subject]; counted {
 			want.Subjects[i].Tries = count
@@ -444,7 +464,8 @@ func planFixHold(store *Store, here machinename.Identity, fixTask string, tries 
 	return want, true, nil
 }
 
-// planClearHold removes this machine's hold from store and returns the subjects it covered and whether a hold stood.
+// planClearHold removes this machine's hold from store.
+// It returns the subjects the hold covered that have not landed, and whether a hold stood.
 func planClearHold(store *Store, here machinename.Identity) (subjects []string, cleared bool, err error) {
 	for _, standing := range store.holds {
 		if !store.machines.ReadsAsHere(standing.Machine, here) {
@@ -454,7 +475,7 @@ func planClearHold(store *Store, here machinename.Identity) (subjects []string, 
 	if len(store.holds) == 0 {
 		return nil, false, nil
 	}
-	subjects = holdSubjectNames(store.holds[0].Subjects)
+	subjects = ownersOf(store.primeOwner, store.tasks).OpenSubjects(holdSubjectNames(store.holds[0].Subjects))
 	store.holds = nil
 	return subjects, true, nil
 }
@@ -475,7 +496,8 @@ func holdsOf(owners Owners, here machinename.Identity) (own []Hold, other *Hold)
 }
 
 // settleAdopt judges an adopt over subjects against owners, the board re-read after its push.
-// It returns the AdoptWrite of this machine's hold over the subjects.
+// The holds of owners must cover no landed subject.
+// It returns the AdoptWrite of this machine's hold over the subjects that have not landed.
 // Its Kept reports whether that hold stood already,
 // and its Recorded is the subjects written.
 func settleAdopt(owners Owners, here machinename.Identity, subjects, written []string, kept bool) (AdoptWrite, error) {
@@ -497,6 +519,7 @@ func settleAdopt(owners Owners, here machinename.Identity, subjects, written []s
 			}
 		}
 	}
+	subjects = owners.OpenSubjects(subjects)
 	for _, hold := range own {
 		if sameSubjectSet(holdSubjectNames(hold.Subjects), subjects) {
 			return AdoptWrite{Hold: hold, Kept: kept, Recorded: written}, nil
@@ -510,8 +533,10 @@ func settleAdopt(owners Owners, here machinename.Identity, subjects, written []s
 }
 
 // settleFixHold judges a fix-hold write of want against owners, the board re-read after its push.
-// It returns this machine's hold when it stands as written.
+// The holds of owners must cover no landed subject.
+// It returns this machine's hold when it stands as written, less the landed subjects.
 func settleFixHold(owners Owners, here machinename.Identity, want Hold) (Hold, error) {
+	want = owners.openHold(want)
 	own, other := holdsOf(owners, here)
 	if other != nil {
 		return Hold{}, otherMachineRefusal(*other, len(own) > 0)

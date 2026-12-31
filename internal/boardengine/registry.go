@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -152,6 +153,57 @@ func (h *Hold) UnmarshalJSON(data []byte) error {
 	*h = Hold(decoded)
 	h.Unknown = jsonkeep.UnknownMembers(data, holdKeys)
 	return nil
+}
+
+// landed reports whether the hold subject has landed: its entry is done, or the board no longer holds it.
+// The root subject never lands.
+func (o Owners) landed(subject string) bool {
+	if subject == RootSubject {
+		return false
+	}
+	entry, held := o.Entries[subject]
+	return !held || entry.Done
+}
+
+// OpenSubjects returns subjects without those that have landed, in their order.
+// A subject has landed once its entry is done or the board no longer holds it; the root subject never lands.
+func (o Owners) OpenSubjects(subjects []string) []string {
+	return slices.DeleteFunc(slices.Clone(subjects), o.landed)
+}
+
+// openHold returns hold without its landed subjects, those done or no longer on the board.
+func (o Owners) openHold(hold Hold) Hold {
+	hold.Subjects = slices.DeleteFunc(slices.Clone(hold.Subjects), func(held HoldSubject) bool { return o.landed(held.Subject) })
+	return hold
+}
+
+// withOpenHolds returns o with each hold covering only its subjects that have not landed.
+// A subject the board no longer holds counts as landed.
+// A hold whose every subject has landed stays, with no subject.
+func (o Owners) withOpenHolds() Owners {
+	holds := slices.Clone(o.Holds)
+	for i, hold := range holds {
+		holds[i] = o.openHold(hold)
+	}
+	o.Holds = holds
+	return o
+}
+
+// AdoptCommand returns the `lym adopt` command that goes on with a hold over subjects.
+// For no subject, as of a hold whose every beam has landed, it returns the check of the root, which clears the hold.
+func AdoptCommand(subjects []string) string {
+	if len(subjects) == 0 {
+		return "lym adopt check " + RootSubject
+	}
+	return "lym adopt " + strings.Join(subjects, " ")
+}
+
+// SubjectList returns the subjects a hold covers as text, `no open subject` for none.
+func SubjectList(subjects []string) string {
+	if len(subjects) == 0 {
+		return "no open subject"
+	}
+	return strings.Join(subjects, ", ")
 }
 
 // HoldOf returns the first hold that holds slug.

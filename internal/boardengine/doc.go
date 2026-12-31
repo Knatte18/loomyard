@@ -231,9 +231,9 @@
 //
 // Only boardengine's hold setters and a registration that forgets a name write the holds.
 // The registration rewrites the forgotten name in this machine's own holds to its current one.
-// Each setter pulls the board level with its upstream, judges the holds, and pushes one commit before it returns.
-// A hold of another machine stands, and the setter refuses with nothing written, bar an adopt that takes the hold over.
+// A hold of another machine stands, and a setter refuses with nothing written, bar an adopt that takes the hold over.
 // A refusal is a *HoldRefusal naming the other machine, and the way forward.
+// A subject done or off the board has landed and leaves its hold, which stands empty until a check or an adopt.
 // A rejected push's replay refuses a commit whole over a hold another machine wrote.
 //
 // # Slug rule

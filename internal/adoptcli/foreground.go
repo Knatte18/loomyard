@@ -47,6 +47,7 @@ func localRunRead(deps adoptDeps) func(slug, parent string) (shedengine.Status, 
 // It takes each run moved from another machine over from origin.
 // It then runs the catch-up over the hub, the deploy when root is a subject, and the workspace.
 // Last it runs the adopt check over the subjects of the hold.
+// A beam that landed since the write gets no check and no beam steps.
 // A hold another machine took, or one that cleared, ends the adopt before the next of those steps and starts nothing.
 // A green check clears the hold, and a failing one files a fix task and keeps the hold under it.
 // Each subject is brought up after the check, on green and on red alike.
@@ -184,7 +185,17 @@ func runForeground(deps adoptDeps, req request, steps io.Writer) (outcome, error
 	if err := holdStands(deps, identity, subjects); err != nil {
 		return finish(err)
 	}
-	checked, err := deps.HoldCheck(checkSubjects(rootNamed, slugs)[0], req.NoOrch)
+	current, err := deps.ReadOwners()
+	if err != nil {
+		return finish(fmt.Errorf("lym adopt: read the board's owners: %w", err))
+	}
+	openBeams := current.OpenSubjects(slugs)
+	// With every subject landed the check is asked for one of them, and clears the empty hold.
+	first := subjects[0]
+	if open := checkSubjects(rootNamed, openBeams); len(open) > 0 {
+		first = open[0]
+	}
+	checked, err := deps.HoldCheck(first, req.NoOrch)
 	recordCheck(&result, outcomes, checked)
 	if err != nil {
 		return finish(err)
@@ -203,12 +214,12 @@ func runForeground(deps adoptDeps, req request, steps io.Writer) (outcome, error
 	} else if err := holdStands(deps, identity, subjects); err != nil {
 		return finish(err)
 	}
-	runBeamSteps(deps, here, owners, slugs, req.NoOrch, &result, outcomes)
+	runBeamSteps(deps, here, owners, openBeams, req.NoOrch, &result, outcomes)
 	printStep(steps, "beam")
 	if checked.Green {
 		return finish(nil)
 	}
-	return finish(failedCheckError(checked, rerun))
+	return finish(failedCheckError(checked, rerunOf(current.OpenSubjects(subjects))))
 }
 
 // recordCheck copies what the adopt check did into the outcome: the fix task, each subject's state and the lines posted.
@@ -235,6 +246,7 @@ func failedCheckError(checked holdCheckResult, rerun string) error {
 }
 
 // holdStands returns nil while a hold of this machine over subjects stands in Bolt, pulled afresh.
+// A subject that landed meanwhile is no part of that hold.
 // Once another machine holds the hub, or the hold cleared, it returns a stop.
 // The stop says the adopt moved or cleared and names the subjects' owner, so nothing more runs here.
 func holdStands(deps adoptDeps, identity machinename.Identity, subjects []string) error {
@@ -250,7 +262,7 @@ func holdStands(deps adoptDeps, identity machinename.Identity, subjects []string
 	for _, hold := range owners.Holds {
 		switch {
 		case owners.Registry.ReadsAsHere(hold.Machine, identity):
-			if sameSubjects(holdSubjectNames(hold), subjects) {
+			if sameSubjects(holdSubjectNames(hold), owners.OpenSubjects(subjects)) {
 				return nil
 			}
 		case other == nil:

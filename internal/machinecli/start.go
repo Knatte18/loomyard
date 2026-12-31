@@ -109,7 +109,7 @@ func (h startHub) failed() bool {
 // summarize fills the labels and one-line texts the readable summary prints for the hub and its worktrees.
 func (h *startHub) summarize() {
 	if h.Hold != nil {
-		h.Line = fmt.Sprintf("hold: %s holds %s", h.Hold.Machine, strings.Join(h.Hold.Subjects, ", "))
+		h.Line = fmt.Sprintf("hold: %s holds %s", h.Hold.Machine, boardengine.SubjectList(h.Hold.Subjects))
 		if h.Hold.Rerun != "" {
 			h.Line += "; re-run: " + h.Hold.Rerun
 		}
@@ -446,7 +446,7 @@ func holdOf(owners boardengine.Owners, here machinename.Identity) *startHold {
 		view.Subjects[i] = held.Subject
 	}
 	if owners.Registry.ReadsAsHere(hold.Machine, here) {
-		view.Rerun = "lym adopt " + strings.Join(view.Subjects, " ")
+		view.Rerun = boardengine.AdoptCommand(view.Subjects)
 	}
 	return view
 }

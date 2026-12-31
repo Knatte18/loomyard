@@ -184,7 +184,7 @@ func (deps adoptDeps) hereIdentity(here string) (machinename.Identity, error) {
 
 // rerunOf returns the command that adopts subjects again.
 func rerunOf(subjects []string) string {
-	return "lym adopt " + strings.Join(subjects, " ")
+	return boardengine.AdoptCommand(subjects)
 }
 
 // checkSubjects lists the subjects whose adopt check a call runs:
@@ -248,7 +248,7 @@ func namedEntries(deps adoptDeps, owners boardengine.Owners, req request) (slugs
 		case !entry.IsTask && !entry.IsProject:
 			return nil, false, fmt.Errorf("lym adopt: %q is a note, not a task: `lym board promote %s` makes it a task first", slug, slug)
 		case entry.Done:
-			return nil, false, fmt.Errorf("lym adopt: %q is done and already landed, so there is nothing to adopt: `lym tender resume %s` lets a run that landed there go on to Land under its owner pause", slug, slug)
+			return nil, false, doneSubjectError(deps, owners, slug, req.TakeHold)
 		case entry.IsTask || !entry.Beam:
 			subject, err := owners.AdoptSubject(slug, deps.ParentOf)
 			if err != nil {
@@ -264,6 +264,32 @@ func namedEntries(deps adoptDeps, owners boardengine.Owners, req request) (slugs
 		}
 	}
 	return slugs, req.Root, nil
+}
+
+// doneSubjectError returns the refusal of the done entry slug.
+// For a beam under a standing hold of this machine, it names two commands:
+// the one that goes on with that hold, and the resume of the landed run.
+// With takeHold set and another machine's hold standing over open subjects, it names the take-over of that hold.
+func doneSubjectError(deps adoptDeps, owners boardengine.Owners, slug string, takeHold bool) error {
+	here, err := deps.Machine()
+	if err != nil {
+		return fmt.Errorf("lym adopt: read this machine's name: %w", err)
+	}
+	identity, err := deps.hereIdentity(here)
+	if err != nil {
+		return fmt.Errorf("lym adopt: read this machine's identity: %w", err)
+	}
+	entry := owners.Entries[slug]
+	for _, hold := range owners.Holds {
+		own := owners.Registry.ReadsAsHere(hold.Machine, identity)
+		switch {
+		case own && entry.IsProject && entry.Beam:
+			return fmt.Errorf("lym adopt: %q is done and already landed, so this machine's hold does not cover it: `%s` goes on with the hold, and `lym tender resume %s` lets a run that landed there go on to Land under its owner pause", slug, rerunOf(holdSubjectNames(hold)), slug)
+		case !own && takeHold && len(hold.Subjects) > 0:
+			return fmt.Errorf("lym adopt: %q is done and already landed, so there is nothing to adopt in it: `lym adopt --take-hold %s` takes the hold over", slug, strings.Join(holdSubjectNames(hold), " "))
+		}
+	}
+	return fmt.Errorf("lym adopt: %q is done and already landed, so there is nothing to adopt: `lym tender resume %s` lets a run that landed there go on to Land under its owner pause", slug, slug)
 }
 
 // openRun is a run under the adopted subjects whose record is not done, with the takeover entry that record holds.

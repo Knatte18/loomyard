@@ -351,6 +351,8 @@ func pushOwnerAttempt(boardDir string, bolt *fabricengine.Bolt, opts fabricengin
 
 // `ReadOwners` reads the owners the local `board.json` at `boardDir` records.
 // It returns an empty `Owners` when the board has none.
+// Each hold comes without its landed subjects, those done or no longer on the board,
+// and one with no open subject left still stands.
 func ReadOwners(boardDir string) (Owners, error) {
 	path := filepath.Join(boardDir, boardFile)
 	if !fileExists(path) {
@@ -363,5 +365,9 @@ func ReadOwners(boardDir string) (Owners, error) {
 	if !found {
 		return Owners{}, nil
 	}
-	return ParseOwners(raw)
+	owners, err := ParseOwners(raw)
+	if err != nil {
+		return Owners{}, err
+	}
+	return owners.withOpenHolds(), nil
 }

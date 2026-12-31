@@ -1,5 +1,5 @@
 // green.go is the green end of the adopt check.
-// It removes the subject's fix task; it clears no hold and starts no run.
+// It removes the subject's fix task and those left under landed beams; it clears no hold and starts no run.
 
 package adoptcli
 
@@ -46,9 +46,37 @@ func removeFixTask(deps greenDeps) []string {
 	if !found {
 		return nil
 	}
-	if err := fronttask.Remove(deps.FrontDeps, task.Slug); err != nil {
+	return removeFrontTask(deps.FrontDeps, task.Slug, deps.Subject)
+}
+
+// removeLandedFixTasks removes each adopt-check front task, not done itself, of a project that is done.
+// It returns a line for each failure, naming its way forward.
+func removeLandedFixTasks(deps greenDeps) []string {
+	tasks, err := deps.Tasks()
+	if err != nil {
+		return []string{fmt.Sprintf("the board was not read (%v), so the fix tasks left under landed beams were not looked for; way forward: remove any that `lym board list` shows under a done beam", err)}
+	}
+	landed := map[string]bool{}
+	for _, task := range tasks {
+		if boardengine.IsDoneStatus(task.Status) {
+			landed[task.Slug] = true
+		}
+	}
+	var lines []string
+	for _, task := range tasks {
+		if task.Front && task.OnLand == fronttask.ActionAdoptCheck && !boardengine.IsDoneStatus(task.Status) && landed[task.Project] {
+			lines = append(lines, removeFrontTask(deps.FrontDeps, task.Slug, task.Project)...)
+		}
+	}
+	return lines
+}
+
+// removeFrontTask removes the fix task slug of subject.
+// It returns a line when the removal fails, with the failing step's error and the command that finishes it by hand.
+func removeFrontTask(deps fronttask.Deps, slug, subject string) []string {
+	if err := fronttask.Remove(deps, slug); err != nil {
 		removal := err.(*fronttask.RemoveError)
-		return []string{fmt.Sprintf("the fix task %s of %s was not removed: the %s step failed (%v); way forward: %s", task.Slug, deps.Subject, removal.Step, removal.Err, removal.HandRemoval())}
+		return []string{fmt.Sprintf("the fix task %s of %s was not removed: the %s step failed (%v); way forward: %s", slug, subject, removal.Step, removal.Err, removal.HandRemoval())}
 	}
 	return nil
 }

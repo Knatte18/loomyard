@@ -83,7 +83,7 @@ func addBeam(t *testing.T, store *Store, slug, owner string, done bool) {
 func storeOwners(store *Store) Owners {
 	owners := ownersOf(store.primeOwner, store.tasks)
 	owners.Registry, owners.Holds = store.machines, store.holds
-	return owners
+	return owners.withOpenHolds()
 }
 
 // entryOfStore returns the entry slug of store, failing the test when it holds none.
@@ -560,7 +560,10 @@ func TestAdoptPlan(t *testing.T) {
 	theirFixHold.Subjects[0].Tries = 1
 
 	tests := []struct {
-		name     string
+		name string
+		// landed marks the entry boxed done before the adopt, and pruned removes it from the board.
+		landed   bool
+		pruned   bool
 		holds    []Hold
 		registry Registry
 		req      AdoptRequest
@@ -616,6 +619,34 @@ func TestAdoptPlan(t *testing.T) {
 			wantErr: []string{"lym adopt --take-hold beamer boxed"}, wantMachine: "osl46",
 		},
 		{
+			name: "ALandedSubjectIsNoPartOfThisMachinesHold", landed: true,
+			holds: []Hold{ownFixHold}, req: adopt(false, "beamer"),
+			wantHold: Hold{Kind: HoldKindAdoptFix, Machine: "neve", At: holdAt, FixTask: "fix-1", FixMachine: "neve",
+				Subjects: []HoldSubject{{Subject: "beamer", PriorOwner: "neve", Tries: 2}}},
+			wantKept: true, wantRecorded: []string{"beamer"},
+		},
+		{
+			name: "APrunedSubjectIsNoPartOfThisMachinesHold", pruned: true,
+			holds: []Hold{heldBy("neve", "beamer", "boxed")}, req: adopt(false, "beamer"),
+			wantHold: heldBy("neve", "beamer"), wantKept: true, wantRecorded: []string{"beamer"},
+		},
+		{
+			name: "TakeHoldLeavesOutALandedSubject", landed: true,
+			holds: []Hold{heldBy("osl46", "boxed", "beamer")}, req: adopt(true, "beamer"),
+			wantHold: heldBy("neve", "beamer"), wantRecorded: []string{"beamer"},
+		},
+		{
+			name: "AHoldWhoseEverySubjectLandedGivesWayToANewOne", landed: true,
+			holds: []Hold{heldBy("neve", "boxed")}, req: adopt(false, "beamer"),
+			wantHold:     Hold{Kind: HoldKindAdopt, Machine: "neve", At: holdAt, Subjects: []HoldSubject{{Subject: "beamer", PriorOwner: "neve"}}},
+			wantRecorded: []string{"beamer"},
+		},
+		{
+			name: "AnotherMachinesHoldWhoseEverySubjectLandedStillRefusesAPlainAdopt", landed: true,
+			holds: []Hold{heldBy("osl46", "boxed")}, req: adopt(false, "beamer"),
+			wantErr: []string{"osl46"}, wantMachine: "osl46", wantNotErr: "take-hold",
+		},
+		{
 			name:     "ARefusedRegistrationWritesNothing",
 			registry: Registry{"id-b": {Name: "neve"}}, req: adopt(false, "beamer"),
 			wantErr: []string{"machine registration refused"},
@@ -628,6 +659,13 @@ func TestAdoptPlan(t *testing.T) {
 			store.parentOf = tt.req.ParentOf
 			store.holds = slices.Clone(tt.holds)
 			store.machines = tt.registry
+			if tt.landed {
+				done := StatusDone
+				store.tasks[slices.IndexFunc(store.tasks, func(task Task) bool { return task.Slug == "boxed" })].Status = &done
+			}
+			if tt.pruned {
+				store.tasks = slices.DeleteFunc(store.tasks, func(task Task) bool { return task.Slug == "boxed" })
+			}
 			subjects := adoptSubjects(tt.req)
 
 			written, kept, _, err := planAdopt(store, tt.req, subjects)
@@ -678,6 +716,16 @@ func TestAdoptPlan(t *testing.T) {
 	}
 }
 
+// storeHolding returns an in-memory store with a copy of holds, whose board holds the open beams beamer and boxed.
+func storeHolding(t *testing.T, holds []Hold) *Store {
+	t.Helper()
+	store := NewStore("")
+	addBeam(t, store, "beamer", "neve", false)
+	addBeam(t, store, "boxed", "neve", false)
+	store.holds = slices.Clone(holds)
+	return store
+}
+
 func TestHoldSetterPlans(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -702,7 +750,7 @@ func TestHoldSetterPlans(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				store := &Store{holds: slices.Clone(tt.holds)}
+				store := storeHolding(t, tt.holds)
 
 				want, changed, err := planFixHold(store, here, "fix-7", map[string]int{"beamer": 2})
 
@@ -742,7 +790,7 @@ func TestHoldSetterPlans(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				store := &Store{holds: slices.Clone(tt.holds)}
+				store := storeHolding(t, tt.holds)
 
 				subjects, cleared, err := planClearHold(store, here)
 

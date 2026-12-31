@@ -483,7 +483,8 @@ func checkCmd() *cobra.Command {
 It checks every subject of this machine's hold, <subject> first; with no hold it
 ends no_hold, and a <subject> outside it is refused. All green clears the hold and
 brings the subjects up; a failure files a fix task unless the envelope's lines
-say why none was filed.`,
+say why none was filed. A hold whose every beam has landed is cleared with no
+check, whatever <subject> names.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

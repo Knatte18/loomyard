@@ -21,7 +21,7 @@
 // A failing catch-up or deploy ends the adopt with the hold standing.
 // `--no-orch` leaves each orch down, and the check runs in each subject's worktree.
 // Each step after the first pulls Bolt and reads the hold again.
-// A hold another machine took, or one that cleared, ends the adopt and no dobby starts.
+// A hold that was taken, replaced or cleared meanwhile ends the adopt and no dobby starts.
 // A re-run of an adopt killed part-way moves the runs it had not taken and leaves the ones it had.
 // A pair whose add was cut short is completed before its run is taken over.
 // When that fails, the refusal names `lym fabric remove --force <slug>`, after which the re-run adds the pair afresh.
@@ -33,6 +33,9 @@
 // The hold is the Bolt record that stops every other machine's adopt and every run's start while this one runs.
 // It stands until a green check clears it; a failing check turns it into an adopt-fix hold that names a fix task.
 // Only its setters write it.
+// A beam that landed since is no part of the hold, so an adopt or a check of the other subjects goes on with it.
+// Once every subject landed, an adopt of any open subject replaces the hold with its own,
+// and a check of this machine's hold clears it with no ownership write.
 //
 // `--take-hold` moves another machine's hold over the same subjects to this machine.
 // It skips no check and lets no run go on before a green check.
