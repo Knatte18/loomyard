@@ -168,7 +168,7 @@ func (run *Run) watchEditLoops() {
 	if !ok {
 		return
 	}
-	recordsPath := filepath.Join(filepath.Dir(run.state.EventsPath), EditRecordsFileName)
+	recordsPath := filepath.Join(filepath.Dir(run.record().EventsPath), EditRecordsFileName)
 	data, _, err := readEventsFrom(recordsPath, run.editLoops.cursor)
 	if err != nil || len(data) == 0 {
 		return
@@ -183,13 +183,13 @@ func (run *Run) watchEditLoops() {
 	}
 	if err := run.persistEditLoopNotifiedOffset(run.editLoops.cursor); err != nil {
 		run.editLoops = before
-		logger.Warn("shuttle: persist edit-loop notified offset failed, retrying these edit-loop notices on the next tick", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: persist edit-loop notified offset failed, retrying these edit-loop notices on the next tick", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 		return
 	}
-	strandName := cmp.Or(run.state.StrandName, run.state.StrandGUID)
+	strandName := cmp.Or(run.record().StrandName, run.record().StrandGUID)
 	for _, loop := range loops {
 		if err := run.runner.notifier(editLoopNotice(strandName, loop, window, run.runner.attachCommand())); err != nil {
-			logger.Warn("shuttle: edit-loop notice failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+			logger.Warn("shuttle: edit-loop notice failed", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 		}
 	}
 }

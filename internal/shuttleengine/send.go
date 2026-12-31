@@ -93,16 +93,17 @@ type sendContext struct {
 
 // newSendContext returns the context of a verified send into run's own pane.
 func (run *Run) newSendContext() sendContext {
+	state := run.record()
 	return sendContext{
 		reed:       run.runner.reed,
 		engine:     run.engine,
-		guid:       run.state.StrandGUID,
-		state:      run.state,
+		guid:       state.StrandGUID,
+		state:      state,
 		runDir:     run.runDir,
-		eventsPath: run.state.EventsPath,
+		eventsPath: state.EventsPath,
 		cfg:        run.runner.cfg,
 		clock:      run.clock,
-		paused:     func() error { return run.runner.pausedTarget(run.state.StrandGUID, run.state.StrandName) },
+		paused:     func() error { return run.runner.pausedTarget(state.StrandGUID, state.StrandName) },
 
 		activityFailures: &run.runner.activityFailures,
 	}
@@ -954,7 +955,7 @@ func (run *Run) sendWithin(text string) error {
 // Then the call reports false and ends the boundary, whatever was held or unsent at it.
 // It also marks the boundary as ended by a turn start, so that it can come back once that turn start holds no send.
 func (run *Run) boundaryIdle() bool {
-	turnStart, _, found := unmatchedTurnStart(run.engine, run.state.EventsPath)
+	turnStart, _, found := unmatchedTurnStart(run.engine, run.record().EventsPath)
 	if !found {
 		return true
 	}
@@ -964,7 +965,7 @@ func (run *Run) boundaryIdle() bool {
 	run.noBoxReprompts = 0
 	run.startCleared = true
 	run.startHold = turnStartHold{}
-	logger.Info("shuttle: gate: a turn started after the boundary, holding the gate send", "strandGUID", run.state.StrandGUID, "turnStartAt", turnStart.At)
+	logger.Info("shuttle: gate: a turn started after the boundary, holding the gate send", "strandGUID", run.record().StrandGUID, "turnStartAt", turnStart.At)
 	return false
 }
 
@@ -974,12 +975,12 @@ func (run *Run) boundaryIdle() bool {
 // That turn end is either a gated Done arrival or a held turn end with nothing to evaluate.
 func (run *Run) startHoldReleased() bool {
 	engine := run.engine
-	turnStart, restarted, found := unmatchedTurnStart(engine, run.state.EventsPath)
+	turnStart, restarted, found := unmatchedTurnStart(engine, run.record().EventsPath)
 	if !found {
 		run.startCleared = false
 		return false
 	}
-	capture, err := run.runner.reed.CapturePane(run.state.StrandGUID)
+	capture, err := run.runner.reed.CapturePane(run.record().StrandGUID)
 	paneIdle := err == nil && engine.Startup(capture) == StartupReady && engine.IdleSession(capture)
 	if run.startHold.holds(engine, turnStart, restarted, paneIdle, run.clock.Now()) {
 		return false

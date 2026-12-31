@@ -77,12 +77,12 @@ func (run *Run) watchDialog() {
 	if !run.dialog.set {
 		return
 	}
-	capture, err := run.runner.reed.CapturePane(run.state.StrandGUID)
+	capture, err := run.runner.reed.CapturePane(run.record().StrandGUID)
 	if err != nil {
-		run.failures.Fail("dialog capture", "shuttle: capture pane for the dialog watch failed, retrying on a later tick", "strandGUID", run.state.StrandGUID, "error", err)
+		run.failures.Fail("dialog capture", "shuttle: capture pane for the dialog watch failed, retrying on a later tick", "strandGUID", run.record().StrandGUID, "error", err)
 		return
 	}
-	run.failures.Recover("dialog capture", "shuttle: capture pane for the dialog watch works again", "strandGUID", run.state.StrandGUID)
+	run.failures.Recover("dialog capture", "shuttle: capture pane for the dialog watch works again", "strandGUID", run.record().StrandGUID)
 	box := readBox(run.engine, capture)
 	switch {
 	case box.tooShort:
@@ -104,7 +104,7 @@ func (run *Run) watchDialog() {
 // When an ask folds into an episode whose notice was sent, the run's record keeps how far the events were read,
 // so a reattach never rebuilds a latch from that episode's later asks.
 func (run *Run) foldDialogAsks(parser SessionSignalParser) {
-	data, _, err := readEventsFrom(run.state.EventsPath, run.dialog.cursor)
+	data, _, err := readEventsFrom(run.record().EventsPath, run.dialog.cursor)
 	if err != nil || len(data) == 0 {
 		return
 	}
@@ -132,7 +132,7 @@ func (run *Run) foldDialogAsks(parser SessionSignalParser) {
 	run.dialog.latestOffset = run.dialog.cursor
 	if run.dialog.notified {
 		if err := run.persistDialogNotifiedOffset(run.dialog.latestOffset); err != nil {
-			logger.Warn("shuttle: persist dialog notified offset failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+			logger.Warn("shuttle: persist dialog notified offset failed", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 		}
 	}
 }
@@ -143,15 +143,15 @@ func (run *Run) foldDialogAsks(parser SessionSignalParser) {
 // Without that write it sends nothing and returns false; a failure to send is only logged and still counts as sent.
 func (run *Run) notifyDialog() bool {
 	if err := run.persistDialogNotifiedOffset(run.dialog.latestOffset); err != nil {
-		logger.Warn("shuttle: persist dialog notified offset failed, skipping this dialog notice", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: persist dialog notified offset failed, skipping this dialog notice", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 		return false
 	}
-	strandName := run.state.StrandName
+	strandName := run.record().StrandName
 	if strandName == "" {
-		strandName = run.state.StrandGUID
+		strandName = run.record().StrandGUID
 	}
 	if err := run.runner.notifier(dialogNotice(strandName, run.runner.attachCommand())); err != nil {
-		logger.Warn("shuttle: dialog notice failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: dialog notice failed", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	return true
 }

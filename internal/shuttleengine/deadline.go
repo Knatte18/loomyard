@@ -93,9 +93,9 @@ func (run *Run) watchDeadline() {
 		watch.noticed = true
 		watch.warnedFor = run.deadline
 		if notify := run.runner.notifier; notify != nil {
-			strandName := cmp.Or(run.state.StrandName, run.state.StrandGUID)
+			strandName := cmp.Or(run.record().StrandName, run.record().StrandGUID)
 			if err := notify(deadlineParentNotice(strandName, left, run.spec.Timeout, run.spec.DeadlineNotice.LimitKey)); err != nil {
-				logger.Warn("shuttle: deadline notice failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+				logger.Warn("shuttle: deadline notice failed", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 			}
 		}
 	}
@@ -106,9 +106,9 @@ func (run *Run) watchDeadline() {
 	// The send can wait out the whole send-ready window, so the spacing counts from its end.
 	watch.lastTry = run.clock.Now()
 	if err != nil {
-		logger.Info("shuttle: deadline line not sent, retrying on a later tick", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Info("shuttle: deadline line not sent, retrying on a later tick", "strandGUID", run.record().StrandGUID, "error", err)
 		return
 	}
 	watch.typed = true
-	logger.Info("shuttle: told the agent its deadline is near", "strandGUID", run.state.StrandGUID, "left", left)
+	logger.Info("shuttle: told the agent its deadline is near", "strandGUID", run.record().StrandGUID, "left", left)
 }

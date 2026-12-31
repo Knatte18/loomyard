@@ -61,7 +61,7 @@ func (run *Run) switchAtLoadLimit(raw []byte) (limited bool, action limitAction)
 	}
 	relaunch, err := switcher.SwitchAccount(run.runDir, turnEnd)
 	if err != nil {
-		logger.Warn("shuttle: the account switch at a usage limit failed; the load hold counts the turn end", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: the account switch at a usage limit failed; the load hold counts the turn end", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	facts.switchFailed, facts.relaunch = err != nil, relaunch
 	return true, limitActionOf(facts)
@@ -102,17 +102,17 @@ func (run *Run) settleStaleRelaunch() (Result, bool, error) {
 	if err != nil {
 		return Result{}, false, nil
 	}
-	strand, tracked := strandStatusByGUID(status.Strands, run.state.StrandGUID)
+	strand, tracked := strandStatusByGUID(status.Strands, run.record().StrandGUID)
 	if !tracked || !strand.Live {
-		logger.Warn("shuttle: a relaunch's waiter died and its bound passed over a strand that is not live; the run ends as a strand that died", "runDir", run.runDir, "strandGUID", run.state.StrandGUID)
+		logger.Warn("shuttle: a relaunch's waiter died and its bound passed over a strand that is not live; the run ends as a strand that died", "runDir", run.runDir, "strandGUID", run.record().StrandGUID)
 		result, ferr := run.finalize(run.classifyDeadlineExpiry(OutcomeDied))
-		if removeErr := removeStrandIfPresent(run.runner.reed, run.state.StrandGUID); removeErr != nil {
-			logger.Warn("shuttle: remove the strand of a stale relaunch failed", "strandGUID", run.state.StrandGUID, "error", removeErr)
+		if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID); removeErr != nil {
+			logger.Warn("shuttle: remove the strand of a stale relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
 		}
 		return result, true, ferr
 	}
 
-	previousOffset := run.state.PromptOffset
+	previousOffset := run.record().PromptOffset
 	stopped, err := run.updateRelaunchRecord(func(rs *RunState) { rs.RelaunchingAt = "" })
 	if err != nil {
 		logger.Warn("shuttle: clear a stale relaunching mark failed; it is read again at the next tick", "runDir", run.runDir, "error", err)
@@ -121,8 +121,8 @@ func (run *Run) settleStaleRelaunch() (Result, bool, error) {
 	if stopped {
 		return Result{}, false, nil
 	}
-	logger.Warn("shuttle: a relaunch's waiter died and its bound passed over a live strand; waiting on it as an attach", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID)
-	if run.state.PromptOffset != previousOffset {
+	logger.Warn("shuttle: a relaunch's waiter died and its bound passed over a live strand; waiting on it as an attach", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "sessionID", run.record().SessionID)
+	if run.record().PromptOffset != previousOffset {
 		run.reseedAfterRelaunch()
 	}
 	return Result{}, false, nil
@@ -155,7 +155,7 @@ func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished
 	facts.switchFailed, facts.relaunch = switchErr != nil, relaunch
 	answer := limitActionOf(facts)
 	if answer == limitUnhandled {
-		logger.Warn("shuttle: the account switch at a usage limit failed; the limit is handled as it is without a switch", "strandGUID", run.state.StrandGUID, "error", switchErr)
+		logger.Warn("shuttle: the account switch at a usage limit failed; the limit is handled as it is without a switch", "strandGUID", run.record().StrandGUID, "error", switchErr)
 		return Result{}, false, limitUnhandled, nil
 	}
 	previous := run.apiErrors.handledOffset
@@ -172,7 +172,7 @@ func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished
 	result, finished, err = run.relaunchUnderAccount(relaunchContinue, false)
 	facts.declined = errors.Is(err, errRelaunchDeclined)
 	if limitActionOf(facts) == limitUnhandled {
-		logger.Warn("shuttle: the relaunch under the switched account did not begin; the limit is handled as it is without a switch", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: the relaunch under the switched account did not begin; the limit is handled as it is without a switch", "strandGUID", run.record().StrandGUID, "error", err)
 		run.apiErrors.handledOffset = previous
 		return Result{}, false, limitUnhandled, nil
 	}
@@ -206,7 +206,7 @@ func (run *Run) reseedAfterRelaunch() {
 func (run *Run) startFreshAfterRefusedResume() (result Result, finished, handled bool, err error) {
 	result, finished, err = run.relaunchUnderAccount(relaunchFresh, false)
 	if errors.Is(err, errRelaunchDeclined) {
-		logger.Warn("shuttle: the fresh start of a refused resume did not begin; the API error is handled as any other", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: the fresh start of a refused resume did not begin; the API error is handled as any other", "strandGUID", run.record().StrandGUID, "error", err)
 		return Result{}, false, false, nil
 	}
 	if err == nil && !finished {
@@ -254,7 +254,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	}
 	spec, copied, err := run.relaunchSpec(launch)
 	if errors.Is(err, ErrNoTranscript) && launch != relaunchFresh {
-		logger.Warn("shuttle: the session's transcript is in no known directory; relaunching it fresh", "strandGUID", run.state.StrandGUID, "sessionID", run.sessions().resumable, "error", err)
+		logger.Warn("shuttle: the session's transcript is in no known directory; relaunching it fresh", "strandGUID", run.record().StrandGUID, "sessionID", run.sessions().resumable, "error", err)
 		spec, copied, err = run.relaunchSpec(relaunchFresh)
 	}
 	if err != nil {
@@ -265,7 +265,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 		return run.endFailedRelaunch(err, startPath)
 	}
 
-	eventsOffset := eventsSize(run.state.EventsPath)
+	eventsOffset := eventsSize(run.record().EventsPath)
 	stopped, err = run.recordLaunchedSession(launchedSession{
 		launch: launched, resumed: spec.ResumeSessionID != "", transcriptCopied: copied,
 		eventsOffset: eventsOffset, promptOffset: movePromptOffset,
@@ -279,14 +279,14 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	// Nothing of the limited session is read again, by a Wait or by a load hold.
 	run.offset = eventsOffset
 	run.loadTurnEnds = 0
-	if err := copyManifest(runDirRoot(run.runner.cfg, run.runner.anchorPath), run.state.RunID, run.runDir); err != nil {
+	if err := copyManifest(runDirRoot(run.runner.cfg, run.runner.anchorPath), run.record().RunID, run.runDir); err != nil {
 		logger.Warn("shuttle: keep the relaunched launch's manifest copy failed (non-fatal)", "runDir", run.runDir, "error", err)
 	}
 	reedSpec := reedengine.RelaunchSpec{Cmd: launched.Cmd, ResumeCmd: launched.ResumeCmd, SessionID: launched.SessionID}
-	if err := run.runner.reed.RelaunchStrand(run.state.StrandGUID, reedSpec); err != nil {
+	if err := run.runner.reed.RelaunchStrand(run.record().StrandGUID, reedSpec); err != nil {
 		return run.endFailedRelaunch(fmt.Errorf("relaunch the strand: %w", err), startPath)
 	}
-	logger.Info("shuttle: relaunched the session in its strand", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", launched.SessionID)
+	logger.Info("shuttle: relaunched the session in its strand", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "sessionID", launched.SessionID)
 
 	run.startupEventsOffset = eventsOffset
 	run.dismissed, run.dismissedAt = false, time.Time{}
@@ -295,13 +295,13 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 		if startPath {
 			return result, true, err
 		}
-		logger.Warn("shuttle: the relaunched session never became ready; the run ends", "strandGUID", run.state.StrandGUID, "outcome", string(result.Outcome), "error", err)
+		logger.Warn("shuttle: the relaunched session never became ready; the run ends", "strandGUID", run.record().StrandGUID, "outcome", string(result.Outcome), "error", err)
 		return result, true, nil
 	}
 
 	stopped, err = run.updateRelaunchRecord(func(rs *RunState) { rs.RelaunchingAt = "" })
 	if err != nil {
-		logger.Warn("shuttle: clear the relaunching mark failed; it ends at its bound", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: clear the relaunching mark failed; it ends at its bound", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	if stopped {
 		return run.endStoppedRelaunch(startPath)
@@ -313,7 +313,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 		if startPath {
 			return result, true, err
 		}
-		logger.Warn("shuttle: the relaunched session's skills and prompt were not delivered; the run ends", "strandGUID", run.state.StrandGUID, "outcome", string(result.Outcome), "error", err)
+		logger.Warn("shuttle: the relaunched session's skills and prompt were not delivered; the run ends", "strandGUID", run.record().StrandGUID, "outcome", string(result.Outcome), "error", err)
 		return result, true, nil
 	}
 	return Result{}, false, nil
@@ -331,7 +331,7 @@ func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 		plan.spec.Prompt = accountSwitchContinueLine
 		plan.spec.SkipSkillLoadTurn = true
 		plan.spec.TranscriptCopied = false
-		plan, err = run.runner.planResume(run.engine, run.state, run.runDir, plan.spec)
+		plan, err = run.runner.planResume(run.engine, run.record(), run.runDir, plan.spec)
 	case relaunchFresh:
 		plan.spec.ResumeSessionID = ""
 		plan.spec.ResumeRunDir = ""
@@ -356,12 +356,12 @@ func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 // That leaves the strand and the finalize to Wait.
 // Otherwise on the start path it finalizes once, removes the strand, and returns the Result beside the start's error.
 func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, error) {
-	logger.Warn("shuttle: the relaunch of the session failed; the run ends as a strand that died", "strandGUID", run.state.StrandGUID, "error", cause)
+	logger.Warn("shuttle: the relaunch of the session failed; the run ends as a strand that died", "strandGUID", run.record().StrandGUID, "error", cause)
 	outcome := run.classifyDeadlineExpiry(OutcomeDied)
 	if startPath {
 		if outcome == OutcomeDone {
 			if stopped, err := run.updateRelaunchRecord(func(rs *RunState) { rs.RelaunchingAt = "" }); err != nil {
-				logger.Warn("shuttle: clear the relaunching mark failed; it ends at its bound", "strandGUID", run.state.StrandGUID, "error", err)
+				logger.Warn("shuttle: clear the relaunching mark failed; it ends at its bound", "strandGUID", run.record().StrandGUID, "error", err)
 			} else if stopped {
 				return run.endStoppedRelaunch(startPath)
 			}
@@ -371,8 +371,8 @@ func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, er
 		return result, true, err
 	}
 	result, err := run.finalize(outcome)
-	if removeErr := removeStrandIfPresent(run.runner.reed, run.state.StrandGUID); removeErr != nil {
-		logger.Warn("shuttle: remove the strand of a run that ended in a relaunch failed", "strandGUID", run.state.StrandGUID, "error", removeErr)
+	if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID); removeErr != nil {
+		logger.Warn("shuttle: remove the strand of a run that ended in a relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
 	}
 	return result, true, err
 }
@@ -387,8 +387,8 @@ func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, er
 // The start path returns the second beside an error wrapping ErrNotStarted.
 // It also leaves startupStrandRemoved false, so the start never launches a stopped run again.
 func (run *Run) endStoppedRelaunch(startPath bool) (Result, bool, error) {
-	if err := removeStrandIfPresent(run.runner.reed, run.state.StrandGUID); err != nil {
-		logger.Warn("shuttle: remove the strand of a relaunch a stop ended failed", "strandGUID", run.state.StrandGUID, "error", err)
+	if err := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID); err != nil {
+		logger.Warn("shuttle: remove the strand of a relaunch a stop ended failed", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	if run.markedStopped() {
 		result, err := run.finalize(OutcomeDied)
@@ -397,7 +397,7 @@ func (run *Run) endStoppedRelaunch(startPath bool) (Result, bool, error) {
 	result := run.identity()
 	result.Outcome = OutcomeDied
 	if startPath {
-		return result, true, fmt.Errorf("shuttle: start: a stop ended the session while it was relaunched, strand %q: %w", run.state.StrandGUID, ErrNotStarted)
+		return result, true, fmt.Errorf("shuttle: start: a stop ended the session while it was relaunched, strand %q: %w", run.record().StrandGUID, ErrNotStarted)
 	}
 	return result, true, nil
 }

@@ -6,7 +6,7 @@ commit: c65337f8f
 by: hunt-data-races, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study: nine faults are filed,
+  open; `run-state-read-unlocked` is fixed; the other eight filed faults are not yet acted on,
   and whether race runs become a tier of their own is not decided.
 ```
 

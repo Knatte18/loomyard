@@ -43,7 +43,7 @@ func (run *Run) launchSpec() Spec {
 	path := filepath.Join(run.runDir, launchSpecFileName)
 	spec, found, err := state.ReadJSON[Spec](path, path+".lock")
 	if err != nil {
-		logger.Warn("shuttle: read the spec the attached run was started with failed; relaunching from the attach spec", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: read the spec the attached run was started with failed; relaunching from the attach spec", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	if err != nil || !found {
 		return run.spec

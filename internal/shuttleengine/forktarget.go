@@ -129,13 +129,13 @@ func (run *Run) auditForks(auditor ForkAuditor) (ForkAudit, error) {
 	if err != nil {
 		return ForkAudit{}, err
 	}
-	if dir := run.state.ForkTargetDir; dir != "" {
-		ignored := ignoredInForkTarget(dir, run.state.OutputFiles)
+	if dir := run.record().ForkTargetDir; dir != "" {
+		ignored := ignoredInForkTarget(dir, run.record().OutputFiles)
 		for i := range audit.Forks {
 			audit.Forks[i].TargetWritePaths = pathsInTarget(dir, audit.Forks[i].WritePaths, ignored)
 		}
 	}
-	audit.Target = compareForkTarget(run.runDir, run.state.OutputFiles)
+	audit.Target = compareForkTarget(run.runDir, run.record().OutputFiles)
 	return audit, nil
 }
 

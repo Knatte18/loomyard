@@ -26,16 +26,16 @@ type replyHold struct {
 // A runner told no probe and a run whose record names no strand answer false.
 // A probe failure is only logged, and answers false too.
 func (run *Run) awaitsReply() bool {
-	probe, strand := run.runner.replyProbe, run.state.StrandName
+	probe, strand := run.runner.replyProbe, run.record().StrandName
 	if probe == nil || strand == "" {
 		return false
 	}
 	awaits, err := probe(strand)
 	if err != nil {
-		run.failures.Fail("reply-probe", "shuttle: reply probe failed, reading the strand as awaiting no reply", "strandGUID", run.state.StrandGUID, "strand", strand, "error", err)
+		run.failures.Fail("reply-probe", "shuttle: reply probe failed, reading the strand as awaiting no reply", "strandGUID", run.record().StrandGUID, "strand", strand, "error", err)
 		return false
 	}
-	run.failures.Recover("reply-probe", "shuttle: reply probe answers again", "strandGUID", run.state.StrandGUID, "strand", strand)
+	run.failures.Recover("reply-probe", "shuttle: reply probe answers again", "strandGUID", run.record().StrandGUID, "strand", strand)
 	return awaits
 }
 
@@ -61,14 +61,14 @@ func (run *Run) holdForReply() bool {
 		return false
 	}
 	run.replyHold = &replyHold{probedAt: run.clock.Now()}
-	logger.Info("shuttle: turn end held, the agent awaits a reply", "strandGUID", run.state.StrandGUID, "strand", run.state.StrandName)
+	logger.Info("shuttle: turn end held, the agent awaits a reply", "strandGUID", run.record().StrandGUID, "strand", run.record().StrandName)
 	return true
 }
 
 // agentBusy reports whether the run's pane shows the agent mid-turn.
 // A pane that cannot be captured reads as not busy, so the hold never depends on a reading it cannot take.
 func (run *Run) agentBusy() bool {
-	capture, err := run.runner.reed.CapturePane(run.state.StrandGUID)
+	capture, err := run.runner.reed.CapturePane(run.record().StrandGUID)
 	if err != nil {
 		return false
 	}
@@ -97,7 +97,7 @@ func (run *Run) releaseReplyHold() (Result, bool, error) {
 		return Result{}, false, nil
 	}
 	run.replyHold = nil
-	logger.Info("shuttle: turn end released, no reply awaited", "strandGUID", run.state.StrandGUID, "strand", run.state.StrandName)
+	logger.Info("shuttle: turn end released, no reply awaited", "strandGUID", run.record().StrandGUID, "strand", run.record().StrandName)
 	if len(run.gate) == 0 {
 		result, err := run.finalizeAndRemoveDiedWindow(OutcomeDone)
 		return result, true, err

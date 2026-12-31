@@ -179,14 +179,14 @@ func (run *Run) handleHeldTurnEnd(held *heldTurnEnd) {
 	case run.holdNoticePending() && run.usageLimited(held):
 		// The parent cannot act while the account is limited,
 		// and a notice sent now lands in its context as stale clutter after the reset.
-		logger.Info("shuttle: held turn end stopped on the usage limit; no hold notice", "strandGUID", run.state.StrandGUID, "offset", held.offset)
+		logger.Info("shuttle: held turn end stopped on the usage limit; no hold notice", "strandGUID", run.record().StrandGUID, "offset", held.offset)
 	case !run.spec.Interactive && run.operatorStartedTurn(held):
 		// The operator is talking to the agent in its pane, so the turn end is no stall for the parent.
-		logger.Info("shuttle: held turn end of a turn the operator started; no hold notice", "strandGUID", run.state.StrandGUID, "offset", held.offset)
+		logger.Info("shuttle: held turn end of a turn the operator started; no hold notice", "strandGUID", run.record().StrandGUID, "offset", held.offset)
 		run.remindOfMissingOutputs(held)
 	case run.holdNoticePending() && run.wakesOnBackground(held):
 		// The session wakes when its own background work completes, so the parent has nothing to answer.
-		logger.Info("shuttle: held turn end left background work running; no hold notice", "strandGUID", run.state.StrandGUID, "offset", held.offset)
+		logger.Info("shuttle: held turn end left background work running; no hold notice", "strandGUID", run.record().StrandGUID, "offset", held.offset)
 	case run.spec.HoldDeferral == nil:
 		run.notifyHeld(held)
 	case !run.turnStartRead:
@@ -210,7 +210,7 @@ const missingOutputsLine = "[lym] Your turn ended without these output files: %s
 // A failed send is only logged, and the next such turn end tries again.
 // The turn the line starts is no operator's turn, so its own held end is notified as any other.
 func (run *Run) remindOfMissingOutputs(held *heldTurnEnd) {
-	if run.covered || run.turnStartRead || run.state.OperatorHoldReminded || run.usageLimited(held) || run.wakesOnBackground(held) {
+	if run.covered || run.turnStartRead || run.record().OperatorHoldReminded || run.usageLimited(held) || run.wakesOnBackground(held) {
 		return
 	}
 	// An agent whose typed prompt line has started no turn has no task to carry on with yet.
@@ -230,7 +230,7 @@ func (run *Run) remindOfMissingOutputs(held *heldTurnEnd) {
 		return
 	}
 	if err := run.Send(fmt.Sprintf(missingOutputsLine, strings.Join(missing, ", "))); err != nil {
-		logger.Info("shuttle: missing-outputs reminder not sent", "strandGUID", run.state.StrandGUID, "offset", held.offset, "error", err)
+		logger.Info("shuttle: missing-outputs reminder not sent", "strandGUID", run.record().StrandGUID, "offset", held.offset, "error", err)
 		run.setOperatorHoldReminded(false)
 	}
 }
@@ -239,7 +239,7 @@ func (run *Run) remindOfMissingOutputs(held *heldTurnEnd) {
 func (run *Run) typedPromptUnstarted() bool {
 	run.sendMu.Lock()
 	defer run.sendMu.Unlock()
-	return !run.promptSentAt.IsZero() && !turnStartedSince(run.engine, run.state.EventsPath, run.promptSendOffset)
+	return !run.promptSentAt.IsZero() && !turnStartedSince(run.engine, run.record().EventsPath, run.promptSendOffset)
 }
 
 // setOperatorHoldReminded records value as RunState.OperatorHoldReminded and reports whether the record holds it.
@@ -259,7 +259,7 @@ func (run *Run) setOperatorHoldReminded(value bool) bool {
 // It is also false when no turn start past the prompt offset lies before held's offset.
 func (run *Run) operatorStartedTurn(held *heldTurnEnd) bool {
 	instruction := ""
-	for _, start := range runTurnStarts(run.runDir, run.state, run.engine) {
+	for _, start := range runTurnStarts(run.runDir, run.record(), run.engine) {
 		if start.end >= held.offset {
 			break
 		}
@@ -279,16 +279,16 @@ func (run *Run) wakesOnBackground(held *heldTurnEnd) bool {
 // it types the line at most once per handle.
 // A failed send is logged at Warn, and the turn end is held as any other, so the next held turn end tries again.
 func (run *Run) deliverPromptAtHold(held *heldTurnEnd) bool {
-	if run.state.PromptLine == "" || run.covered || run.turnStartRead {
+	if run.record().PromptLine == "" || run.covered || run.turnStartRead {
 		return false
 	}
 	sent, err := run.DeliverPendingPrompt()
 	if err != nil {
-		logger.Warn("shuttle: the deferred prompt never started a turn and could not be typed at a held turn end", "strandGUID", run.state.StrandGUID, "offset", held.offset, "error", err)
+		logger.Warn("shuttle: the deferred prompt never started a turn and could not be typed at a held turn end", "strandGUID", run.record().StrandGUID, "offset", held.offset, "error", err)
 		return false
 	}
 	if sent {
-		logger.Warn("shuttle: the deferred prompt never started a turn; typed it at a held turn end", "strandGUID", run.state.StrandGUID, "offset", held.offset)
+		logger.Warn("shuttle: the deferred prompt never started a turn; typed it at a held turn end", "strandGUID", run.record().StrandGUID, "offset", held.offset)
 	}
 	return sent
 }
@@ -303,16 +303,16 @@ func (run *Run) deliverPromptOnAttach() {
 		return
 	}
 	run.attachPromptTried = true
-	if run.state.PromptLine == "" || allOutputFilesExist(run.state.OutputFiles) {
+	if run.record().PromptLine == "" || allOutputFilesExist(run.record().OutputFiles) {
 		return
 	}
 	sent, err := run.DeliverPendingPrompt()
 	if err != nil {
-		logger.Warn("shuttle: attach: the deferred prompt never started a turn and could not be typed", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: attach: the deferred prompt never started a turn and could not be typed", "strandGUID", run.record().StrandGUID, "error", err)
 		return
 	}
 	if sent {
-		logger.Warn("shuttle: attach: the deferred prompt never started a turn; typed it", "strandGUID", run.state.StrandGUID)
+		logger.Warn("shuttle: attach: the deferred prompt never started a turn; typed it", "strandGUID", run.record().StrandGUID)
 	}
 }
 
@@ -337,22 +337,22 @@ func (run *Run) retypeLostPrompt() {
 	if run.lostPromptRetyped || run.promptSentAt.IsZero() || run.clock.Now().Sub(run.promptSentAt) < submitConfirmTimeout(run.runner.cfg) {
 		return
 	}
-	if turnStartedSince(run.engine, run.state.EventsPath, run.promptSendOffset) {
+	if turnStartedSince(run.engine, run.record().EventsPath, run.promptSendOffset) {
 		run.promptSentAt = time.Time{}
 		return
 	}
 	sent, err := run.typePendingPrompt(run.deadline)
 	var busy *SessionBusyError
 	if errors.As(err, &busy) {
-		logger.Info("shuttle: the prompt line started no turn and the session was held busy, trying again at the next tick", "strandGUID", run.state.StrandGUID, "reason", busy.Reason)
+		logger.Info("shuttle: the prompt line started no turn and the session was held busy, trying again at the next tick", "strandGUID", run.record().StrandGUID, "reason", busy.Reason)
 		return
 	}
 	run.lostPromptRetyped = true
 	switch {
 	case err != nil:
-		logger.Warn("shuttle: the prompt line started no turn and could not be typed again", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: the prompt line started no turn and could not be typed again", "strandGUID", run.record().StrandGUID, "error", err)
 	case sent:
-		logger.Warn("shuttle: the prompt line started no turn within the submit window, typed it again", "strandGUID", run.state.StrandGUID)
+		logger.Warn("shuttle: the prompt line started no turn within the submit window, typed it again", "strandGUID", run.record().StrandGUID)
 	}
 }
 
@@ -367,22 +367,22 @@ const apiErrorContinueLine = "[lym] Your last turn ended on an API error while t
 // It tries at most once until a held turn end that is not an API error, across a crash too.
 // A failed send, to a busy session too, is only logged, and the stall is held and notified as any other.
 func (run *Run) continueAPIErrorStall(held *heldTurnEnd) bool {
-	reading := readRunSessionState(run.state, run.engine, run.clock.Now())
+	reading := readRunSessionState(run.record(), run.engine, run.clock.Now())
 	if reading.State.Cause != SessionCauseAPIError {
 		run.setAPIContinued(false)
 		return false
 	}
-	if run.covered || run.turnStartRead || run.state.APIContinued || !run.sleptSince(run.turnSince) {
+	if run.covered || run.turnStartRead || run.record().APIContinued || !run.sleptSince(run.turnSince) {
 		return false
 	}
 	if !run.setAPIContinued(true) {
 		return false
 	}
 	if err := run.Send(apiErrorContinueLine); err != nil {
-		logger.Info("shuttle: automatic continue after an API error not sent", "strandGUID", run.state.StrandGUID, "offset", held.offset, "error", err)
+		logger.Info("shuttle: automatic continue after an API error not sent", "strandGUID", run.record().StrandGUID, "offset", held.offset, "error", err)
 		return false
 	}
-	logger.Info("shuttle: continued an API error stall after a machine sleep", "strandGUID", run.state.StrandGUID, "offset", held.offset)
+	logger.Info("shuttle: continued an API error stall after a machine sleep", "strandGUID", run.record().StrandGUID, "offset", held.offset)
 	return true
 }
 
@@ -420,21 +420,21 @@ func (run *Run) setAPIContinued(value bool) bool {
 // While a pause covers the run it sends nothing and leaves the offset where it was.
 func (run *Run) notifyHeld(held *heldTurnEnd) {
 	notify := run.runner.notifier
-	if notify == nil || run.covered || run.spec.Interactive || run.spec.QuietHold || held.offset <= run.state.NotifiedOffset {
+	if notify == nil || run.covered || run.spec.Interactive || run.spec.QuietHold || held.offset <= run.record().NotifiedOffset {
 		return
 	}
 	run.recordMu.Lock()
 	err := run.updateState(func(rs *RunState) { rs.NotifiedOffset = held.offset })
 	run.recordMu.Unlock()
 	if err != nil {
-		logger.Warn("shuttle: persist notified offset failed, skipping this hold notice", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: persist notified offset failed, skipping this hold notice", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 		return
 	}
-	strandName := run.state.StrandName
+	strandName := run.record().StrandName
 	if strandName == "" {
-		strandName = run.state.StrandGUID
+		strandName = run.record().StrandGUID
 	}
 	if err := notify(holdNotice(strandName, held)); err != nil {
-		logger.Warn("shuttle: hold notice failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: hold notice failed", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 	}
 }

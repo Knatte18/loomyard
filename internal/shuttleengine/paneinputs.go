@@ -89,28 +89,28 @@ func (run *Run) dismissStartupGate(capture string) {
 	inputs := run.engine.TrustDismissSequence(capture)
 	now := run.clock.Now()
 	if confirmsGate(inputs) && run.dismissed && now.Sub(run.dismissedAt) < dismissalGap(run.runner.cfg) {
-		logger.Debug("shuttle: startup gate dismissal held for the dismissal gap", "strandGUID", run.state.StrandGUID)
+		logger.Debug("shuttle: startup gate dismissal held for the dismissal gap", "strandGUID", run.record().StrandGUID)
 		return
 	}
-	sent, err := playInputsSent(run.runner.reed, run.state.StrandGUID, inputs)
+	sent, err := playInputsSent(run.runner.reed, run.record().StrandGUID, inputs)
 	if confirmsGate(inputs[:sent]) {
 		run.dismissed, run.dismissedAt = true, now
 	} else if sent > 0 {
 		run.dismissed = false
 	}
 	if err != nil {
-		run.failures.Fail("startup dismiss", "shuttle: dismiss trust prompt (non-fatal)", "strandGUID", run.state.StrandGUID, "error", err)
+		run.failures.Fail("startup dismiss", "shuttle: dismiss trust prompt (non-fatal)", "strandGUID", run.record().StrandGUID, "error", err)
 		return
 	}
 	if sent == 0 {
 		return
 	}
-	run.failures.Recover("startup dismiss", "shuttle: trust prompt dismissal sends again", "strandGUID", run.state.StrandGUID)
+	run.failures.Recover("startup dismiss", "shuttle: trust prompt dismissal sends again", "strandGUID", run.record().StrandGUID)
 	// Logged at Info, not Debug: a dismissal is a lifecycle event, not a routine polling probe.
 	if run.dismissed {
-		logger.Info("shuttle: dismissed startup gate", "strandGUID", run.state.StrandGUID, "inputs", sent)
+		logger.Info("shuttle: dismissed startup gate", "strandGUID", run.record().StrandGUID, "inputs", sent)
 	} else {
-		logger.Info("shuttle: moved the startup gate's caret toward its accepting option", "strandGUID", run.state.StrandGUID, "inputs", sent)
+		logger.Info("shuttle: moved the startup gate's caret toward its accepting option", "strandGUID", run.record().StrandGUID, "inputs", sent)
 	}
 }
 

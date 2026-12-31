@@ -49,7 +49,7 @@ func (r Result) NotStartedCause() error {
 // That error carries the engine's way forward when the engine is a SetupScreenGuide.
 // Any other teardown leads with ErrNotStarted.
 func (run *Run) notStartedError(cause error) error {
-	if cause != nil || run.state.Started || !run.startupSetupShown {
+	if cause != nil || run.record().Started || !run.startupSetupShown {
 		return ErrNotStarted
 	}
 	screen := setupScreenError{}

@@ -181,7 +181,7 @@ func (run *Run) Wait() (Result, error) {
 	// A probe against a mid-turn pane would misclassify a live agent as OutcomeDied.
 	// It could also play the trust-dismiss keys into a live agent's pane when its capture trips a dialog needle.
 	// For an attached run never marked Started, the startup window counts from this Wait call's entry.
-	started := run.state.Started
+	started := run.record().Started
 	run.sessionLiveness = sessionLivenessState{}
 	eventsFailures := 0
 	statusFailures := 0
@@ -194,17 +194,17 @@ func (run *Run) Wait() (Result, error) {
 	run.armHoldGuard()
 
 	// The signal cursor starts at the prompt offset on every path, never at run.offset, which an attach may start later.
-	run.shadow = sessionShadow{active: true, cursor: run.state.PromptOffset}
+	run.shadow = sessionShadow{active: true, cursor: run.record().PromptOffset}
 	defer func() { run.shadow.active = false }()
 
 	// The dialog latch reads asks from the larger of the prompt offset and the last dialog-notified offset,
 	// so a reattach never re-notifies a dialog it already did.
-	run.dialog = dialogLatch{cursor: max(run.state.PromptOffset, run.state.DialogNotifiedOffset)}
-	run.apiErrors = apiErrorWatch{cursor: run.state.PromptOffset}
+	run.dialog = dialogLatch{cursor: max(run.record().PromptOffset, run.record().DialogNotifiedOffset)}
+	run.apiErrors = apiErrorWatch{cursor: run.record().PromptOffset}
 	run.restoreUsageLimitWait()
 	// The edit-loop watch reads the edit records file from the last edit-loop-notified offset,
 	// so a reattach never repeats a notice it already sent.
-	run.editLoops = editLoopWatch{cursor: run.state.EditLoopNotifiedOffset}
+	run.editLoops = editLoopWatch{cursor: run.record().EditLoopNotifiedOffset}
 	// Each Wait warns afresh, since each attach starts a fresh deadline.
 	run.deadlineNotice = deadlineWatch{}
 
@@ -245,7 +245,7 @@ func (run *Run) Wait() (Result, error) {
 			if held != nil {
 				// A turn end without every output file never ends the run.
 				// The log line puts each one in the durable trace.
-				logger.Info("shuttle: turn end held, output files missing", "strandGUID", run.state.StrandGUID, "offset", held.offset, "lastAssistantMessage", held.message)
+				logger.Info("shuttle: turn end held, output files missing", "strandGUID", run.record().StrandGUID, "offset", held.offset, "lastAssistantMessage", held.message)
 				result, finished, action, serr := run.switchAccountAtLimit(held)
 				switch {
 				case finished:
@@ -317,7 +317,7 @@ func (run *Run) Wait() (Result, error) {
 				// The writer's own turn end would otherwise never show that.
 				run.lastGateEvalAt = run.clock.Now()
 				if name, expired := run.probeExpiry(); expired {
-					logger.Info("shuttle: gate: entry wait expired off the boundary, finalizing", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", name)
+					logger.Info("shuttle: gate: entry wait expired off the boundary, finalizing", "strandGUID", run.record().StrandGUID, "sessionID", run.record().SessionID, "gate", name)
 					run.gateEndCause = fmt.Sprintf("the %s entry's wait ran out", name)
 					run.gateVerdict = nil
 					return run.finalize(OutcomeDone)
@@ -348,9 +348,9 @@ func (run *Run) Wait() (Result, error) {
 					}
 					switch {
 					case errors.Is(err, errStrandNotTracked):
-						return run.identity(), fmt.Errorf("shuttle: reed did not track strand %q on %d consecutive liveness checks: %w", run.state.StrandGUID, maxStatusRetries, err)
+						return run.identity(), fmt.Errorf("shuttle: reed did not track strand %q on %d consecutive liveness checks: %w", run.record().StrandGUID, maxStatusRetries, err)
 					case errors.Is(err, errStrandPaneBindingCleared):
-						return run.identity(), fmt.Errorf("shuttle: reed held no pane binding for strand %q on %d consecutive liveness checks: %w", run.state.StrandGUID, maxStatusRetries, err)
+						return run.identity(), fmt.Errorf("shuttle: reed held no pane binding for strand %q on %d consecutive liveness checks: %w", run.record().StrandGUID, maxStatusRetries, err)
 					default:
 						return run.identity(), fmt.Errorf("shuttle: reed status failed %d times consecutively: %w", maxStatusRetries, err)
 					}
@@ -394,7 +394,7 @@ func (run *Run) observePause() {
 			run.pauseReadError = ""
 		case err.Error() != run.pauseReadError:
 			run.pauseReadError = err.Error()
-			logger.Warn("shuttle: pause record unreadable, reading the run as uncovered", "strandGUID", run.state.StrandGUID, "error", err)
+			logger.Warn("shuttle: pause record unreadable, reading the run as uncovered", "strandGUID", run.record().StrandGUID, "error", err)
 		}
 	}
 	run.covered = coverage.Covered
@@ -424,8 +424,8 @@ func (run *Run) coverageSlug() string {
 	if run.sessionSlugKnown {
 		return run.sessionSlug
 	}
-	slug, resolved := run.runner.resolveTargetSlug(run.state.StrandGUID, run.state.StrandName)
-	if resolved && run.state.StrandName == "" {
+	slug, resolved := run.runner.resolveTargetSlug(run.record().StrandGUID, run.record().StrandName)
+	if resolved && run.record().StrandName == "" {
 		run.sessionSlug, run.sessionSlugKnown = slug, true
 	}
 	return slug
@@ -449,10 +449,10 @@ func (run *Run) probeExpiry() (string, bool) {
 		}
 		expired, err := entry.Expired()
 		if err != nil {
-			run.failures.Fail("expiry:"+entry.Name, "shuttle: gate: expiry probe failed, treating the entry as not expired", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", entry.Name, "error", err)
+			run.failures.Fail("expiry:"+entry.Name, "shuttle: gate: expiry probe failed, treating the entry as not expired", "strandGUID", run.record().StrandGUID, "sessionID", run.record().SessionID, "gate", entry.Name, "error", err)
 			continue
 		}
-		run.failures.Recover("expiry:"+entry.Name, "shuttle: gate: expiry probe answers again", "strandGUID", run.state.StrandGUID, "gate", entry.Name)
+		run.failures.Recover("expiry:"+entry.Name, "shuttle: gate: expiry probe answers again", "strandGUID", run.record().StrandGUID, "gate", entry.Name)
 		if expired {
 			return entry.Name, true
 		}
@@ -508,10 +508,10 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 		}
 		pendingKey := "pending:" + run.gate[run.gatePendingAt].Name
 		if serr := run.sendWithin(run.gatePendingSend); serr != nil {
-			run.failures.Fail(pendingKey, "shuttle: gate: pending send failed, entry stays pending", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", run.gate[run.gatePendingAt].Name, "error", serr, "way_forward", run.gatePendingWayForward)
+			run.failures.Fail(pendingKey, "shuttle: gate: pending send failed, entry stays pending", "strandGUID", run.record().StrandGUID, "sessionID", run.record().SessionID, "gate", run.gate[run.gatePendingAt].Name, "error", serr, "way_forward", run.gatePendingWayForward)
 			return Result{}, false, nil
 		}
-		run.failures.Recover(pendingKey, "shuttle: gate: pending send delivered again", "strandGUID", run.state.StrandGUID, "gate", run.gate[run.gatePendingAt].Name)
+		run.failures.Recover(pendingKey, "shuttle: gate: pending send delivered again", "strandGUID", run.record().StrandGUID, "gate", run.gate[run.gatePendingAt].Name)
 		if run.gatePendingDelivered != nil {
 			*run.gatePendingDelivered = true
 		}
@@ -544,7 +544,7 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 			var bounded bool
 			run.noBoxReprompts, bounded = heldRepromptCount(run.noBoxReprompts, noInputBox)
 			if bounded {
-				logger.Warn("shuttle: gate: re-prompt held by a pane with no input box past the bound, ending the loop with the attempts spent so far", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", run.gate[failed].Name, "holds", run.noBoxReprompts, "error", serr)
+				logger.Warn("shuttle: gate: re-prompt held by a pane with no input box past the bound, ending the loop with the attempts spent so far", "strandGUID", run.record().StrandGUID, "sessionID", run.record().SessionID, "gate", run.gate[failed].Name, "holds", run.noBoxReprompts, "error", serr)
 				run.gateEndCause = fmt.Sprintf("its pane showed no input box through %d re-prompt sends", run.noBoxReprompts)
 				result, ferr := run.finalize(OutcomeDone)
 				return result, true, ferr
@@ -559,11 +559,11 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 				logHeld = logger.Info
 			}
 			run.unsentReprompt = true
-			logHeld("shuttle: gate: re-prompt not delivered, retrying on a later tick without spending an attempt", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", run.gate[failed].Name, "error", serr)
+			logHeld("shuttle: gate: re-prompt not delivered, retrying on a later tick without spending an attempt", "strandGUID", run.record().StrandGUID, "sessionID", run.record().SessionID, "gate", run.gate[failed].Name, "error", serr)
 			run.gateVerdict = nil
 			return Result{}, false, nil
 		}
-		logger.Warn("shuttle: gate: re-prompt send failed, ending the loop with the attempts spent so far", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "error", serr)
+		logger.Warn("shuttle: gate: re-prompt send failed, ending the loop with the attempts spent so far", "strandGUID", run.record().StrandGUID, "sessionID", run.record().SessionID, "error", serr)
 		run.gateEndCause = fmt.Sprintf("its re-prompt could not be sent: %v", serr)
 		result, ferr := run.finalize(OutcomeDone)
 		return result, true, ferr
@@ -591,7 +591,7 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 	if rerr != nil {
 		findingsText = []byte(fmt.Sprintf("<unreadable: %v>", rerr))
 	}
-	logger.Warn("shuttle: gate: re-prompting after a failed attempt", "strandGUID", run.state.StrandGUID, "gate", run.gate[failed].Name, "attempt", run.gateFails[failed], "budget", run.gate[failed].Attempts, "findings", string(findingsText))
+	logger.Warn("shuttle: gate: re-prompting after a failed attempt", "strandGUID", run.record().StrandGUID, "gate", run.gate[failed].Name, "attempt", run.gateFails[failed], "budget", run.gate[failed].Attempts, "findings", string(findingsText))
 	// Clear the memo so the next arrival re-validates rather than reading this arrival's stale verdict.
 	run.gateVerdict = nil
 	return Result{}, false, nil
@@ -674,11 +674,11 @@ func (run *Run) awaitStartup(eventsProof bool) (Result, error) {
 				}
 				switch {
 				case errors.Is(err, errStrandNotTracked):
-					return run.abandonStartup(OutcomeDied, fmt.Errorf("shuttle: startup: reed did not track strand %q on %d consecutive liveness checks (run dir %s): %w", run.state.StrandGUID, maxStatusRetries, run.runDir, err))
+					return run.abandonStartup(OutcomeDied, fmt.Errorf("shuttle: startup: reed did not track strand %q on %d consecutive liveness checks (run dir %s): %w", run.record().StrandGUID, maxStatusRetries, run.runDir, err))
 				case errors.Is(err, errStrandPaneBindingCleared):
-					return run.abandonStartup(OutcomeDied, fmt.Errorf("shuttle: startup: reed held no pane binding for strand %q on %d consecutive liveness checks (run dir %s): %w", run.state.StrandGUID, maxStatusRetries, run.runDir, err))
+					return run.abandonStartup(OutcomeDied, fmt.Errorf("shuttle: startup: reed held no pane binding for strand %q on %d consecutive liveness checks (run dir %s): %w", run.record().StrandGUID, maxStatusRetries, run.runDir, err))
 				default:
-					return run.abandonStartup(OutcomeDied, fmt.Errorf("shuttle: startup: reed status failed %d times consecutively for strand %q (run dir %s): %w", maxStatusRetries, run.state.StrandGUID, run.runDir, err))
+					return run.abandonStartup(OutcomeDied, fmt.Errorf("shuttle: startup: reed status failed %d times consecutively for strand %q (run dir %s): %w", maxStatusRetries, run.record().StrandGUID, run.runDir, err))
 				}
 			}
 		} else {
@@ -735,7 +735,7 @@ func (run *Run) awaitStartup(eventsProof bool) (Result, error) {
 // When cause is nil and the run never started, it also names a missing session-start line the last probe recorded.
 // The error ends with the last startup capture's excerpt under three conditions.
 // The cause is nil.
-// The provider never reached StartupReady (run.state.Started is false).
+// The provider never reached StartupReady (run.record().Started is false).
 // A startup capture was recorded.
 // Other teardowns leave the excerpt out, since their cause already carries a screen or a mechanism failure.
 // A pane that died after it was ready has the ready screen as its last capture.
@@ -744,7 +744,7 @@ func (run *Run) abandonStartup(outcome Outcome, cause error) (Result, error) {
 	if run.lastStartupCapture != "" {
 		capturePath := filepath.Join(run.runDir, startupCaptureFileName)
 		if err := os.WriteFile(capturePath, []byte(run.lastStartupCapture), 0o644); err != nil {
-			logger.Warn("shuttle: startup: save last pane capture failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+			logger.Warn("shuttle: startup: save last pane capture failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 		} else {
 			captureNote = fmt.Sprintf("the last pane capture was saved to %s", startupCaptureFileName)
 		}
@@ -754,26 +754,26 @@ func (run *Run) abandonStartup(outcome Outcome, cause error) (Result, error) {
 
 	removeNote := "the strand was removed"
 	if rerr := run.removeStartupStrand(); rerr != nil {
-		logger.Warn("shuttle: startup: remove strand after not-ready teardown failed", "strandGUID", run.state.StrandGUID, "attempts", startupRemoveAttempts, "error", rerr)
+		logger.Warn("shuttle: startup: remove strand after not-ready teardown failed", "strandGUID", run.record().StrandGUID, "attempts", startupRemoveAttempts, "error", rerr)
 		removeNote = fmt.Sprintf("the strand could NOT be removed after %d attempts (%v); remove it by hand (\"lym reed status\" / \"lym reed remove\")", startupRemoveAttempts, rerr)
 	} else {
 		run.startupStrandRemoved = true
 	}
 
 	format := "shuttle: start: %w — run dir %s, strand %q, outcome %q; %s; %s"
-	args := []any{run.notStartedError(cause), run.runDir, run.state.StrandGUID, string(outcome), captureNote, removeNote}
+	args := []any{run.notStartedError(cause), run.runDir, run.record().StrandGUID, string(outcome), captureNote, removeNote}
 	if cause == nil {
-		logger.Warn("shuttle: provider never became ready; strand torn down", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", string(outcome))
+		logger.Warn("shuttle: provider never became ready; strand torn down", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "outcome", string(outcome))
 	} else {
-		logger.Warn("shuttle: start failed before the provider took its first input; strand torn down", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", string(outcome), "cause", cause)
+		logger.Warn("shuttle: start failed before the provider took its first input; strand torn down", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "outcome", string(outcome), "cause", cause)
 		format += ": %w"
 		args = append(args, cause)
 	}
-	if cause == nil && !run.state.Started && run.startupHookReason != "" {
+	if cause == nil && !run.record().Started && run.startupHookReason != "" {
 		format += "; %s"
 		args = append(args, run.startupHookReason)
 	}
-	if cause == nil && !run.state.Started && run.lastStartupCapture != "" {
+	if cause == nil && !run.record().Started && run.lastStartupCapture != "" {
 		format += ". %s"
 		args = append(args, startupCaptureExcerpt(run.lastStartupCapture))
 	}
@@ -793,14 +793,14 @@ const (
 func (run *Run) removeStartupStrand() error {
 	delay := startupRemoveFirstDelay
 	for attempt := 1; ; attempt++ {
-		_, err := run.runner.reed.RemoveStrand(run.state.StrandGUID, false)
+		_, err := run.runner.reed.RemoveStrand(run.record().StrandGUID, false)
 		if errors.Is(err, reedengine.ErrUnknownStrand) {
 			return nil
 		}
 		if err == nil || attempt == startupRemoveAttempts {
 			return err
 		}
-		logger.Warn("shuttle: startup: remove strand failed, retrying", "strandGUID", run.state.StrandGUID, "attempt", attempt, "delay", delay, "error", err)
+		logger.Warn("shuttle: startup: remove strand failed, retrying", "strandGUID", run.record().StrandGUID, "attempt", attempt, "delay", delay, "error", err)
 		run.clock.Sleep(delay)
 		delay *= 2
 	}
@@ -848,7 +848,7 @@ func (run *Run) pollEventsTick() (Outcome, *heldTurnEnd, error) {
 	run.turnStartRead = false
 	run.turnStartSeen = false
 	startOffset := run.offset
-	data, newOffset, err := readEventsFrom(run.state.EventsPath, startOffset)
+	data, newOffset, err := readEventsFrom(run.record().EventsPath, startOffset)
 	if err != nil {
 		return "", nil, err
 	}
@@ -921,7 +921,7 @@ func (run *Run) pollEventsTick() (Outcome, *heldTurnEnd, error) {
 	}
 	held := &heldTurnEnd{message: last.Message, offset: offsetPastEvent(data, startOffset, newOffset, last), raw: last.Raw}
 	if guardArmed && !slices.ContainsFunc(turnStarts, func(start int64) bool { return start < held.offset }) {
-		logger.Warn("shuttle: turn end before the prompt's turn start; not held", "strandGUID", run.state.StrandGUID, "offset", held.offset, "lastAssistantMessage", held.message)
+		logger.Warn("shuttle: turn end before the prompt's turn start; not held", "strandGUID", run.record().StrandGUID, "offset", held.offset, "lastAssistantMessage", held.message)
 		return "", nil, nil
 	}
 	run.turnStartRead = turnStartAfter(turnStarts, held.offset)
@@ -941,11 +941,11 @@ func turnStartAfter(turnStarts []int64, offset int64) bool {
 // So do a file with no turn start before the prompt offset and an unreadable file.
 func (run *Run) armHoldGuard() {
 	run.holdGuard, run.promptTurnStarted = false, false
-	promptOffset := run.state.PromptOffset
+	promptOffset := run.record().PromptOffset
 	if promptOffset <= 0 {
 		return
 	}
-	data, _, err := readEventsFrom(run.state.EventsPath, 0)
+	data, _, err := readEventsFrom(run.record().EventsPath, 0)
 	if err != nil {
 		return
 	}
@@ -1030,7 +1030,7 @@ func (run *Run) recordWaiting(ev Event) {
 	for _, task := range ev.Outstanding {
 		tasks = append(tasks, fmt.Sprintf("kind=%s id=%s label=%q signal=%s", task.Kind, task.ID, task.Label, task.Signal))
 	}
-	logger.Info("shuttle: turn end waiting on background work", "strandGUID", run.state.StrandGUID, "outstanding", strings.Join(tasks, "; "))
+	logger.Info("shuttle: turn end waiting on background work", "strandGUID", run.record().StrandGUID, "outstanding", strings.Join(tasks, "; "))
 	now := run.clock.Now()
 	for _, task := range ev.Outstanding {
 		if task.Kind != BackgroundShell {
@@ -1138,7 +1138,7 @@ func (run *Run) logPayloadShellPastBound(task BackgroundTask, outstanding, bound
 		run.payloadShellLogged = map[string]bool{}
 	}
 	run.payloadShellLogged[task.ID] = true
-	logger.Warn("shuttle: background shell past wait min", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "signal", task.Signal, "shell", task.Label)
+	logger.Warn("shuttle: background shell past wait min", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "signal", task.Signal, "shell", task.Label)
 }
 
 // logEndedShells logs at Info the shells outstanding at the run's end.
@@ -1157,7 +1157,7 @@ func (run *Run) logEndedShells(ended []EndedShell, strandRemoved bool) {
 	if strandRemoved {
 		message = "shuttle: strand removal ended the background shells it could"
 	}
-	logger.Info(message, "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "shells", strings.Join(labels, "; "))
+	logger.Info(message, "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "shells", strings.Join(labels, "; "))
 }
 
 // endedShells lists the shells outstanding when the run ends.
@@ -1255,7 +1255,7 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 		return "", fmt.Errorf("reed status: %w", err)
 	}
 
-	strand, tracked := strandStatusByGUID(status.Strands, run.state.StrandGUID)
+	strand, tracked := strandStatusByGUID(status.Strands, run.record().StrandGUID)
 	if !tracked {
 		if allOutputFilesExist(run.spec.OutputFiles) {
 			return OutcomeDone, nil
@@ -1263,7 +1263,7 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 		if run.markedStopped() {
 			return OutcomeDied, nil
 		}
-		return "", fmt.Errorf("%w: %s", errStrandNotTracked, run.runner.reed.StrandLossCause(run.state.StrandGUID))
+		return "", fmt.Errorf("%w: %s", errStrandNotTracked, run.runner.reed.StrandLossCause(run.record().StrandGUID))
 	}
 	if !strand.Live {
 		if allOutputFilesExist(run.spec.OutputFiles) {
@@ -1295,20 +1295,20 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 		return "", nil
 	}
 
-	if eventsProof && run.state.RecordsSessionStarts && turnStartedAfterSessionStart(run.engine, run.state.EventsPath, run.startupEventsOffset) {
+	if eventsProof && run.record().RecordsSessionStarts && turnStartedAfterSessionStart(run.engine, run.record().EventsPath, run.startupEventsOffset) {
 		*started = true
 		run.markStarted()
 		return "", nil
 	}
 
-	capture, err := run.runner.reed.CapturePane(run.state.StrandGUID)
+	capture, err := run.runner.reed.CapturePane(run.record().StrandGUID)
 	if err != nil {
-		run.failures.Fail("startup capture", "shuttle: capture pane during startup probe (non-fatal, retrying)", "strandGUID", run.state.StrandGUID, "error", err)
+		run.failures.Fail("startup capture", "shuttle: capture pane during startup probe (non-fatal, retrying)", "strandGUID", run.record().StrandGUID, "error", err)
 		// A pane that cannot be captured tells us nothing about whether the provider came up,
 		// so it stays inside the startup window and expires with it.
 		return run.classifyStartupWindow(startupDeadline), nil
 	}
-	run.failures.Recover("startup capture", "shuttle: startup probe capture works again", "strandGUID", run.state.StrandGUID)
+	run.failures.Recover("startup capture", "shuttle: startup probe capture works again", "strandGUID", run.record().StrandGUID)
 	// Recorded on every successful capture, not just a ready one: abandonStartup's not-ready teardown
 	// saves whatever the last capture showed as a diagnosis artifact, so a still-pending or
 	// still-gated pane's last screen is on disk exactly as a ready one's would be.
@@ -1316,13 +1316,13 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 
 	switch run.engine.Startup(capture) {
 	case StartupReady:
-		if run.state.RecordsSessionStarts {
-			recorded, readErr := sessionStartRecorded(run.engine, run.state.EventsPath, run.startupEventsOffset)
+		if run.record().RecordsSessionStarts {
+			recorded, readErr := sessionStartRecorded(run.engine, run.record().EventsPath, run.startupEventsOffset)
 			switch {
 			case readErr != nil:
-				run.startupHookReason = fmt.Sprintf("the events file %s could not be read for a session-start line: %v", run.state.EventsPath, readErr)
+				run.startupHookReason = fmt.Sprintf("the events file %s could not be read for a session-start line: %v", run.record().EventsPath, readErr)
 			case !recorded:
-				run.startupHookReason = fmt.Sprintf("no session-start line in the events file %s", run.state.EventsPath)
+				run.startupHookReason = fmt.Sprintf("no session-start line in the events file %s", run.record().EventsPath)
 			default:
 				run.startupHookReason = ""
 			}
@@ -1354,7 +1354,7 @@ func (run *Run) markStarted() {
 	run.state.Started = true
 	run.recordMu.Unlock()
 	if err != nil {
-		logger.Warn("shuttle: persist run started failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: persist run started failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 	}
 }
 
@@ -1387,12 +1387,12 @@ func (run *Run) sessionGone() bool {
 	}
 	state := &run.sessionLiveness
 	if !state.sizeTaken {
-		state.firstTickSize, state.sizeTaken = eventsSize(run.state.EventsPath), true
+		state.firstTickSize, state.sizeTaken = eventsSize(run.record().EventsPath), true
 	}
 
 	var pastFirstTick []SessionSignal
-	sessionID := run.state.SessionID
-	if data, err := os.ReadFile(run.state.EventsPath); err == nil {
+	sessionID := run.record().SessionID
+	if data, err := os.ReadFile(run.record().EventsPath); err == nil {
 		signals, _ := parser.ParseSessionSignals(data)
 		for i := len(signals) - 1; i >= 0; i-- {
 			if signals[i].SessionID != "" {
@@ -1422,7 +1422,7 @@ func (run *Run) sessionGone() bool {
 	default:
 		return false
 	}
-	logger.Info("shuttle: the provider's process is gone behind a live pane", "strandGUID", run.state.StrandGUID, "sessionID", sessionID, "proof", proof)
+	logger.Info("shuttle: the provider's process is gone behind a live pane", "strandGUID", run.record().StrandGUID, "sessionID", sessionID, "proof", proof)
 	return true
 }
 
@@ -1533,7 +1533,7 @@ func (run *Run) finishedDespiteMechanismFailure() (Result, error, bool) {
 func (run *Run) identity() Result {
 	return Result{
 		SessionID:  run.sessions().current(),
-		StrandGUID: run.state.StrandGUID,
+		StrandGUID: run.record().StrandGUID,
 		RunDir:     run.runDir,
 		Engine:     run.engineName,
 	}
@@ -1610,7 +1610,7 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 		state, settled := gateEntryStateBefore(facts)
 		if !settled {
 			closure := entry.Gate
-			if entry.Forked != nil && run.state.ForkSubagents {
+			if entry.Forked != nil && run.record().ForkSubagents {
 				closure = entry.Forked
 			}
 			if final && entry.Final != nil {
@@ -1720,14 +1720,14 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	result := Result{
 		Outcome:       outcome,
 		SessionID:     run.sessions().current(),
-		StrandGUID:    run.state.StrandGUID,
+		StrandGUID:    run.record().StrandGUID,
 		RunDir:        run.runDir,
 		Engine:        run.engineName,
 		EndedShells:   run.endedShells(run.clock.Now()),
 		EndedAt:       run.clock.Now(),
 		SessionStates: slices.Clone(run.shadow.states),
 	}
-	if createdAt, err := time.Parse(time.RFC3339, run.state.CreatedAt); err == nil {
+	if createdAt, err := time.Parse(time.RFC3339, run.record().CreatedAt); err == nil {
 		result.StartedAt = createdAt
 	}
 	if outcome == OutcomeDone {
@@ -1754,7 +1754,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	saveErr := run.updateState(func(rs *RunState) { rs.Outcome = recorded })
 	run.recordMu.Unlock()
 	if saveErr != nil {
-		logger.Warn("shuttle: persist run outcome failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", recorded, "error", saveErr)
+		logger.Warn("shuttle: persist run outcome failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "outcome", recorded, "error", saveErr)
 	}
 	// A run its own Stop ended died of the stop, whatever its session stood in.
 	if stall, stalled := apiErrorStallBeforeDeath(run.shadow.states); stalled && outcome == OutcomeDied && !stopped {
@@ -1763,7 +1763,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	// Stamped before the cleanup below removes the run directory;
 	// a reader that finds no running run still sees this one has just ended.
 	if err := stampRunEnd(filepath.Dir(run.runDir), run.clock.Now()); err != nil {
-		logger.Warn("shuttle: stamp the run end failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: stamp the run end failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 	}
 
 	sessions := run.sessions()
@@ -1774,10 +1774,10 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	// An attached run's spec is rebuilt without its role and model, which its record still holds.
 	role, model := run.spec.Role, run.spec.Model
 	if role == "" {
-		role = run.state.Role
+		role = run.record().Role
 	}
 	if model == "" {
-		model = run.state.Model
+		model = run.record().Model
 	}
 	run.runner.reportSessionEnd(SessionEnd{
 		SessionID: result.SessionID, EarlierSessionIDs: sessions.earlier(),
@@ -1785,13 +1785,13 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		Role:      role,
 		Model:     model,
 		Worktree:  run.runner.paneCwd,
-		StartedAt: run.state.sessionStart(),
+		StartedAt: run.record().sessionStart(),
 		EndedAt:   result.EndedAt,
 		Outcome:   outcome,
 		Usage:     result.Usage,
 	})
 
-	if outcome == OutcomeDone && run.state.ForkSubagents {
+	if outcome == OutcomeDone && run.record().ForkSubagents {
 		auditor, ok := run.engine.(ForkAuditor)
 		if !ok {
 			return result, fmt.Errorf("shuttle: run %s: engine %q cannot audit the forks its ForkSubagents record authorizes", run.runDir, run.engineName)
@@ -1809,8 +1809,8 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 
 	cleaned, strandRemoved := outcome == OutcomeDone && !run.spec.KeepPane, false
 	if cleaned {
-		if _, err := run.runner.reed.RemoveStrand(run.state.StrandGUID, false); err != nil {
-			logger.Warn("shuttle: cleanup: remove strand failed (non-fatal)", "strandGUID", run.state.StrandGUID, "error", err)
+		if _, err := run.runner.reed.RemoveStrand(run.record().StrandGUID, false); err != nil {
+			logger.Warn("shuttle: cleanup: remove strand failed (non-fatal)", "strandGUID", run.record().StrandGUID, "error", err)
 		} else {
 			strandRemoved = true
 		}
@@ -1820,7 +1820,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	}
 
 	run.logEndedShells(result.EndedShells, strandRemoved)
-	logger.Info("shuttle: run finished", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", result.SessionID, "outcome", string(outcome), "deathCause", result.DeathCause, "cleanedUp", cleaned)
+	logger.Info("shuttle: run finished", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "sessionID", result.SessionID, "outcome", string(outcome), "deathCause", result.DeathCause, "cleanedUp", cleaned)
 	return result, nil
 }
 
@@ -1856,7 +1856,7 @@ func (run *Run) finalizeAndRemoveDiedWindow(outcome Outcome) (Result, error) {
 // A failed capture or write is a Warn, and the removal still runs;
 // a failed removal is a Warn naming `lym reed remove` as the way forward.
 func (run *Run) removeEndedOwnWindowStrand() {
-	guid := run.state.StrandGUID
+	guid := run.record().StrandGUID
 	reed := run.runner.reed
 	status, err := reed.Status()
 	if err != nil {

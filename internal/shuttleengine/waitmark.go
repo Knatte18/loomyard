@@ -117,8 +117,8 @@ func (run *Run) waitMarkerPath() string {
 func (run *Run) clearWait() {
 	run.wait = waitState{}
 	run.removeWaitMarker()
-	if err := run.runner.reed.SetWaitMark(run.state.StrandGUID, "", time.Time{}); err != nil {
-		logger.Warn("shuttle: could not clear the wait mark", "strandGUID", run.state.StrandGUID, "cause", err)
+	if err := run.runner.reed.SetWaitMark(run.record().StrandGUID, "", time.Time{}); err != nil {
+		logger.Warn("shuttle: could not clear the wait mark", "strandGUID", run.record().StrandGUID, "cause", err)
 	}
 }
 
@@ -131,8 +131,8 @@ func (run *Run) endWait() {
 		return
 	}
 	run.wait = waitState{}
-	if err := run.runner.reed.SetWaitMark(run.state.StrandGUID, "", time.Time{}); err != nil {
-		logger.Warn("shuttle: could not clear the wait mark", "strandGUID", run.state.StrandGUID, "cause", err)
+	if err := run.runner.reed.SetWaitMark(run.record().StrandGUID, "", time.Time{}); err != nil {
+		logger.Warn("shuttle: could not clear the wait mark", "strandGUID", run.record().StrandGUID, "cause", err)
 	}
 }
 
@@ -230,14 +230,14 @@ func (run *Run) showWait() {
 	run.wait.shown = label
 	if label == "" {
 		run.removeWaitMarker()
-		if err := run.runner.reed.SetWaitMark(run.state.StrandGUID, "", time.Time{}); err != nil {
-			logger.Warn("shuttle: could not clear the wait mark", "strandGUID", run.state.StrandGUID, "cause", err)
+		if err := run.runner.reed.SetWaitMark(run.record().StrandGUID, "", time.Time{}); err != nil {
+			logger.Warn("shuttle: could not clear the wait mark", "strandGUID", run.record().StrandGUID, "cause", err)
 		}
 		return
 	}
 	run.writeWaitMarker(WaitMarker{Kind: label, Started: started, PID: os.Getpid()})
-	if err := run.runner.reed.SetWaitMark(run.state.StrandGUID, label, started); err != nil {
-		logger.Warn("shuttle: could not set the wait mark", "strandGUID", run.state.StrandGUID, "label", label, "cause", err)
+	if err := run.runner.reed.SetWaitMark(run.record().StrandGUID, label, started); err != nil {
+		logger.Warn("shuttle: could not set the wait mark", "strandGUID", run.record().StrandGUID, "label", label, "cause", err)
 	}
 }
 

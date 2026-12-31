@@ -48,11 +48,11 @@ func (run *Run) sendShellNudge() {
 	}
 	run.shellNudge, run.shellNudgeIDs = "", nil
 	if run.covered {
-		logger.Info("shuttle: shell nudge dropped under a pause", "strandGUID", run.state.StrandGUID)
+		logger.Info("shuttle: shell nudge dropped under a pause", "strandGUID", run.record().StrandGUID)
 		return
 	}
 	if err := run.sendWithin(text); err != nil {
-		logger.Info("shuttle: shell nudge not sent", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Info("shuttle: shell nudge not sent", "strandGUID", run.record().StrandGUID, "error", err)
 		return
 	}
 	if run.nudgedShells == nil {
@@ -61,5 +61,5 @@ func (run *Run) sendShellNudge() {
 	for _, id := range ids {
 		run.nudgedShells[id] = true
 	}
-	logger.Info("shuttle: told the agent to read the background shells its turn end left running", "strandGUID", run.state.StrandGUID)
+	logger.Info("shuttle: told the agent to read the background shells its turn end left running", "strandGUID", run.record().StrandGUID)
 }

@@ -7,6 +7,7 @@ package shuttleengine
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -28,11 +29,22 @@ func stopOutcome(outcome string, outputFiles []string) string {
 	return runOutcomeStopped
 }
 
+// record returns the handle's copy of the run's record, as no later write of the handle changes it.
+// The caller does not hold run.recordMu.
+func (run *Run) record() RunState {
+	run.recordMu.Lock()
+	defer run.recordMu.Unlock()
+	record := run.state
+	// A write may end a wait in place, in the array the list shares.
+	record.UsageLimitWaits = slices.Clone(record.UsageLimitWaits)
+	return record
+}
+
 // updateState applies change to the run's record in one hold of its lock, then to the handle's copy.
 // Every field change leaves alone keeps what the record holds, so a stop, a set-aside or a usage-limit wait survives.
 // The write also carries every ended usage-limit wait an earlier failed write left out, and the run stops holding them.
 // An absent record is written from the handle's copy with change applied.
-// The caller holds run.recordMu, which guards the stop mark, run.state.Outcome and every write of run.state.
+// The caller holds run.recordMu, which guards the stop mark and run.state.
 func (run *Run) updateState(change func(rs *RunState)) error {
 	err := updateRunState(run.runDir, func(rs RunState, found bool) (RunState, error) {
 		if !found {
@@ -68,11 +80,12 @@ func (run *Run) Stop() error {
 	if err == nil && !terminal {
 		run.stopMarked = true
 	}
+	guid := run.state.StrandGUID
 	run.recordMu.Unlock()
 	if err != nil {
-		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", run.state.StrandGUID, run.runDir, err)
+		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", guid, run.runDir, err)
 	}
-	return removeStrandIfPresent(run.runner.reed, run.state.StrandGUID)
+	return removeStrandIfPresent(run.runner.reed, guid)
 }
 
 // updateRelaunchRecord changes the run's record through change, in one hold of its lock.
@@ -123,7 +136,7 @@ func (run *Run) changeUnendedRecord(change func(rs *RunState)) (terminal bool, e
 // With an error from ending the process, it has also ended the strand's hold and cleared the mark, as far as it could.
 func (run *Run) stopForRelaunch() (bool, error) {
 	markedAt := run.clock.Now().UTC().Format(time.RFC3339)
-	guid := run.state.StrandGUID
+	guid := run.record().StrandGUID
 	stopped, err := run.updateRelaunchRecord(func(rs *RunState) { rs.RelaunchingAt = markedAt })
 	if err != nil {
 		return false, fmt.Errorf("shuttle: relaunch strand %s: mark the record relaunching in %s: %w", guid, run.runDir, err)

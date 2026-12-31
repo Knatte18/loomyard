@@ -190,7 +190,7 @@ func (w *loadTurnWatch) turnStartRead(signal SessionSignal, now time.Time) {
 // and the run's offset moves past every event read.
 func (run *Run) loadSkillTurn(loader SkillLoader, skills []string, timeout time.Duration, typed bool) (turnEnd Event, ended, died bool, err error) {
 	reed := run.runner.reed
-	guid := run.state.StrandGUID
+	guid := run.record().StrandGUID
 	if typed {
 		if err := run.sendThroughPause(run.newSendContext(), loader.SkillLoadMessage(skills)); err != nil {
 			return Event{}, false, false, fmt.Errorf("shuttle: load skills %v: %w", skills, err)
@@ -279,7 +279,7 @@ func (run *Run) sendHeldLoad(watch *loadTurnWatch, message string) error {
 	run.observePause()
 	now := run.clock.Now()
 	if err == nil {
-		logger.Info("shuttle: held load turn typed again", "strandGUID", run.state.StrandGUID, "apiErrors", watch.errors)
+		logger.Info("shuttle: held load turn typed again", "strandGUID", run.record().StrandGUID, "apiErrors", watch.errors)
 		watch.sendingOver(now)
 		watch.pending, watch.began = false, now
 		return nil
@@ -297,7 +297,7 @@ func (run *Run) sendHeldLoad(watch *loadTurnWatch, message string) error {
 	case !busy:
 		return fmt.Errorf("shuttle: send the held skill load %q: %w", message, err)
 	}
-	logger.Info("shuttle: held load turn not typed, session busy; trying again after the back-off", "strandGUID", run.state.StrandGUID, "error", err)
+	logger.Info("shuttle: held load turn not typed, session busy; trying again after the back-off", "strandGUID", run.record().StrandGUID, "error", err)
 	watch.retypeAt = earlierTime(now.Add(watch.backoff), deadline)
 	return nil
 }
@@ -311,7 +311,7 @@ func (run *Run) sendHeldLoad(watch *loadTurnWatch, message string) error {
 // A switch that moves the worktree sets watch.switched and the read returns nothing more.
 // A switch that answers false holds the load until the limit's capped reset, and the turn end counts as nothing.
 func (run *Run) readLoadTurn(watch *loadTurnWatch, skills []string) (Event, bool) {
-	data, newOffset, err := readEventsFrom(run.state.EventsPath, run.offset)
+	data, newOffset, err := readEventsFrom(run.record().EventsPath, run.offset)
 	if err != nil || len(data) == 0 {
 		return Event{}, false
 	}
@@ -365,7 +365,7 @@ func (run *Run) readLoadTurn(watch *loadTurnWatch, skills []string) (Event, bool
 					}
 					continue
 				}
-				if refusedResume(run.state, signal, run.loadTurnEnds == 1, run.usageLimited(&heldTurnEnd{raw: signal.Raw})) {
+				if refusedResume(run.record(), signal, run.loadTurnEnds == 1, run.usageLimited(&heldTurnEnd{raw: signal.Raw})) {
 					watch.refused = true
 					return Event{}, false
 				}
@@ -391,7 +391,7 @@ func (run *Run) readLoadTurn(watch *loadTurnWatch, skills []string) (Event, bool
 					}
 					continue
 				}
-				if refusedResume(run.state, SessionSignal{Kind: SessionSignalAPIErrorTurnEnd}, run.loadTurnEnds <= 1, activity.UsageLimit.Limited) {
+				if refusedResume(run.record(), SessionSignal{Kind: SessionSignalAPIErrorTurnEnd}, run.loadTurnEnds <= 1, activity.UsageLimit.Limited) {
 					watch.refused = true
 					return Event{}, false
 				}
@@ -403,7 +403,7 @@ func (run *Run) readLoadTurn(watch *loadTurnWatch, skills []string) (Event, bool
 		break
 	}
 	if watch.errors > errorsBefore && !found {
-		logger.Warn("shuttle: load turn ended on an API error; the prompt waits until the load runs through", "strandGUID", run.state.StrandGUID, "skills", skills, "apiErrors", watch.errors, "error", watch.text, "retypeAt", watch.retypeAt)
+		logger.Warn("shuttle: load turn ended on an API error; the prompt waits until the load runs through", "strandGUID", run.record().StrandGUID, "skills", skills, "apiErrors", watch.errors, "error", watch.text, "retypeAt", watch.retypeAt)
 	}
 	return turnEnd, found
 }
@@ -430,13 +430,13 @@ func (run *Run) noticeLoadHold(watch *loadTurnWatch) {
 		return
 	}
 	watch.noticed = true
-	strandName := run.state.StrandName
+	strandName := run.record().StrandName
 	if strandName == "" {
-		strandName = run.state.StrandGUID
+		strandName = run.record().StrandGUID
 	}
 	line := fmt.Sprintf("agent %s is held at its skill-load turn: the provider's API keeps failing it, so its prompt is not typed yet. The load runs again by itself and the prompt follows once the API answers, so nothing is needed unless the error is one that will not pass. At %d API errors the start ends as an API outage.", strandName, loadHoldMaxAPIErrors)
 	if err := notify(line); err != nil {
-		logger.Warn("shuttle: load hold notice failed", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: load hold notice failed", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 }
 
@@ -467,7 +467,7 @@ func (run *Run) endLoadHold(watch *loadTurnWatch) {
 	watch.sendingOver(now)
 	held := now.Sub(watch.since) - watch.limitWaited - watch.sending
 	run.deadline = run.deadline.Add(held)
-	logger.Info("shuttle: load turn hold over", "strandGUID", run.state.StrandGUID, "apiErrors", watch.errors, "held", held)
+	logger.Info("shuttle: load turn hold over", "strandGUID", run.record().StrandGUID, "apiErrors", watch.errors, "held", held)
 }
 
 // abandonLoad ends a start whose load turn failed with err.

@@ -303,7 +303,7 @@ type Run struct {
 	// engine is the engine the run is driven through, and engineName its resolved name.
 	engine     Engine
 	engineName string
-	// recordMu guards stopMarked, state.Outcome and every state save, so Stop and Wait never interleave their record writes.
+	// recordMu guards stopMarked and state, so Stop, Send and Wait never read a record another of them is writing.
 	recordMu sync.Mutex
 	// stopMarked reports a recorded stop on this handle, so the stop outcome is stored over the classified one.
 	stopMarked bool
@@ -561,7 +561,7 @@ func (r *Runner) StartSession(spec Spec) (OpenResult, error) {
 	if err != nil {
 		return OpenResult{}, err
 	}
-	return OpenResult{StrandGUID: run.state.StrandGUID, StrandName: run.state.StrandName, SessionID: run.state.SessionID, Engine: run.engineName, RunDir: run.runDir}, nil
+	return OpenResult{StrandGUID: run.record().StrandGUID, StrandName: run.record().StrandName, SessionID: run.record().SessionID, Engine: run.engineName, RunDir: run.runDir}, nil
 }
 
 // start prepares one run, registers it with reed, persists run.json,
@@ -635,7 +635,7 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 				setAside(spec.ResumeRunDir)
 			}
 			if len(carried) > 0 && spec.ResumeSessionID == "" {
-				r.noticeCarriedInstructions(run.state.StrandName, roleKey(spec), carried)
+				r.noticeCarriedInstructions(run.record().StrandName, roleKey(spec), carried)
 			}
 			return run, Result{}, nil
 		}
@@ -867,7 +867,7 @@ func (run *Run) loadSkillsThenPrompt(promptLine string) (Result, error) {
 			return run.abandonStartup(OutcomeDied, nil)
 		}
 	}
-	sentAt := eventsSize(run.state.EventsPath)
+	sentAt := eventsSize(run.record().EventsPath)
 	if sentAt > 0 {
 		// Persisted before the prompt is sent, so a reader of the events file starts past the load turns too.
 		// This holds for a reader that never Waits on this Run.
@@ -881,7 +881,7 @@ func (run *Run) loadSkillsThenPrompt(promptLine string) (Result, error) {
 	}
 	promptSendOffset := sentAt
 	if err := run.sendStartPrompt(promptLine, &promptSendOffset); err != nil {
-		if errors.Is(err, ErrSubmissionNotLanded) && turnStartedSince(run.engine, run.state.EventsPath, sentAt) {
+		if errors.Is(err, ErrSubmissionNotLanded) && turnStartedSince(run.engine, run.record().EventsPath, sentAt) {
 			return Result{}, nil
 		}
 		run.keepFailureCapture()
@@ -902,7 +902,7 @@ func (run *Run) keepFailureCapture() {
 	if _, styled := run.engine.(StyledBoxReader); styled {
 		capture = run.runner.reed.CapturePaneStyled
 	}
-	if screen, err := capture(run.state.StrandGUID); err == nil {
+	if screen, err := capture(run.record().StrandGUID); err == nil {
 		run.lastStartupCapture = screen
 	}
 }
@@ -981,7 +981,7 @@ func (run *Run) typePendingPrompt(deadline time.Time) (bool, error) {
 		}
 	}
 	if err := clearPendingSend(run.runDir); err != nil {
-		logger.Warn("shuttle: pending send not cleared before delivering the pending prompt", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: pending send not cleared before delivering the pending prompt", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	sendOffset := eventsSize(record.EventsPath)
 	sc := run.newSendContext()
@@ -1002,7 +1002,7 @@ func (run *Run) typePendingPrompt(deadline time.Time) (bool, error) {
 // After the retry, still-missing skills are skipped with cause "not loaded" and none is returned.
 // died reports whether the strand's pane is no longer live.
 func (run *Run) settleLoadTurn(loader SkillLoader, skills []string, timeout time.Duration, final bool) (missing []string, died bool, err error) {
-	guid := run.state.StrandGUID
+	guid := run.record().StrandGUID
 	turnEnd, ended, died, err := run.loadSkillTurn(loader, skills, timeout, final)
 	if err != nil || died {
 		return nil, died, err
@@ -1040,7 +1040,7 @@ func (run *Run) ResumeWarning() string {
 // It finds none for a run whose launch named no session or whose engine cannot name a holder.
 func (run *Run) SessionHolder() (pid int, found bool, err error) {
 	finder, ok := run.engine.(SessionHolderFinder)
-	if !ok || run.state.SessionID == "" {
+	if !ok || run.record().SessionID == "" {
 		return 0, false, nil
 	}
 	return finder.SessionHolder(run.sessions().current())
@@ -1048,7 +1048,7 @@ func (run *Run) SessionHolder() (pid int, found bool, err error) {
 
 // CarriedInstructions returns the operator instructions the run carried over from an unfinished predecessor.
 func (run *Run) CarriedInstructions() []string {
-	return run.state.CarriedInstructions
+	return run.record().CarriedInstructions
 }
 
 // RunDir returns the directory holding this run's artifacts (prompt.md, settings.json, the events file).
@@ -1060,14 +1060,14 @@ func (run *Run) RunDir() string {
 // It is available as soon as Start returns, before Wait completes.
 // It is the same guid the Result carries once Wait finishes.
 func (run *Run) StrandGUID() string {
-	return run.state.StrandGUID
+	return run.record().StrandGUID
 }
 
 // SessionID returns the provider session id the run's launch named.
 // It is the minted id for a fresh launch and the resumed id for a resume.
 // It is available as soon as Start returns.
 func (run *Run) SessionID() string {
-	return run.state.SessionID
+	return run.record().SessionID
 }
 
 // Run starts spec and blocks until the run reaches a terminal outcome.
@@ -1100,7 +1100,7 @@ func (r *Runner) RunGated(spec Spec, gate GateSpec) (Result, error) {
 	return run.Wait()
 }
 
-// sweepOrphansOpportunistic removes run directories whose strand is no longer tracked in reed state.
+// sweepOrphansOpportunistic removes old manifest copies and run directories whose strand reed state no longer tracks.
 // It keeps resumeRunDir, whose record names the account a resumed session ran under and is read after the sweep.
 // A failure is only logged.
 //
@@ -1141,7 +1141,7 @@ func (r *Runner) sweepOrphansOpportunistic(resumeRunDir string) {
 // Text sent right after the interrupt is still delivered,
 // but a wait already in progress may return from the interrupted turn's Stop event first and not observe it.
 func (run *Run) Interrupt() error {
-	return guardedInterrupt(run.runner.reed, run.engine, run.clock, run.state.StrandGUID)
+	return guardedInterrupt(run.runner.reed, run.engine, run.clock, run.record().StrandGUID)
 }
 
 // Send types text as run's next turn.
@@ -1160,7 +1160,7 @@ func (run *Run) Send(text string) error {
 
 // StrandName returns the name reed formed for the run's strand.
 func (run *Run) StrandName() string {
-	return run.state.StrandName
+	return run.record().StrandName
 }
 
 // Interrupt stops the in-progress turn of the run identified by guid.

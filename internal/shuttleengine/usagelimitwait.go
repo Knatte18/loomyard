@@ -137,10 +137,10 @@ func (run *Run) beginUsageLimitWait(turnEnd Event, offset int64) {
 		rs.UsageLimitWaits = append(rs.UsageLimitWaits, wait)
 	})
 	if err != nil {
-		logger.Warn("shuttle: record the wait at a usage limit failed; the run waits, and a caller's own deadline does not count the wait", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: record the wait at a usage limit failed; the run waits, and a caller's own deadline does not count the wait", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	run.usageWait = &wait
-	logger.Info("shuttle: waiting out a usage limit no account switch took", "strandGUID", run.state.StrandGUID, "until", wait.End)
+	logger.Info("shuttle: waiting out a usage limit no account switch took", "strandGUID", run.record().StrandGUID, "until", wait.End)
 }
 
 // finishUsageLimitWait ends the run's wait, at now or at its limit's reset, whichever is earlier, and records its end.
@@ -155,7 +155,7 @@ func (run *Run) finishUsageLimitWait() time.Duration {
 		rs.UsageLimitWaits = endOrAppendUsageLimitWait(rs.UsageLimitWaits, ended)
 	})
 	if err != nil {
-		logger.Warn("shuttle: record the end of the wait at a usage limit failed", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: record the end of the wait at a usage limit failed", "strandGUID", run.record().StrandGUID, "error", err)
 		// The handle's copy shows the wait ended, so the run's own deadline keeps counting its interval.
 		// A later write reloads the handle's copy from the record.
 		// The run keeps the ended wait apart until a write carries it.
@@ -199,7 +199,7 @@ func (run *Run) endUsageLimitWaitAtTurnStart() bool {
 		return false
 	}
 	waited := run.finishUsageLimitWait()
-	logger.Info("shuttle: the session took up a turn during the wait at a usage limit; the wait ends", "strandGUID", run.state.StrandGUID, "waited", waited)
+	logger.Info("shuttle: the session took up a turn during the wait at a usage limit; the wait ends", "strandGUID", run.record().StrandGUID, "waited", waited)
 	return true
 }
 
@@ -220,13 +220,13 @@ func (run *Run) advanceUsageLimitWait() {
 		return
 	}
 	if err := run.sendWithin(usageLimitResumeLine); err != nil {
-		run.failures.Fail("usage-limit re-send", "shuttle: re-send after a usage limit's reset not delivered, retrying on a later tick", "strandGUID", run.state.StrandGUID, "error", err)
+		run.failures.Fail("usage-limit re-send", "shuttle: re-send after a usage limit's reset not delivered, retrying on a later tick", "strandGUID", run.record().StrandGUID, "error", err)
 		run.noticeUsageLimitSendRefused(err)
 		return
 	}
-	run.failures.Recover("usage-limit re-send", "shuttle: re-send after a usage limit's reset delivered again", "strandGUID", run.state.StrandGUID)
+	run.failures.Recover("usage-limit re-send", "shuttle: re-send after a usage limit's reset delivered again", "strandGUID", run.record().StrandGUID)
 	waited := run.finishUsageLimitWait()
-	logger.Info("shuttle: re-sent the turn a usage limit ended, once its reset passed", "strandGUID", run.state.StrandGUID, "waited", waited)
+	logger.Info("shuttle: re-sent the turn a usage limit ended, once its reset passed", "strandGUID", run.record().StrandGUID, "waited", waited)
 }
 
 // noticeUsageLimitSendRefused tells the parent once per wait that the session refused the turn sent again with cause.
@@ -243,7 +243,7 @@ func (run *Run) noticeUsageLimitSendRefused(cause error) {
 		markUsageLimitWaitNoticed(rs.UsageLimitWaits, wait.Offset)
 	})
 	if err != nil {
-		logger.Warn("shuttle: record the notice of a refused re-send failed; a later wait on the run may repeat it", "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: record the notice of a refused re-send failed; a later wait on the run may repeat it", "strandGUID", run.record().StrandGUID, "error", err)
 	}
 	run.noticeSendRefused(usageLimitResumeName, cause)
 }
@@ -266,7 +266,7 @@ func (run *Run) noticeSendRefused(what string, cause error) {
 	if notify == nil || run.spec.Interactive {
 		return
 	}
-	notifySendRefused(notify, run.state.StrandGUID, run.state.StrandName, what, cause)
+	notifySendRefused(notify, run.record().StrandGUID, run.record().StrandName, what, cause)
 }
 
 // notifySendRefused gives notify the notice that the session of strand guid refused what with cause.

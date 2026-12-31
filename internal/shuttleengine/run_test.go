@@ -780,6 +780,9 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 				t.Errorf("run dir stat error = %v; want a done run's cleanup to have removed it", err)
 			}
 			copyPath := filepath.Join(manifestsPath, filepath.Base(runDir)+".json")
+			if _, err := os.Stat(copyPath + ".lock"); err == nil {
+				t.Errorf("lock file %s.lock exists; want the copy alone", copyPath)
+			}
 			if tt.wantCopy {
 				want := written
 				want.Verdict = nil
@@ -2409,6 +2412,9 @@ func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
 		lines := []string{"first line", "second line"}
 		errs := make([]error, len(lines))
 		var sent sync.WaitGroup
+		// The sends start while a write of the run's record is under way, and must not read it before the write ends.
+		run.recordMu.Lock()
+		run.state.StrandGUID = "half-written"
 		for i, line := range lines {
 			sent.Add(1)
 			go func() {
@@ -2416,6 +2422,10 @@ func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
 				errs[i] = run.Send(line)
 			}()
 		}
+		// A send that waits for the lock gives no signal, so this only gives one that does not wait the time to read.
+		time.Sleep(50 * time.Millisecond)
+		run.state.StrandGUID = "strand-1"
+		run.recordMu.Unlock()
 		sent.Wait()
 
 		for i, err := range errs {

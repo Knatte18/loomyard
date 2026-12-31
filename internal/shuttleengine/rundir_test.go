@@ -336,6 +336,21 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	if err := os.MkdirAll(manifestsDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
+	// Of the files in it, the sweep removes only the old copies and their old lock files.
+	const oldRunID, recentRunID = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
+	for name, age := range map[string]time.Duration{
+		oldRunID + ".json":         40 * 24 * time.Hour,
+		oldRunID + ".json.lock":    40 * 24 * time.Hour,
+		recentRunID + ".json":      14 * 24 * time.Hour,
+		recentRunID + ".json.lock": 14 * 24 * time.Hour,
+		"foreign.json":             40 * 24 * time.Hour,
+	} {
+		path := filepath.Join(manifestsDir, name)
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		setDirMTime(t, path, now, age)
+	}
 	setDirMTime(t, manifestsDir, now, 10*time.Minute)
 
 	// A strandless record whose relaunching mark is inside the bound is kept, and one past it is swept like any orphan.
@@ -428,8 +443,16 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	if _, err := os.Stat(youngNoState); err != nil {
 		t.Errorf("young no-state dir was removed, want kept: %v", err)
 	}
-	if _, err := os.Stat(manifestsDir); err != nil {
-		t.Errorf("manifests dir was removed, want kept: %v", err)
+	entries, err := os.ReadDir(manifestsDir)
+	if err != nil {
+		t.Fatalf("manifests dir was removed, want kept: %v", err)
+	}
+	var keptCopies []string
+	for _, entry := range entries {
+		keptCopies = append(keptCopies, entry.Name())
+	}
+	if want := []string{recentRunID + ".json", recentRunID + ".json.lock", "foreign.json"}; !slices.Equal(keptCopies, want) {
+		t.Errorf("files left in the manifests dir = %v, want %v", keptCopies, want)
 	}
 }
 

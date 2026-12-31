@@ -48,14 +48,14 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	// The resumed session keeps the skills it loaded, so its first turn is the re-prompt itself.
 	// The skills still shape the settings and passages the resumed session runs under.
 	base.SkipSkillLoadTurn = true
-	plan, err := runner.planResume(run.engine, run.state, run.runDir, base)
+	plan, err := runner.planResume(run.engine, run.record(), run.runDir, base)
 	if err != nil {
 		return Result{}, false, err
 	}
 	if plan.warning != "" {
 		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", plan.spec.ResumeSessionID, plan.warning)
 	}
-	startupEventsOffset := eventsSize(run.state.EventsPath)
+	startupEventsOffset := eventsSize(run.record().EventsPath)
 	launch, err := run.engine.Prepare(run.runDir, plan.spec, runner.cfg)
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
@@ -65,7 +65,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	if err != nil {
 		return Result{}, false, fmt.Errorf("add the resumed session's strand: %w", err)
 	}
-	goneStrandGUID := run.state.StrandGUID
+	goneStrandGUID := run.record().StrandGUID
 	logger.Warn("shuttle: gate: the re-prompt's strand was gone; resumed the session in a fresh strand", "runDir", run.runDir, "oldStrandGUID", goneStrandGUID, "strandGUID", strand.GUID, "sessionID", launch.SessionID)
 
 	stopped, saveErr := run.recordLaunchedSession(launchedSession{
@@ -88,7 +88,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	}
 
 	// The run directory's record stands when the copy cannot be kept, so a failure here never fails the resume.
-	if err := copyManifest(runDirRoot(runner.cfg, runner.anchorPath), run.state.RunID, run.runDir); err != nil {
+	if err := copyManifest(runDirRoot(runner.cfg, runner.anchorPath), run.record().RunID, run.runDir); err != nil {
 		logger.Warn("shuttle: gate: keep the resumed launch's manifest copy failed (non-fatal)", "runDir", run.runDir, "error", err)
 	}
 	// The record names the new strand now, so removing the old one leaves no running record naming a removed strand.

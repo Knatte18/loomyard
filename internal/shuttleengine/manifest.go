@@ -4,10 +4,16 @@
 package shuttleengine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"regexp"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -79,6 +85,13 @@ const ManifestFileName = "manifest.json"
 
 // manifestsDirName is the directory at the run-directory root that holds the kept copy of each launch's manifest.
 const manifestsDirName = "manifests"
+
+// manifestCopyKeep is how long a kept manifest copy stays after its launch.
+const manifestCopyKeep = 4 * 7 * 24 * time.Hour
+
+// manifestCopyName matches the file name of a kept manifest copy, which is a run id and .json.
+// It also matches the lock file that earlier builds made beside each copy.
+var manifestCopyName = regexp.MustCompile(`^[0-9a-f]{32}\.json(\.lock)?$`)
 
 // ErrHookUnrun is the error a hook runner returns for a hook it lists without running.
 var ErrHookUnrun = errors.New("shuttle: the plugin hook is listed unrun")
@@ -159,6 +172,7 @@ func MissingItems(from, in Manifest) []ManifestItem {
 }
 
 // copyManifest keeps the manifest of the run in runDir as <root>/manifests/<runID>.json.
+// A later launch of the same run replaces the copy.
 // An absent record writes nothing and is no error, since an engine may write no manifest.
 // A failure is only logged, so each error names the way forward.
 func copyManifest(root, runID, runDir string) error {
@@ -171,8 +185,40 @@ func copyManifest(root, runID, runDir string) error {
 		return nil
 	}
 	copyPath := filepath.Join(root, manifestsDirName, runID+".json")
-	if err := state.WriteJSON(copyPath, copyPath+".lock", m); err != nil {
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err == nil {
+		err = fsx.AtomicWriteBytes(copyPath, data)
+	}
+	if err != nil {
 		return fmt.Errorf("keep the launch manifest copy %s: %w; way forward: remove whatever blocks %s, or make it a writable directory with free space, so the next launch keeps its copy", copyPath, err, filepath.Join(root, manifestsDirName))
 	}
 	return nil
+}
+
+// sweepManifestCopies removes every manifest copy under root whose launch is past the keep time at now.
+// A lock file beside a copy goes by the same rule, and a file with any other name is left alone.
+// It returns a joined error naming every file that could not be removed.
+func sweepManifestCopies(root string, now time.Time) error {
+	entries, err := os.ReadDir(filepath.Join(root, manifestsDirName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the kept manifest copies: %w", err)
+	}
+	var removeErrs []error
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !manifestCopyName.MatchString(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || now.Sub(info.ModTime()) < manifestCopyKeep {
+			continue
+		}
+		// Another start's sweep may have removed the file since the listing.
+		if err := os.Remove(filepath.Join(root, manifestsDirName, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			removeErrs = append(removeErrs, fmt.Errorf("remove old manifest copy: %w", err))
+		}
+	}
+	return errors.Join(removeErrs...)
 }

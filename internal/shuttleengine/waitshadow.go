@@ -69,7 +69,7 @@ func (run *Run) logSessionState(refreshFacts bool) {
 		run.logSessionUnavailable("the engine cannot parse session signals", nil)
 		return
 	}
-	data, _, err := readEventsFrom(run.state.EventsPath, shadow.cursor)
+	data, _, err := readEventsFrom(run.record().EventsPath, shadow.cursor)
 	if err != nil {
 		run.logSessionUnavailable("the events file is unreadable", err)
 		return
@@ -96,7 +96,7 @@ func (run *Run) logSessionState(refreshFacts bool) {
 
 	now := run.clock.Now()
 	if len(signals) > 0 || refreshFacts || !shadow.factsRead {
-		record := run.state
+		record := run.record()
 		record.OutputFiles = nil
 		if shadow.sessionID != "" {
 			record.SessionID = shadow.sessionID
@@ -112,7 +112,7 @@ func (run *Run) logSessionState(refreshFacts bool) {
 	facts := shadow.facts
 	facts.Interactive = run.spec.Interactive
 	facts.OutputsExist = allOutputFilesExist(run.spec.OutputFiles)
-	facts.AwaitsReply = run.state.AwaitsReply
+	facts.AwaitsReply = run.record().AwaitsReply
 	facts.ReadAt = now
 	shadow.fold.Fold(signals, facts)
 
@@ -120,7 +120,7 @@ func (run *Run) logSessionState(refreshFacts bool) {
 	if !shadow.hasLogged || state.Name != shadow.logged.Name || state.Cause != shadow.logged.Cause {
 		shadow.logged, shadow.hasLogged = state, true
 		shadow.states = append(shadow.states, state)
-		logger.Info("shuttle: session state", "strandGUID", run.state.StrandGUID, "state", string(state.Name), "cause", state.Cause, "since", state.Since.Format(time.RFC3339))
+		logger.Info("shuttle: session state", "strandGUID", run.record().StrandGUID, "state", string(state.Name), "cause", state.Cause, "since", state.Since.Format(time.RFC3339))
 	}
 }
 
@@ -130,5 +130,5 @@ func (run *Run) logSessionUnavailable(reason string, cause error) {
 		return
 	}
 	run.shadow.unavailableLogged = true
-	logger.Debug("shuttle: session state unavailable", "strandGUID", run.state.StrandGUID, "reason", reason, "cause", cause)
+	logger.Debug("shuttle: session state unavailable", "strandGUID", run.record().StrandGUID, "reason", reason, "cause", cause)
 }

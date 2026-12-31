@@ -123,7 +123,7 @@ func signalsSinceLaunch(engine Engine, rs RunState) []SessionSignal {
 
 // sessions returns the sessions the run has had, read anew at each call.
 func (run *Run) sessions() runSessions {
-	return readRunSessions(run.engine, run.state)
+	return readRunSessions(run.engine, run.record())
 }
 
 // namedByATurn reports whether signals name id in anything but a session start, a session end or an idle notice.

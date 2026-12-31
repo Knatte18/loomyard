@@ -514,7 +514,7 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 // One whose run.json fails to read is kept, since the read may succeed later.
 // One whose run.json does not decode is kept only while the launch line of a strand names the directory.
 // Only then may its run still be live.
-// The directory of kept manifest copies is never removed.
+// The directory of kept manifest copies is never removed, only the copies in it that are past their keep time.
 // A directory whose record's relaunching mark is within bound of now is kept whatever its strand.
 // A relaunch holds its strand down for a moment.
 // Past its bound the rule above applies.
@@ -523,7 +523,7 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 // The directory keep names is kept whatever its record says, and an empty keep names none:
 // a start that resumes a session reads the account that session ran under from that directory.
 // now is the clock the caller supplies.
-// It returns the removed directory paths and a joined error naming every directory that could not be removed.
+// It returns the removed directory paths and a joined error naming every directory and copy that could not be removed.
 func sweepOrphans(root string, strands []reedengine.Strand, minAge time.Duration, now time.Time, bound time.Duration, keep string) ([]string, error) {
 	runDirs, err := RunDirs(root)
 	if err != nil {
@@ -581,6 +581,7 @@ func sweepOrphans(root string, strands []reedengine.Strand, minAge time.Duration
 		}
 	}
 
+	removeErrs = append(removeErrs, sweepManifestCopies(root, now))
 	return removed, errors.Join(removeErrs...)
 }
 

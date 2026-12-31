@@ -110,10 +110,10 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 	watch := &run.apiErrors
 	if !watch.turnEndsSeeded {
 		watch.turnEndsSeeded = true
-		watch.turnEnds = run.turnEndsBetween(parser, run.state.LaunchOffset, watch.cursor)
+		watch.turnEnds = run.turnEndsBetween(parser, run.record().LaunchOffset, watch.cursor)
 	}
 	watch.cursor = max(watch.cursor, watch.handledOffset)
-	data, _, err := readEventsFrom(run.state.EventsPath, watch.cursor)
+	data, _, err := readEventsFrom(run.record().EventsPath, watch.cursor)
 	if err != nil {
 		return Result{}, false, nil
 	}
@@ -124,11 +124,11 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 		for i, signal := range signals {
 			first := false
 			isTurnEnd := signal.Kind == SessionSignalAPIErrorTurnEnd || signal.Kind == SessionSignalTurnEnd
-			if isTurnEnd && ends[i] > run.state.LaunchOffset {
+			if isTurnEnd && ends[i] > run.record().LaunchOffset {
 				watch.turnEnds++
 				first = watch.turnEnds == 1
 			}
-			if signal.Kind == SessionSignalAPIErrorTurnEnd && refusedResume(run.state, signal, first, run.usageLimited(&heldTurnEnd{raw: signal.Raw})) {
+			if signal.Kind == SessionSignalAPIErrorTurnEnd && refusedResume(run.record(), signal, first, run.usageLimited(&heldTurnEnd{raw: signal.Raw})) {
 				if result, finished, handled, err := run.startFreshAfterRefusedResume(); handled {
 					return result, finished, err
 				}
@@ -148,7 +148,7 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 				watch.pending, watch.rejected, watch.text = true, signal.ModelRejected, signal.ErrorText
 				watch.readAt, watch.readExcluded = run.clock.Now(), run.deadlineExcluded
 				watch.raw, watch.offset, watch.limited, watch.limitRead = signal.Raw, ends[i], false, false
-				if resent := run.state.APIErrorResend; resent != nil && resent.Offset == ends[i] {
+				if resent := run.record().APIErrorResend; resent != nil && resent.Offset == ends[i] {
 					// The recorded excluded time may hold sleeps only the earlier wait saw;
 					// capping it keeps a later pause from counting against the bound.
 					watch.stallResentAt, watch.resentOffset, watch.resentExcluded = resent.At, resent.Offset, min(resent.Excluded, run.deadlineExcluded)
@@ -181,12 +181,12 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 		return Result{}, false, nil
 	}
 	if err := run.sendWithin(apiErrorRetryLine); err != nil {
-		run.failures.Fail("api-error re-send", "shuttle: re-send after an API error not delivered, retrying on a later tick", "strandGUID", run.state.StrandGUID, "apiErrors", watch.errors, "error", err)
+		run.failures.Fail("api-error re-send", "shuttle: re-send after an API error not delivered, retrying on a later tick", "strandGUID", run.record().StrandGUID, "apiErrors", watch.errors, "error", err)
 		return Result{}, false, nil
 	}
-	run.failures.Recover("api-error re-send", "shuttle: re-send after an API error delivered again", "strandGUID", run.state.StrandGUID)
+	run.failures.Recover("api-error re-send", "shuttle: re-send after an API error delivered again", "strandGUID", run.record().StrandGUID)
 	watch.pending = false
-	logger.Info("shuttle: re-sent a turn the provider's API ended on an error", "strandGUID", run.state.StrandGUID, "apiErrors", watch.errors, "retries", run.spec.APIErrorRetries, "error", watch.text)
+	logger.Info("shuttle: re-sent a turn the provider's API ended on an error", "strandGUID", run.record().StrandGUID, "apiErrors", watch.errors, "retries", run.spec.APIErrorRetries, "error", watch.text)
 	return Result{}, false, nil
 }
 
@@ -229,16 +229,16 @@ func (run *Run) boundAPIErrorStall(outcome Outcome) (Result, bool, error) {
 		return run.endOnAPIError(outcome, "shuttle: run ended on an API-error stall its re-send did not clear")
 	}
 	if err := run.sendWithin(apiErrorRetryLine); err != nil {
-		run.failures.Fail("api-error re-send", "shuttle: re-send after an API error not delivered, retrying on a later tick", "strandGUID", run.state.StrandGUID, "apiErrors", watch.errors, "error", err)
+		run.failures.Fail("api-error re-send", "shuttle: re-send after an API error not delivered, retrying on a later tick", "strandGUID", run.record().StrandGUID, "apiErrors", watch.errors, "error", err)
 		if stalledFor >= 2*apiErrorStallBound {
 			return run.endOnAPIError(outcome, "shuttle: run ended on an API-error stall no re-send reached")
 		}
 		return Result{}, false, nil
 	}
-	run.failures.Recover("api-error re-send", "shuttle: re-send after an API error delivered again", "strandGUID", run.state.StrandGUID)
+	run.failures.Recover("api-error re-send", "shuttle: re-send after an API error delivered again", "strandGUID", run.record().StrandGUID)
 	watch.stallResentAt, watch.resentOffset, watch.resentExcluded = run.clock.Now(), watch.offset, run.deadlineExcluded
 	run.recordAPIErrorResend(&APIErrorResend{Offset: watch.resentOffset, At: watch.stallResentAt, Excluded: watch.resentExcluded})
-	logger.Info("shuttle: re-sent a turn that stood stalled on an API error", "strandGUID", run.state.StrandGUID, "stalledFor", stalledFor, "error", watch.text)
+	logger.Info("shuttle: re-sent a turn that stood stalled on an API error", "strandGUID", run.record().StrandGUID, "stalledFor", stalledFor, "error", watch.text)
 	return Result{}, false, nil
 }
 
@@ -294,7 +294,7 @@ func (run *Run) clearAPIErrorResend() {
 // A failed write is logged at Warn and leaves the record as it was.
 func (run *Run) recordAPIErrorResend(resend *APIErrorResend) {
 	if _, err := run.updateRelaunchRecord(func(rs *RunState) { rs.APIErrorResend = resend }); err != nil {
-		logger.Warn("shuttle: persist the API-error re-send failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+		logger.Warn("shuttle: persist the API-error re-send failed", "runDir", run.runDir, "strandGUID", run.record().StrandGUID, "error", err)
 	}
 }
 
@@ -304,7 +304,7 @@ func (run *Run) turnEndsBetween(parser SessionSignalParser, start, end int64) in
 	if end <= start {
 		return 0
 	}
-	data, _, err := readEventsFrom(run.state.EventsPath, start)
+	data, _, err := readEventsFrom(run.record().EventsPath, start)
 	if err != nil {
 		return 0
 	}
@@ -358,7 +358,7 @@ func signalEndOffsets(data []byte, startOffset int64, signals []SessionSignal) [
 func (run *Run) endOnAPIError(outcome Outcome, warning string) (Result, bool, error) {
 	text := cmp.Or(run.apiErrors.text, apiErrorUnknownText)
 	if outcome == OutcomeAPIError {
-		logger.Warn(warning, "strandGUID", run.state.StrandGUID, "apiErrors", run.apiErrors.errors, "error", text)
+		logger.Warn(warning, "strandGUID", run.record().StrandGUID, "apiErrors", run.apiErrors.errors, "error", text)
 	}
 	result, err := run.finalize(outcome)
 	if result.Outcome == OutcomeAPIError {
