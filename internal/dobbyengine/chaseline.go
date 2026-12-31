@@ -111,6 +111,15 @@ func stopWhat(stop knockOffStop, row string) string {
 	return fmt.Sprintf("%s at %s", stop.reading.State, row)
 }
 
+// deadDriverWhat names the dead driver at row, and that it is past its respawn cap when child reads so.
+func deadDriverWhat(child ChildReading, row string) string {
+	what := fmt.Sprintf("the driver at %s is dead", row)
+	if child.RespawnCap > 0 {
+		what += " past its respawn cap"
+	}
+	return what
+}
+
 // chaseLine renders the chase line of stall at stop:
 // what stands unsettled, since when or for how long, and the way forward.
 // A halt or unsettled-halt stall whose run's decision record took a parent decision after the halt says so.
@@ -125,8 +134,8 @@ func (d *daemon) chaseLine(now time.Time, slug string, stop knockOffStop, stall 
 	var line string
 	switch stall.Kind {
 	case stallKindDriver:
-		return fmt.Sprintf("%s %s %s: the driver at %s is dead past its respawn cap for %d minutes; way forward: %s",
-			chasePrefix, slug, stall.Key, stall.Row, minutes, loomStartRemedy)
+		return fmt.Sprintf("%s %s %s: %s for %d minutes; way forward: %s",
+			chasePrefix, slug, stall.Key, deadDriverWhat(stop.reading, stall.Row), minutes, loomStartRemedy)
 	case stallKindQuestion:
 		return fmt.Sprintf(questionChaseOpeningFormat, slug, stall.Key, stall.QuestionID) +
 			fmt.Sprintf(" from %s is unanswered for %d minutes; way forward: answer it with `lym creel post --reply %d \"<text>\"` when you hold it, else read it with `lym creel log --id %d`",
@@ -212,7 +221,7 @@ func stallPostLine(now time.Time, slug string, stop knockOffStop, stall StallSta
 	what := stopWhat(stop, stall.Row) + " with settle: orch"
 	switch stall.Kind {
 	case stallKindDriver:
-		what = fmt.Sprintf("the driver at %s is dead past its respawn cap", stall.Row)
+		what = deadDriverWhat(stop.reading, stall.Row)
 	case stallKindQuestion:
 		what = fmt.Sprintf("the question #%d from %s is unanswered", stall.QuestionID, stall.Asker)
 	case stallKindArbiter:

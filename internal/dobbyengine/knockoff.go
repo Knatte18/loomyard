@@ -55,7 +55,7 @@ const knockOffPrefix = slackengine.OperatorPostPrefix + slackengine.KnockOffPhra
 const (
 	// stallKindHalt is a halt handed back to the orch, `settle: orch`, that still stands.
 	stallKindHalt = "halt"
-	// stallKindDriver is a running child whose driver is dead past the respawn cap.
+	// stallKindDriver is a running child whose driver is dead.
 	stallKindDriver = "driver"
 	// stallKindQuestion is an agent's question in creel that is neither answered nor settled.
 	stallKindQuestion = "question"
@@ -205,7 +205,7 @@ type KnockOffPost struct {
 }
 
 // StallState is one stall of a run that nobody settles.
-// It is a halt handed to the orch or a dead driver past its cap.
+// It is a halt handed to the orch or a dead driver.
 // It is an agent's open question or an arbiter attempt left without a driver.
 // It is also a halt with no settle stamp that nothing works to settle.
 // A running child's stall is its agents idle, a gate hold or a verify past its budget, or a row past its bound.
@@ -232,7 +232,7 @@ type StallState struct {
 	// A record that predates it holds none, and such a stall covers nothing and is covered by nothing.
 	Place string `json:"place,omitempty"`
 	// Since is when the stall began.
-	// That is the halt's status write, the first reading of the driver dead past its cap or the question's send time.
+	// That is the halt's status write, the first reading of the driver dead or the question's send time.
 	// An arbiter, unsettled-halt, idle or row-overrun stall begins at its first reading.
 	// A gate or verify stall begins at the start of its hold or verify.
 	Since time.Time `json:"since"`
@@ -503,7 +503,7 @@ func openPosts(recorded []KnockOffPost, haltKey string) []KnockOffPost {
 // haltKey is the key of the halt the stop stands at, empty for none.
 // At a halted stop the stalls are an arbiter stall, an unsettled-halt stall and a halt stall:
 // a halt whose verdict is orch.
-// A driver stall is a running child whose driver is dead past its respawn cap.
+// A driver stall is a running child whose driver is dead.
 // ok is false when a liveness, lock or arbiter read the stalls need failed.
 // A halt stamped with who settles it goes on without an arbiter or unsettled-halt stall instead.
 // An exception is a halt whose recorded stalls hold one:
@@ -517,7 +517,7 @@ func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, s
 			return nil, false
 		}
 	}
-	if child.State == childStateRunning && child.RespawnCap != 0 {
+	if child.State == childStateRunning {
 		alive, err := d.deps.RunNotices.DriverAlive(ctx, slug)
 		if err != nil {
 			d.knockOffFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no driver chase", "slug", slug, "error", err)

@@ -44,8 +44,9 @@ const childStateRunning = "running"
 const childStateDone = "done"
 
 // driverStartGrace is how long a running child may read with no live driver before the driver-dead notice goes.
-// It counts awake time from the since of the running episode.
-// A child can read as running before its driver reads as live,
+// It counts awake time from the later of two times:
+// the first dead reading of the driver's death and the since of the running episode.
+// A child can read as running before its driver reads as live, and a dead driver may be respawned at once,
 // so a dead reading inside this grace is a driver still starting.
 const driverStartGrace = time.Minute
 
@@ -152,6 +153,9 @@ type RunNoticeState struct {
 	// ChildState is the child's state at the last sight; Since is the modification time at its first sight in that state.
 	ChildState string    `json:"child_state,omitempty"`
 	Since      time.Time `json:"since,omitzero"`
+	// DriverDeadSince is the first dead reading of the driver's current death.
+	// It is zero while the driver reads alive and until one is read in this state.
+	DriverDeadSince time.Time `json:"driver_dead_since,omitzero"`
 	// APIReviveKey is the episode last revived; APIRevives counts the streak; APIReviveStatusTime is the status time then.
 	APIReviveKey        string    `json:"api_revive_key,omitempty"`
 	APIRevives          int       `json:"api_revives,omitempty"`
@@ -254,12 +258,12 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, run RunView, memo
 		if since.IsZero() {
 			since = now
 		}
-		memory.ChildState, memory.Since = child.State, since
+		memory.ChildState, memory.Since, memory.DriverDeadSince = child.State, since, time.Time{}
 	}
 
 	markerPath := seams.MarkerPath(slug)
 	old := readNoticeKeys(markerPath)
-	finding, activity := d.noticeCondition(ctx, now, slug, child, memory, sleeps)
+	finding, activity := d.noticeCondition(ctx, now, slug, child, &memory, sleeps)
 	if finding.condition == conditionQuiet {
 		d.quietRuns[slug] = time.Unix(0, finding.stamp)
 	}
@@ -272,7 +276,7 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, run RunView, memo
 	if activity.agent != "" {
 		d.rowAgents[slug] = activity.agent
 	}
-	kept := keepEpisode(old, child.State, memory.Since.UnixNano(), activity)
+	kept := keepEpisode(old, child.State, memory.DriverDeadSince, activity)
 	defer func() {
 		saveNoticeKeys(markerPath, slug, kept, old)
 		d.saveNoticeMemory(slug, memory, recorded)
@@ -312,9 +316,10 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, run RunView, memo
 // The finding carries the stamp of its episode key.
 // Only a running child that no pause covers is in a condition.
 // An agent-based condition needs a live driver.
-// A dead driver is a condition only once the child has been running for the driver start grace of awake time.
-// A dead driver that has respawned without progress names the respawn count and `lym loom start`.
-func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string, child ChildReading, memory RunNoticeState, sleeps []pauserecord.Interval) (noticeFinding, activityStamp) {
+// A dead driver is a condition only once its death has stood the driver start grace of awake time.
+// A dead driver names `lym loom start`, and the respawn count when it has respawned without progress.
+// It records in memory when the driver's current death was first read, and clears that once the driver reads alive.
+func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string, child ChildReading, memory *RunNoticeState, sleeps []pauserecord.Interval) (noticeFinding, activityStamp) {
 	if child.State != childStateRunning {
 		return noticeFinding{}, activityStamp{}
 	}
@@ -339,15 +344,23 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 	d.noticeFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again", "slug", slug)
 	if !alive {
 		d.unjudgedWork[slug] = true
-		if pauserecord.AwakeSince(memory.Since, now, sleeps, pause.Intervals) < driverStartGrace {
+		if memory.DriverDeadSince.IsZero() {
+			memory.DriverDeadSince = now
+		}
+		from := memory.Since
+		if memory.DriverDeadSince.After(from) {
+			from = memory.DriverDeadSince
+		}
+		if pauserecord.AwakeSince(from, now, sleeps, pause.Intervals) < driverStartGrace {
 			return noticeFinding{}, activityStamp{}
 		}
-		finding := noticeFinding{condition: conditionDriverDead, stamp: memory.Since.UnixNano(), text: "driver is dead"}
+		text := "driver is dead; "
 		if child.RespawnCap > 0 {
-			finding.text = fmt.Sprintf("driver is dead; respawned %d times without progress; %s", child.RespawnCap, loomStartRemedy)
+			text += fmt.Sprintf("respawned %d times without progress; ", child.RespawnCap)
 		}
-		return finding, activityStamp{}
+		return noticeFinding{condition: conditionDriverDead, stamp: memory.DriverDeadSince.UnixNano(), text: text + loomStartRemedy}, activityStamp{}
 	}
+	memory.DriverDeadSince = time.Time{}
 	runs, waitLive, workLive, err := seams.Agents(ctx, slug)
 	if err != nil {
 		d.noticeFailures.Fail(slug+"|agents", "dobbyengine: the child's agent activity is unreadable; no activity notice", "slug", slug, "error", err)
@@ -582,7 +595,7 @@ func resetStamp(resetsAt time.Time) int64 {
 
 // noticeKey renders the episode key of one condition:
 // the condition, the child's state and the stamp that tells its episodes apart.
-// The stamp of a driver-dead notice is the state episode's since;
+// The stamp of a driver-dead notice is the first dead reading of that death;
 // a quiet and an api-error notice's is the newest agent activity, and a usage-limit notice's the limit's reset time.
 func noticeKey(condition, state string, stampNanos int64) string {
 	return condition + "|" + state + "|" + strconv.FormatInt(stampNanos, 10)
@@ -592,9 +605,9 @@ func noticeKey(condition, state string, stampNanos int64) string {
 // A key ends with its episode when the child's state changed.
 // A quiet or api-error key also ends when the newest agent activity moved.
 // A usage-limit key also ends when no run reads usage-limited any more.
-// Any other key also ends when the state episode's since moved.
+// A driver-dead key also ends with its death: driverDeadSince is the start of the current one, zero while there is none.
 // A quiet, api-error or usage-limit key stays while the activity cannot be read.
-func keepEpisode(keys []string, state string, sinceNanos int64, activity activityStamp) []string {
+func keepEpisode(keys []string, state string, driverDeadSince time.Time, activity activityStamp) []string {
 	var kept []string
 	for _, k := range keys {
 		parts := strings.Split(k, "|")
@@ -611,7 +624,7 @@ func keepEpisode(keys []string, state string, sinceNanos int64, activity activit
 				continue
 			}
 		default:
-			if parts[2] != strconv.FormatInt(sinceNanos, 10) {
+			if driverDeadSince.IsZero() || parts[2] != strconv.FormatInt(driverDeadSince.UnixNano(), 10) {
 				continue
 			}
 		}

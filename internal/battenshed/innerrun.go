@@ -290,7 +290,7 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // A running child has no time limit of its own.
 // `lym batten pause`, honoured within one check, cancellation and the notices bound its wait.
 // A running child whose driver is dead and whose status file does not change yields on every Call;
-// its driver-dead notice is the only signal.
+// its driver-dead notice and the chase that follows it are the only signals.
 func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err

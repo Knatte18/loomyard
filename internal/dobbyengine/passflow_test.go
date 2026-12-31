@@ -140,6 +140,7 @@ func TestPassFlow_PlansStartsNoticesAndReminds(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, []RunView{runningRun("task")}, withNotices())
 		r.notices.alive = false
+		r.tick(true)
 		r.advance(driverStartGrace)
 
 		r.tick(true)

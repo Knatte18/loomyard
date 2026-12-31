@@ -481,6 +481,28 @@ func TestKnockOffs_StallChase(t *testing.T) {
 			},
 		},
 		{
+			name: "ADeadDriverBelowItsCapIsChasedAtEachDeath",
+			setup: func(h *passHarness, f *noticeFake, _ *knockOffFake) {
+				deadDriver(h, f)
+				f.child.RespawnCap = 0
+			},
+			act: func(h *passHarness, f *noticeFake, _ *knockOffFake) {
+				h.probeAfter(0)
+				h.probeAfter(11 * time.Minute)
+				f.alive = true
+				h.probeAfter(0)
+				f.alive = false
+				h.probeAfter(0)
+				h.probeAfter(11 * time.Minute)
+			},
+			wantOrch: func(t0 time.Time) []string {
+				// The second death is first read at the fourth probe tick.
+				second := fmt.Sprintf("driver-Plan-Write-%d", t0.Add(11*time.Minute+40*time.Second).Unix())
+				belowCap := func(key string) string { return strings.Replace(driverChase(key), " past its respawn cap", "", 1) }
+				return []string{belowCap(driverKey(t0)), belowCap(second)}
+			},
+		},
+		{
 			name: "ADriverRevivedAndDeadAgainBetweenTwoTicksIsChasedAgain",
 			setup: func(h *passHarness, f *noticeFake, _ *knockOffFake) {
 				deadDriver(h, f)

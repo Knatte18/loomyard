@@ -259,6 +259,7 @@ func TestPiecer_RunNotice(t *testing.T) {
 			h, f := newNoticeHarness(t)
 			p := wirePiecer(t, h)
 			f.alive = false
+			h.tick(true)
 			h.advance(driverStartGrace)
 			h.tick(true)
 			if got := len(p.shuttle.started); got != tt.started {
@@ -320,6 +321,7 @@ func TestPiecer_AVerdictThatDoesNotParseWaitsForTheDeadline(t *testing.T) {
 	h, f := newNoticeHarness(t)
 	p := wirePiecer(t, h)
 	f.alive = false
+	h.tick(true)
 	h.advance(driverStartGrace)
 	h.tick(true)
 	writeVerdict(h, "verdict: [settled\n")

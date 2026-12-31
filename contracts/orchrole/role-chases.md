@@ -10,7 +10,7 @@ Settle it as its way forward says:
   Settle a halt at one of a run's own batten rows from the prime with `lym batten run` or `lym batten goto`.
   A circling verb records your decision even at a stop an arbiter attempt still holds, and ends that attempt;
   run `lym loom resume` once the stop's hand-on arrives, or follow the way forward a refusing call names.
-- A driver dead past its respawn cap: bring it back with `lym batten run <slug>` once you know why it died.
+- A dead driver: bring it back once you know why it died, with `lym loom start` in the run's task worktree.
 - A question an agent of a run asked in creel that is still unanswered: answer it as Questions from a run's agents in `role-run-calls.md` says.
 - Idle agents: ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move.
 - A gate slot or a verify past its bound: read the processes the gate holds, end the one that hangs, and hold the run when it does not move.

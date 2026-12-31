@@ -58,13 +58,13 @@ type runStallFacts struct {
 	lifted time.Time
 	// stopStalls are the arbiter and unsettled-halt stalls of a halted stop.
 	stopStalls []StallState
-	// driverAlive is read only for a running child with a respawn cap.
+	// driverAlive is read only for a running child.
 	driverAlive bool
 }
 
 // runStalls returns the stalls of its own the stop of a run stands in at now, in the order they are chased.
 // Those are the stop's arbiter and unsettled-halt stalls, a halt stall for a halt handed to the orch,
-// and a driver stall for a running child whose driver is dead past its respawn cap.
+// and a driver stall for a running child whose driver is dead.
 // A stall that the record holds goes on as recorded.
 // A new one takes the place the stop stands at, and counts from the lift of a pause when it began before it.
 func runStalls(now time.Time, facts runStallFacts) []StallState {
@@ -92,7 +92,7 @@ func runStalls(now time.Time, facts runStallFacts) []StallState {
 	for _, stall := range found {
 		carry(stall, func(held StallState) bool { return held.Kind == stall.Kind && held.Key == stall.Key })
 	}
-	if child.State == childStateRunning && child.RespawnCap != 0 && !facts.driverAlive {
+	if child.State == childStateRunning && !facts.driverAlive {
 		driver := StallState{
 			Key:  fmt.Sprintf("driver-%s-%d", child.CurrentProducer, now.Unix()),
 			Kind: stallKindDriver, Row: child.CurrentProducer, Since: now, StatusModified: child.Modified,

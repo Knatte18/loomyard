@@ -50,7 +50,7 @@ func TestStallRules(t *testing.T) {
 			State: "blocked", CurrentProducer: "Code-Review", HistoryLen: 4, Modified: earlier,
 			Halt: HaltReading{Settle: "orch", Key: "Code-Review/k1"},
 		}
-		running := ChildReading{State: childStateRunning, CurrentProducer: "Code-Fix", HistoryLen: 5, Modified: earlier, RespawnCap: 3}
+		running := ChildReading{State: childStateRunning, CurrentProducer: "Code-Fix", HistoryLen: 5, Modified: earlier}
 		halt := StallState{Key: "Code-Review/k1", Kind: stallKindHalt, Row: "Code-Review", Place: "stop-Code-Review-4-0", Since: earlier}
 		chased := halt
 		chased.ChasedAt = earlier

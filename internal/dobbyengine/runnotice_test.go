@@ -38,16 +38,19 @@ func TestRunNotice_Conditions(t *testing.T) {
 			name: "ADeadDriverReadsTheChildsStateAndReasonRelativeToThePair",
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
+				h.tick(true)
 				h.advance(driverStartGrace)
 				f.child.Error, f.child.HistoryLen = "waits on /wt/task/_lym/x.md", 4
 			},
-			want:  []string{"[dobby notice] task: running at Plan-Write; driver is dead; waiting: waits on _lym/x.md; since 2026-10-25T12:00:00Z; history 4"},
+			want: []string{"[dobby notice] task: running at Plan-Write; driver is dead; run \"lym loom start\" in the task worktree to bring a driver back; " +
+				"waiting: waits on _lym/x.md; since 2026-10-25T12:00:00Z; history 4"},
 			exact: true,
 		},
 		{
 			name: "ADeadDriverAtTheRespawnCapNamesTheCapAndLoomStart",
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
+				h.tick(true)
 				h.advance(driverStartGrace)
 				f.child.RespawnCap = 3
 			},
@@ -57,6 +60,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 			name: "AJustStartedChildWithNoDriverLockYetSendsNothing",
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
+				h.tick(true)
 				h.advance(driverStartGrace / 2)
 			},
 		},
@@ -64,9 +68,9 @@ func TestRunNotice_Conditions(t *testing.T) {
 			name: "AMachineSleepDoesNotCountTowardTheStartGrace",
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
-				h.tick(false)
+				h.tick(true)
 				h.clock.suspend(3 * time.Hour)
-				h.tick(false)
+				h.tick(true)
 			},
 		},
 		{
@@ -74,6 +78,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
 				f.pause = pauserecord.Coverage{Intervals: []pauserecord.Interval{{Start: start, End: start.Add(2 * driverStartGrace)}}}
+				h.tick(true)
 				h.advance(2 * driverStartGrace)
 			},
 		},
@@ -96,6 +101,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
 				h.fake.runs[0].State = "failed"
+				h.tick(true)
 				h.advance(driverStartGrace)
 			},
 			want: []string{"running at Plan-Write; driver is dead"},
@@ -105,6 +111,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
 				h.fake.runs[0].State = runStatePaused
+				h.tick(true)
 				h.advance(driverStartGrace)
 			},
 			want: []string{"running at Plan-Write; driver is dead"},
@@ -351,7 +358,8 @@ func TestRunNotice_OncePerEpisode(t *testing.T) {
 	t.Parallel()
 	h, f := newNoticeHarness(t)
 	f.alive = false
-	since := f.child.Modified
+	h.tick(true)
+	firstDead := h.clock.now()
 	h.advance(driverStartGrace)
 
 	h.tick(false)
@@ -363,7 +371,7 @@ func TestRunNotice_OncePerEpisode(t *testing.T) {
 	if got := h.runNotices(); len(got) != 1 {
 		t.Fatalf("run notices = %q; want one driver-dead notice across two probe ticks", got)
 	}
-	wantKey := conditionDriverDead + "|running|" + strconv.FormatInt(since.UnixNano(), 10)
+	wantKey := conditionDriverDead + "|running|" + strconv.FormatInt(firstDead.UnixNano(), 10)
 	if keys := readNoticeKeys(f.marker); !slices.Equal(keys, []string{wantKey}) {
 		t.Fatalf("marker keys = %q; want %q", keys, wantKey)
 	}
@@ -385,6 +393,24 @@ func TestRunNotice_OncePerEpisode(t *testing.T) {
 		t.Fatalf("run notices after a restart = %q; want no second notice", got)
 	}
 
+	// The driver reading alive drops the key while the child stays running, and its next death is noticed once more.
+	f.alive = true
+	h.tick(true)
+	if keys := readNoticeKeys(f.marker); len(keys) != 0 {
+		t.Fatalf("marker keys once the driver is back = %q; want none", keys)
+	}
+	f.alive = false
+	h.tick(true)
+	if got := h.runNotices(); len(got) != 1 {
+		t.Fatalf("run notices at the second death's first dead probe = %q; want none new", got)
+	}
+	h.advance(driverStartGrace)
+	h.tick(true)
+	h.tick(true)
+	if got := h.runNotices(); len(got) != 2 {
+		t.Fatalf("run notices = %q; want a second notice for the driver's second death", got)
+	}
+
 	// The child leaving running drops the key,
 	// and a later running episode is noticed again.
 	f.child.State, f.child.Modified = "blocked", h.clock.now()
@@ -393,10 +419,11 @@ func TestRunNotice_OncePerEpisode(t *testing.T) {
 		t.Fatalf("marker keys after the child halted = %q; want none", keys)
 	}
 	f.child.State, f.child.Modified = childStateRunning, h.clock.now()
+	h.tick(true)
 	h.advance(driverStartGrace)
 	h.tick(true)
-	if got := h.runNotices(); len(got) != 2 {
-		t.Fatalf("run notices = %q; want a second notice for the new running episode", got)
+	if got := h.runNotices(); len(got) != 3 {
+		t.Fatalf("run notices = %q; want a third notice for the new running episode", got)
 	}
 }
 
@@ -501,6 +528,7 @@ func TestRunNotice_DeliveryIsRetriedOnProbeTicksThenDropped(t *testing.T) {
 	t.Parallel()
 	h, f := newNoticeHarness(t)
 	f.alive = false
+	h.tick(true)
 	h.advance(driverStartGrace)
 	attempts := 0
 	h.d.deps.RunNotices.Post = func(context.Context, string, string) error {

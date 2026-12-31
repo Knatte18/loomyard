@@ -294,7 +294,9 @@
 //   - The idle clocks leave out machine sleeps and paused intervals,
 //     so a sleep or a pause can delay a notice and never raise one earlier.
 //   - A notice goes once per episode.
-//     The marker RunNotices.MarkerPath names keeps the keys, and the state record keeps the child's state,
+//     A dead driver's episode ends once it reads alive, so a next death that stands the grace is noticed again.
+//     The marker RunNotices.MarkerPath names keeps the keys,
+//     and the state record keeps the child's state and when its driver was first read dead,
 //     so a re-exec sends no notice twice; LiveNotices reads the marker's still-live ones for a view of the run.
 //   - RunNotices.Post tags each notice with the run's slug, so a newer notice replaces one the orch has not read.
 //   - A notice a piecer takes, as the piecer below says, is neither posted nor batched.
@@ -377,7 +379,8 @@
 //     A halt of class operator-step, or of a run under an approved goal, gets the user note OperatorStepNote names instead.
 //     KnockOff.HoldOperatorStep files that note on each probe tick, also when no hand-back reached the relay.
 //     Under an approved goal each open user note the goal waits for holds the project, and gets one post of its own.
-//   - A stall is a halt whose verdict is orch and still stands, a running child whose driver is dead past its respawn cap,
+//   - A stall is a halt whose verdict is orch and still stands, a running child whose driver is dead,
+//     whether or not it reached its respawn cap,
 //     or a question a run's agent asked in creel, read through KnockOff.Questions, that is neither answered nor settled.
 //     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch;
 //     a question stall's chase line goes through the same seam, and QuestionChaseID reads its question id;
@@ -745,15 +748,8 @@
 //     It records one event when its outcome differs from the last attempt's or that one started on another UTC day.
 //     The event names the outcome and the counts of tags deleted, kept and refused.
 //
-// The login keep:
-//
-//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, at most once a minute.
-//   - An account whose login runs out within two days, or ran out, posts one line to the orch through Deps.Notice,
-//     naming the step that logs it in again.
-//     State.Logins keeps the login end each notice named, so a restarted dobby posts no account twice;
-//     a new login moves the end, and the account is noticed anew once it nears that one.
-//     An account whose login end is not known posts nothing and keeps the notice it got.
-//     A failed post records nothing, so the next keep posts again.
+// The login keep: only the dobby wired with Deps.Logins.Accounts, the prime's, runs it.
+// It tells the orch once of each account whose login runs out soon or ran out.
 //
 // The farm thread watch:
 //

@@ -404,6 +404,8 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 			// work sets the work under way, and end ends it.
 			work func(h *passHarness, f *noticeFake)
 			end  func(f *noticeFake)
+			// driverDeadAfter is how long after the start a dead driver is first read, zero for a driver that lives.
+			driverDeadAfter time.Duration
 		}{
 			{
 				name: "ALiveGateProcess",
@@ -414,6 +416,8 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				name: "ADeadDriver",
 				work: func(_ *passHarness, f *noticeFake) { f.alive = false },
 				end:  func(f *noticeFake) { f.alive = true },
+				// The dead driver is a stall of its own, chased while the row's overrun stays unopened.
+				driverDeadAfter: 2*time.Hour + time.Minute + 20*time.Second,
 			},
 			{
 				name: "AnAgentMidTurn",
@@ -432,20 +436,25 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				h, f, s := newOverrunHarness(t)
+				var want []string
+				if tt.driverDeadAfter != 0 {
+					want = append(want, fmt.Sprintf("task driver-Darn-Write-%d", h.clock.now().Add(tt.driverDeadAfter).Unix()))
+				}
 				h.probeAfter(time.Minute)
 				tt.work(h, f)
 				h.probeAfter(2 * time.Hour)
 				h.probeAfter(time.Hour)
-				requireChases(t, s, 0)
+				requireChases(t, s, len(want))
 				tt.end(f)
 				h.probeAfter(time.Minute)
 				h.probeAfter(9 * time.Minute)
-				requireChases(t, s, 0)
+				requireChases(t, s, len(want))
 				h.probeAfter(time.Minute)
-				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, firstChaseKeys(s.orch)); diff != "" {
+				want = append(want, "task overrun-Darn-Write-4")
+				if diff := cmp.Diff(want, firstChaseKeys(s.orch)); diff != "" {
 					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
 				}
-				requireLines(t, s, 1)
+				requireLines(t, s, len(want))
 			})
 		}
 	})
@@ -488,6 +497,8 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 			// interrupt sets what hides the row's work or shows it under way, and end ends it.
 			interrupt func(f *noticeFake)
 			end       func(f *noticeFake)
+			// driverDeadAfter is how long after the start a dead driver is first read, zero for a driver that lives.
+			driverDeadAfter time.Duration
 		}{
 			{
 				name:      "AfterWorkUnderWay",
@@ -503,12 +514,18 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				name:      "AfterADeadDriver",
 				interrupt: func(f *noticeFake) { f.alive = false },
 				end:       func(f *noticeFake) { f.alive = true },
+				// The dead driver is a stall of its own, with one chase of its own.
+				driverDeadAfter: 2*time.Hour + 23*time.Minute + 40*time.Second,
 			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				h, f, s := newOverrunHarness(t)
+				want := []string{"task overrun-Darn-Write-4"}
+				if tt.driverDeadAfter != 0 {
+					want = append(want, fmt.Sprintf("task driver-Darn-Write-%d", h.clock.now().Add(tt.driverDeadAfter).Unix()))
+				}
 				h.probeAfter(time.Minute)
 				h.probeAfter(2 * time.Hour)
 				h.probeAfter(11 * time.Minute)
@@ -517,17 +534,18 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				tt.interrupt(f)
 				h.probeAfter(11 * time.Minute)
 				h.probeAfter(11 * time.Minute)
-				requireLines(t, s, 1)
+				requireLines(t, s, len(want))
 				if len(s.slack) != 0 {
 					t.Errorf("Slack posts while the row's work is hidden or under way = %q; want none", s.slack)
 				}
 				tt.end(f)
 				h.probeAfter(time.Minute)
 				h.probeAfter(11 * time.Minute)
-				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, firstChaseKeys(s.orch)); diff != "" {
+				if diff := cmp.Diff(want, firstChaseKeys(s.orch)); diff != "" {
 					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
 				}
-				requireLines(t, s, 3)
+				// The overrun stall is chased twice more once the row's work reads again.
+				requireLines(t, s, len(want)+2)
 			})
 		}
 	})

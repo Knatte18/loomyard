@@ -135,6 +135,7 @@ func TestAHelperAgentIsRestartedEndedAndNeverLeftUnrecorded(t *testing.T) {
 				p := wirePiecer(t, h)
 				logged := h.recordOwnLog()
 				f.alive = false
+				h.tick(true)
 				h.advance(driverStartGrace)
 				h.tick(true)
 				return helperAgent{

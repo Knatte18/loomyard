@@ -111,7 +111,7 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 		return noStatus, false, nil
 	}
 	// An unreadable respawn memory or progress record reads as not capped.
-	// The cap only words a driver-dead notice, so it must not hide the run's conditions.
+	// The cap only words the lines about a dead driver, so it must not hide the run's conditions.
 	capped, err := noticeRespawnCapped(prime, slug, taskLocation, info.ModTime())
 	if err != nil {
 		logger.Debug("battencli: the run's respawn state is unreadable; the child reads as not capped", "slug", slug, "error", err)
