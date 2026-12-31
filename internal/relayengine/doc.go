@@ -49,6 +49,7 @@
 // Every reply of the orch to such a forward goes to the strand, as an answer to a question does.
 // A sender that had already ended at the forward takes none, and neither does a later strand of its name.
 // It starts no wait, since the sender of a post may not be waiting.
+// An agent's reply to mail the relay sent it goes to the orch as a post of the agent, which the orch can answer in turn.
 // A reply of the orch that reaches nobody is told to the orch in a notice, whatever it answers.
 // The notice gives the reason, the reply's text and the step to take.
 // Where creel moved the question to the orch, the step is to answer it.
@@ -92,7 +93,7 @@
 // While it lasts, a held-turn notice of that agent, a run post a program signed, is batched in place of mailing it.
 // The batch is a hub event for the batched report.
 // A held-turn notice mailed instead, past the hour, ends the wait and drops the notice batched.
-// A post or question of the agent's own ends the wait and drops the notice batched.
+// A post, question or reply of the agent's own ends the wait and drops the notice batched.
 // The end of the agent's strand ends the wait and drops the notice batched too.
 // A strand missing from the listing counts as ended only on the second tick in a row.
 // A new strand under its name ends the wait at once,

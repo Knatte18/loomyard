@@ -296,7 +296,8 @@ func isCreelNotice(from string) bool {
 }
 
 // handleReply relays a reply read at now to the sender of the question or post whose forward it answers.
-// An orch is told when the relay record holds nothing of that forward, and any other sender's reply is then dropped.
+// An orch is told when the relay record holds nothing of that forward.
+// Any other sender's reply then goes to the orch as a run post.
 // Each reply so taken is listed in the relay record's sent list.
 func (m *Relay) handleReply(ctx context.Context, now time.Time, reply creelengine.Message) error {
 	record, err := m.readRecord()
@@ -322,15 +323,13 @@ func (m *Relay) handleReply(ctx context.Context, now time.Time, reply creelengin
 		}
 		return m.markSent(reply.ID)
 	}
-	logger.Info("relayengine: a reply answers a forward the relay no longer holds an entry of, so it is dropped",
-		"id", reply.ID, "from", reply.From, "answers", reply.ReplyTo)
-	m.record("", fmt.Sprintf("dropped %s's reply #%d", reply.From, reply.ID), "its forward has no entry in the relay record")
-	return m.markSent(reply.ID)
+	return m.forwardPost(ctx, now, reply)
 }
 
-// forwardPost dispatches a post or question that a run sent the relay to the orch it names, or to the dobby's orch.
+// forwardPost dispatches a post, question or reply that a run sent the relay.
+// It goes to the orch the message names, or to the dobby's orch.
 // A question goes to an answerer instead, unless none starts.
-// A post or question ends its sender's wait.
+// A post, question or reply ends its sender's wait.
 // A held-turn notice of an agent within its wait, or whose question an answerer works on or hands on, is batched instead.
 // It records the message in the relay record's sent list once it went out or was batched.
 // A failure of that record after the message went out returns an error that marks the message as sent.

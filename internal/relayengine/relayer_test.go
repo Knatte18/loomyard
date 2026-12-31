@@ -447,12 +447,31 @@ func TestRelay_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	w.tick(w.newRelay())
 	replies := w.readAll(askerStrand)
 	if len(replies) != 1 || replies[0].From != relaySender || replies[0].ReplyTo != first || !strings.Contains(replies[0].Body, "use v2") {
-		t.Errorf("the asker's mail = %+v; want one reply to #%d from %s quoting the answer", replies, first, relaySender)
+		t.Fatalf("the asker's mail = %+v; want one reply to #%d from %s quoting the answer", replies, first, relaySender)
 	}
 	if w.awaitsReply() {
 		t.Errorf("AwaitsReply(%s) = true after the relayed reply was read; want false", askerStrand)
 	}
 	assertRemoved(t, path, "the forward file of a relayed question goes with its entry")
+
+	// The asker's reply to the relayed answer reaches the orch as a run post, and the orch's reply to that reaches the asker.
+	const runPostPrefix = "[relay] run-post p: "
+	objection, err := store.ReplyWith(creelengine.StrandSender(askerStrand), replies[0].ID, "v2 lacks the index")
+	if err != nil {
+		t.Fatalf("ReplyWith(asker) = %v; want nil", err)
+	}
+	w.tick(module)
+	objectionForward := w.forwardOf(runPostPrefix)
+	if got := forwardFileOf(t, objectionForward, runPostPrefix); !strings.Contains(got, "v2 lacks the index") {
+		t.Errorf("the forward of the asker's reply lacks its text:\n%s", got)
+	}
+	if _, err := store.ReplyWith(creelengine.StrandSender(orchStrand), objectionForward.ID, "then add the index"); err != nil {
+		t.Fatalf("ReplyWith(orch) = %v; want nil", err)
+	}
+	w.tick(module)
+	if mail := w.readAll(askerStrand); len(mail) != 1 || mail[0].ReplyTo != objection.ID || !strings.Contains(mail[0].Body, "then add the index") {
+		t.Errorf("the asker's mail = %+v; want one reply to #%d quoting the orch's second answer", mail, objection.ID)
+	}
 
 	// A forward the orch reads and never answers is chased, then its original is settled unanswered.
 	second := w.post("which index?", true)
