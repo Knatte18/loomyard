@@ -1,6 +1,6 @@
 # Stand-ins: shuttle, reed and session packages
 
-Classified against [PATTERN-test-stand-ins](../../../pattern/PATTERN-test-stand-ins.md).
+Classified against `PATTERN-test-stand-ins`.
 Paths are under `internal/`.
 
 ## The LLM stand-ins

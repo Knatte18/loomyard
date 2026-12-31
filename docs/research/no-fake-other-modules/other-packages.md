@@ -1,6 +1,6 @@
 # Stand-ins: gate, config, report, tools and remaining packages
 
-Classified against [PATTERN-test-stand-ins](../../../pattern/PATTERN-test-stand-ins.md).
+Classified against `PATTERN-test-stand-ins`.
 Tiers are those of `tiergate.Require`; a replacement that names no tier keeps the test's current one.
 
 ## `internal/gatecli`

@@ -1,6 +1,6 @@
 # Stand-ins: webster, shed, plan and review packages
 
-Judged against [PATTERN-test-stand-ins](../../../pattern/PATTERN-test-stand-ins.md), from `*_test.go`, `testdata/` and kits.
+Judged against `PATTERN-test-stand-ins`, from `*_test.go`, `testdata/` and kits.
 A tier named in the last column is where the replacement pushes the test.
 
 ## Shared across packages

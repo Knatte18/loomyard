@@ -1,4 +1,4 @@
-// check.go declares the PATTERN format's limits and the Finding a format check reports.
+// check.go declares the PATTERN format's limits and the Finding a check of the overview's size reports.
 // It also declares EntryRuleText and the test for a line that continues an entry.
 
 package pattern
@@ -17,9 +17,6 @@ const (
 
 	// HeadroomBytes is the line a branch's own growth of the overview must not cross, 5% below the cap.
 	HeadroomBytes = MaxOverviewBytes * 95 / 100
-
-	// maxBackgroundBytes caps the size of one background file.
-	maxBackgroundBytes = 10 * 1024
 
 	// MaxEntryTextChars caps the length in characters of one entry's rule text.
 	// The rule text follows the backticked name and its separator,
@@ -44,13 +41,11 @@ var (
 // entryTestMarker closes the rule text of an entry a test enforces.
 const entryTestMarker = " (test)"
 
-// Finding is one format violation.
-// Subject is the entry name or file it concerns;
-// Line is the overview line number, or 0 where none applies.
+// Finding is one breach of an overview limit.
+// Subject is the file it concerns.
 type Finding struct {
 	Kind    string
 	Subject string
-	Line    int
 	Message string
 }
 

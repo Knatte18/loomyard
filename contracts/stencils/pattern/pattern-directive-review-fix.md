@@ -17,6 +17,6 @@
 {{.pattern_overview}}
 {{.pattern_changes}}
 
-- Read every background file under pattern/ that the entries above link to and that touches what you are about to judge. pattern/ lies beside `PATTERN.md`: in your working directory, or at the repository's root when your working directory holds no `PATTERN.md`. A background link that opens with `#` names a heading of `PATTERN.local.md` in your working directory, where that entry's background stands.
+- Read every background file under pattern/ that the entries above link to and that touches what you are about to judge. pattern/ lies beside `PATTERN.md`: in your working directory, or at the repository's root when your working directory holds no `PATTERN.md`. A background link that opens with `#` names a heading of `PATTERN.local.md` in your working directory, where that entry's background stands. That file holds every background, so search it for the lines that open with `# PATTERN-` and read only the sections you need.
 - Every violation of a listed constraint, an entry the declared changes list judged by its declared text, is a BLOCKING finding: record it no matter how small it looks, and never wave it through because the code works or the tests pass.
 - If a constraint conflicts with anything else in this prompt, the constraint wins — say so in your report instead of silently picking one.

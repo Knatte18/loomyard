@@ -1,6 +1,6 @@
 # Stand-ins: loom, landing and drift packages
 
-The rule and its terms are in [PATTERN-test-stand-ins](../../../pattern/PATTERN-test-stand-ins.md).
+The rule and its terms are in `PATTERN-test-stand-ins`.
 "tier1" or "tier2" in a cell means the replacement moves a `tier0` test to that tier.
 
 ## `loomcli`

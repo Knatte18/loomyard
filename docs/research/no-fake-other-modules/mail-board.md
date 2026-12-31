@@ -1,6 +1,6 @@
 # Stand-ins: creel, orch, slack, dobby and board packages
 
-Inventory against [PATTERN-test-stand-ins](../../../pattern/PATTERN-test-stand-ins.md).
+Inventory against `PATTERN-test-stand-ins`.
 File names are relative to the section's package, and tiers are `tiergate.Require` tiers.
 It is read from the test sources; no test was run, so no replacement is proven to work.
 

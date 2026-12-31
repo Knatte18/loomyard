@@ -29,7 +29,7 @@ the decisions your cards cite, and each card's own text further down.
 Never read `_lym/plan/00-overview.md`, a card file or the run journal yourself: what you need of them is here.
 Read the decision record at `{{.decision_record}}` only when a card and a decision below seem to conflict;
 where it differs from a card, the decision wins inside your cards' targets.
-Read a `pattern/` background file the constraints section above points at only when your cards change what it governs.
+Read a PATTERN background the constraints section above points at only when your cards change what it governs.
 
 ### The run journal
 

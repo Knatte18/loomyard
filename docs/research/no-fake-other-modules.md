@@ -16,7 +16,7 @@ outcome: >-
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.
-The rule is [PATTERN-test-stand-ins](../../pattern/PATTERN-test-stand-ins.md).
+The rule is `PATTERN-test-stand-ins`.
 
 ## Findings
 

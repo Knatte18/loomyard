@@ -96,9 +96,9 @@ lenses:
     never exclusion.
   docs-consistency: |
     Focus on documentation drift: comments or docs that no longer match the
-    code they describe, documents of the repository's own rules (the PATTERN.md
-    entries and pattern/ background files where the repository has a
-    PATTERN.md, otherwise the rules its CLAUDE.md files state) that a behavior
+    code they describe, documents of the repository's own rules (the entries of
+    PATTERN.md and PATTERN.local.md with their backgrounds where the repository
+    has either, otherwise the rules its CLAUDE.md files state) that a behavior
     change should have updated but didn't, stale references to removed or
     renamed symbols, and examples that would no longer compile or run as
     written. Report anything else you notice too — emphasis, never exclusion.
@@ -124,9 +124,9 @@ lenses:
     you could not reach.
   pattern-fit: |
     Focus on fit with the repo's rules: check every decision or card against
-    the repository's own rules it touches, the PATTERN.md entries and pattern/
-    background files where the repository has a PATTERN.md, otherwise the
-    rules its CLAUDE.md files state, and flag a departure that does not name
+    the repository's own rules it touches, the entries of PATTERN.md and
+    PATTERN.local.md with their backgrounds where the repository has either,
+    otherwise the rules its CLAUDE.md files state, and flag a departure that does not name
     the rule it changes. Report anything else you notice too — emphasis,
     never exclusion.
   scenarios: |
@@ -271,7 +271,9 @@ lenses:
     adds to a shared struct that a reflective seam test must cover, and each
     new test file's one tier tag. Doc text a card falsifies: the package
     `doc.go`, `PATTERN.md` entries and `pattern/` background files that
-    describe behaviour the card's Intent changes, with no card listing them.
+    describe behaviour the card's Intent changes, with no card listing them,
+    and entries only `PATTERN.local.md` holds that do, with no declared
+    PATTERN change of them.
     Card order: a card that cannot pass its own gate from the state the cards
     before it leave. A broken invariant no card lists is a finding. Your list:
     per card, each invariant checked, held or broken.
@@ -296,8 +298,8 @@ lenses:
     signature, output, key, message, file shape or behaviour the diff changes,
     find everything that calls, reads or asserts it, callers, tests, docs,
     stencils, fixtures and the repository's rule documents that describe it,
-    the PATTERN.md entries and pattern/ background files where the repository
-    has a PATTERN.md, otherwise the rules its CLAUDE.md files state, from the
+    the entries of PATTERN.md and PATTERN.local.md with their backgrounds where
+    it has either, otherwise the rules its CLAUDE.md files state, from the
     definitions your context holds and a search for what it lacks. A member of
     the set the diff leaves wrong is a finding. Apply the rubric's "Stencil
     wording", "The repository's own rules", "Declared PATTERN changes landed"

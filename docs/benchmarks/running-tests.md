@@ -35,7 +35,7 @@ The hub declares its tiers in `gate.yaml`, and `lym gate test --tier <n>` runs o
   Finalize runs it over what a landing's change reaches, and it is otherwise run by hand.
 
 The tiers do not nest: `LYM_TEST_TIER=1` runs neither `tier0`'s tests nor a higher tier's, and a run that wants several names a range, such as `1-2`.
-The rules behind the tiers are in `pattern/PATTERN-test-speed.md`.
+The rules behind the tiers are in the PATTERN entry `PATTERN-test-speed`, which `lym heddle get pattern-test-speed` prints.
 
 ## Commands
 
@@ -74,7 +74,7 @@ A tier reuses cached test results only when it sets `gate.tiers.<tier>.test_cach
 
 `go run ./cmd/testtiming -redundancy` reports the tests whose coverage other tests of their package repeat.
 It writes `docs/benchmarks/test-redundancy.md`, or the file `-out` names.
-How to act on a candidate is in the test economy section of `pattern/PATTERN-test-speed.md`.
+How to act on a candidate is in the test economy section of `PATTERN-test-speed`.
 
 ### Making the redundancy report in parts
 

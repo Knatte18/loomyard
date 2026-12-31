@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -751,7 +752,8 @@ func TestHeddleCLI(t *testing.T) {
 				}
 			}},
 
-			// The step moves a committed PATTERN into the store, then changes one entry as a landing does.
+			// The step moves a committed PATTERN into the store and removes its files.
+			// It then changes the entries as a landing does, with the rendered file as the only form left.
 			{"ImportPatternMovesTheCommittedEntries", func(t *testing.T) {
 				rec := &recorder{}
 				c := rec.cli()
@@ -773,15 +775,25 @@ func TestHeddleCLI(t *testing.T) {
 					t.Errorf("git status of the rendered file = %q; want it excluded", status)
 				}
 
+				if err := os.Remove(filepath.Join(cwd, "PATTERN.md")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.RemoveAll(filepath.Join(cwd, "pattern")); err != nil {
+					t.Fatal(err)
+				}
 				warnings, err := c.changeStoreAndRender(cwd, func(store *heddleengine.Store) error {
-					_, err := store.ApplyPatternChanges([]heddleengine.PatternChange{{ID: "PATTERN-b", Rule: "New rule b."}}, true)
+					_, err := store.ApplyPatternChanges([]heddleengine.PatternChange{{ID: "PATTERN-b", Rule: "New rule b."}, {ID: "PATTERN-c", Rule: "Rule c."}}, false)
 					return err
 				})
 				if err != nil || len(warnings) != 0 {
 					t.Fatalf("changeStoreAndRender() = %v, %v; want no warning and no error", warnings, err)
 				}
-				if rendered, err := os.ReadFile(filepath.Join(cwd, heddleengine.PatternLocalFile)); err != nil || !strings.Contains(string(rendered), "- `PATTERN-b` — New rule b.\n") {
-					t.Errorf("%s after the change = %q, %v; want the new rule rendered", heddleengine.PatternLocalFile, rendered, err)
+				const wantRules = "# Local PATTERN entries\n\n- `PATTERN-c` — Rule c.\n\n## Code\n\n- `PATTERN-a` — Rule a. — [background](#pattern-a)\n- `PATTERN-b` — New rule b.\n"
+				if rules, err := pattern.ReadRules(cwd, cwd); err != nil || string(rules) != wantRules {
+					t.Errorf("ReadRules() with no committed form = %q, %v; want %q", rules, err, wantRules)
+				}
+				if rendered, err := os.ReadFile(filepath.Join(cwd, heddleengine.PatternLocalFile)); err != nil || !strings.HasSuffix(string(rendered), "\n# PATTERN-a\n\nWhy a.\n") {
+					t.Errorf("%s after the change = %q, %v; want the background kept", heddleengine.PatternLocalFile, rendered, err)
 				}
 				if rec.saves != 2 || len(rec.syncs) != 2 {
 					t.Errorf("saves = %d, syncs = %d; want one of each per write", rec.saves, len(rec.syncs))

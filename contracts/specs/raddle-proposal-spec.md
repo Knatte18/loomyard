@@ -61,7 +61,7 @@ A part holds:
   Raddle-File files a wait on another hub's entry unchanged.
 - `open_risks` and `criteria` — the Sketch's Open risks and Acceptance criteria bullets the part carries, each the bullet's whole text as the decision record holds it.
 - `pattern_changes` — the PATTERN entry ids the part carries, as the Sketch's record names them.
-- `pattern_clusters` — optional, a list of `{sketch_id, entry, text}`, one per carried change a live `PATTERN.md` entry absorbs: `sketch_id` is the carried id, `entry` the live entry's id and `text` its whole new text.
+- `pattern_clusters` — optional, a list of `{sketch_id, entry, text}`, one per carried change a live entry of `PATTERN.md` or `PATTERN.local.md` absorbs: `sketch_id` is the carried id, `entry` the live entry's id and `text` its whole new text.
   Raddle-File writes every record it files with that change as the bullet `` - `<entry>` — changes: <text> ``, whatever the Sketch's action was, so the Sketch's id never reaches the plan gate.
   The Sketch's own record keeps its bullets.
 - `expected_cost_usd` — a number, or null when a cell the figure rests on reads "too few runs".

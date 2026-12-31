@@ -15,8 +15,7 @@
 // Every read of PATTERN, from the working tree or from a commit, takes both paths and keeps that order.
 // PATTERN is active when the overview read holds anything but whitespace.
 // An absent file, a directory in its place and a whitespace-only file are all inactive.
-// Any other content, however malformed, is active and inlined verbatim:
-// format violations are the format checker's job, not this package's.
+// Any other content, however malformed, is active and inlined verbatim: the committed form's format is not checked.
 //
 // # The local form
 //
@@ -81,8 +80,9 @@
 // It names the test or lint that enforces the rule, or says that review alone holds it.
 // How a mechanism works, and a list the code already holds, belong in the code and its documentation.
 //
-// A format checker in the package's tests enforces the shape; the real file is checked under `go test`.
-// MaxOverviewBytes is a hard cap on the overview of any tree, and maxBackgroundBytes one on each background file.
+// Review holds the shape of a committed PATTERN.
+// ParseLocalEntry refuses a local entry of another shape, or one whose rule text is over MaxEntryTextChars.
+// MaxOverviewBytes is the hard cap on an overview, and no check caps a background.
 // Headroom binds a branch's own growth to the HeadroomBytes line.
 // The size a merge of the parent left is not the branch's own growth, so it answers only to the cap.
 // PATTERN text states rules for the code only:

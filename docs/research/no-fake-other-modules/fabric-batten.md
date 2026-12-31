@@ -1,6 +1,6 @@
 # Stand-ins: fabric, git, hub and batten packages
 
-Stand-ins in these packages, classified against [PATTERN-test-stand-ins](../../../pattern/PATTERN-test-stand-ins.md).
+Stand-ins in these packages, classified against `PATTERN-test-stand-ins`.
 Paths in the tables are relative to the package named in the heading, or to `internal/` where a heading names several.
 
 ## fabricengine

@@ -16,13 +16,13 @@ Before you leave this step, read:
 - for each state, setting or file a decision introduces or changes: the existing code paths that also write, reset or reapply it, such as other verbs, hooks, resize or apply steps, and restart paths, and the code that reads it;
 - for each output, key, string, file shape or behaviour the target changes: every test, caller, doc and fixture that reads or asserts it;
 - the board entry of the task the target belongs to, through `lym board get`;
-- the `pattern/` background file of every PATTERN entry the target names or touches;
+- the background of every PATTERN entry the target names or touches, a file under `pattern/` or the section under the entry's own heading in `PATTERN.local.md`;
 - the failure, restart and resume paths of each change the target makes.
 
 Gather this list in waves of parallel calls, never one item or one symbol a message:
 
 1. Once you have read the target, list every symbol, state, output and PATTERN entry it names.
-   Then issue, together in one message, a separate tool call for each: one search per file the target names for the definitions of the symbols it cites, one search per symbol or output for its callers, tests, docs and fixtures, one search per changed symbol for the paths that reach it from another process, one search per state or setting for its writers and readers, `lym board get`, and the read of each `pattern/` background file.
+   Then issue, together in one message, a separate tool call for each: one search per file the target names for the definitions of the symbols it cites, one search per symbol or output for its callers, tests, docs and fixtures, one search per changed symbol for the paths that reach it from another process, one search per state or setting for its writers and readers, `lym board get`, and the read of each PATTERN background.
 2. In the next message, read together every definition and call site the first wave's results point to, with the callees of each changed symbol and the failure, restart and resume paths of each change that those definitions show.
 3. Make a further wave only for a hop the second wave opened, such as a spawned process or a restart path, again with all its calls in one message.
 

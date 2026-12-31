@@ -246,8 +246,8 @@ A write runs `lym config` in the hub's prime, so every check and refusal of that
 It writes the machine layer when the value comes from there, else the hub's file.
 A list is written as `[a, b]` and a mapping as `{a: b}`, each on one line.
 
-A key is writable here only when its module marks it so;
-[Classifying a key](../../pattern/PATTERN-config-layers.md#classifying-a-key) says which are.
+A key is writable here only when its module marks it so, in the `HubView` of its `ConfigSpec`.
+A key is not marked so when its value widens what an agent may reach or decide.
 Every other key is marked `shown only` and names the command that sets it in a shell.
 A new entry of a map you name the entries of, such as a batch profile, is also added in a shell.
 

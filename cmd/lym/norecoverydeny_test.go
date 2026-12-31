@@ -1,6 +1,6 @@
 // norecoverydeny_test.go enforces `PATTERN-refusal-way-forward`:
 // no refusal, stencil, spec or skill names a command the agents' settings deny as a way forward.
-// It scans specs, stencils, skills and weaver, shed and loom Go strings, not test files or `pattern/` background.
+// It scans specs, stencils, skills and weaver, shed and loom Go strings, not test files.
 
 package main
 

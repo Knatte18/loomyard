@@ -1,7 +1,7 @@
 # Threat model
 
 What lym defends against, what it does not, and which risks are accepted.
-The rules themselves stand in the places this page links to.
+The rules themselves stand in the places this page names.
 
 lym runs as one user on machines that user owns, and everything running as that user counts as inside.
 Its agents are trusted to mean well and expected to make mistakes.
@@ -64,15 +64,17 @@ Its agents are trusted to mean well and expected to make mistakes.
   one by an account the hub does not trust comes as data, with the author named (`internal/loomcli/prcomments.go`),
   and a raw `gh` read of comments is refused there (`internal/shellguard/publish.go`).
 - Mail from another hub or machine carries authority only when it comes from an orch the operator trusts,
-  and is otherwise marked as data: [PATTERN-agent-addressing](../pattern/PATTERN-agent-addressing.md).
+  and is otherwise marked as data: Mail across hubs and Mail across machines in `internal/creelengine/doc.go`.
 - In Slack, only the operator's own messages reach an orch as the operator's words: `internal/slackengine`.
 - A web page of another site cannot act through the hub view: [Trust boundary](guides/hub-view.md#trust-boundary).
 
 **Machines that are not approved peers**
 
-- Only the operator opts a machine in, and every connection proves its key: [PATTERN-peer-join](../pattern/PATTERN-peer-join.md).
-- A peer's test run is confined on the machine that runs it: [PATTERN-gate-farm](../pattern/PATTERN-gate-farm.md).
-- Another machine's lym installs only as a signed, newer release: [PATTERN-lym-release](../pattern/PATTERN-lym-release.md).
+- Only the operator opts a machine in, and every connection proves its key:
+  `lymnet/peerengine/doc.go`, `lymnet/peerservice/doc.go`.
+- A peer's test run is confined on the machine that runs it: `lymnet/farmserve/doc.go`.
+- Another machine's lym installs only as a signed, newer release:
+  `lymnet/lymrelease/doc.go`, `lymnet/peerservice/doc.go`.
 
 ## What it does not defend against
 
@@ -125,7 +127,7 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
   since an agent runs as the same user ([Deploying from Slack](guides/slack-app.md#deploying-from-slack)).
 - **The word of a relay.**
   Two machines linked through a relay trust it for who the other one is
-  ([Linking through a relay](../pattern/PATTERN-peer-join.md#linking-through-a-relay)).
+  (Through a relay in `lymnet/peerservice/doc.go`).
 - **Readable files on an own-user farm.**
   A peer's run can read files outside the user's home that every user may read,
   and the mode confines the runs, not the server (Own-user mode in `lymnet/farmserve/doc.go`).
@@ -175,13 +177,13 @@ their number is bounded now, and the item says what is left.
   It reads the commits origin lacks, whatever remote the push names,
   so what a private origin holds can be pushed by hand to a public second remote unchecked.
   A `git push` around the shell guard, such as one in a script file, or one in the operator's own shell, passes no check
-  ([PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md)).
+  (`internal/shellguard/doc.go`).
 - **Peers behind a Windows port proxy.**
   In WSL without its own Tailscale, lym cannot tell who connects.
   An unknown caller gets no link, but learns what the greeting holds:
   the machine's name, its key for the name the caller gave and the release key it trusts.
   Many such callers can push out the key made for a machine not yet learned, which may then have to be linked anew,
   but never a known peer's
-  ([The WSL bound](../pattern/PATTERN-peer-join.md#the-wsl-bound)).
+  (`lymnet/peerengine/pending.go`).
   Key files that callers which proved a key left before the bound existed carry no mark,
   so they stay and are not counted.

@@ -44,7 +44,8 @@ shuttle            runs one agent for any of these, from its prompt to its outpu
 7. **Small parts, built on each other.** What modules share lies in small packages below them.
 8. **Your project stays clean.** What `lym` writes for itself never ends up in your project's branches.
 
-The rules that keep the code this way are in [PATTERN.md](../../PATTERN.md).
+The rules that keep the code this way are the PATTERN entries, which `heddle` keeps outside this repository.
+Each worktree of the hub gets them in `PATTERN.local.md`, and `lym heddle list` names them.
 
 ## Modules
 
@@ -134,7 +135,7 @@ A **hub** is a folder with your project's worktrees and their records side by si
 - **A module's facts go in its package doc comment, never on this page.** That covers what it does, how and why.
   This page changes only when the architecture does, or when a module comes, goes or changes its purpose.
 - **A design for something not yet built** lives in its board entry. The task that builds it moves it to the doc comment.
-- **A rule across packages** goes in `PATTERN.md`, and a format several modules read goes in `contracts/specs/`.
+- **A rule across packages** goes in a PATTERN entry, and a format several modules read goes in `contracts/specs/`.
   Both stay after the work has landed.
 - **Every document has a folder.** The root of `docs/` holds only the threat model, `security.md`.
 - **A figure is part of the change.** A change that makes one wrong corrects it and its alt text in the same commit.
