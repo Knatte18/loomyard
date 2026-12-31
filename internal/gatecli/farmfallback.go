@@ -19,7 +19,8 @@ func (e *execution) finalizePrefersFarm() bool {
 		(e.placeOn == beamsetting.GateHostAuto || e.placeOn == beamsetting.GateHostFarmFirst)
 }
 
-// peerWait returns the time already waited for peers that counts against the bound of the next run, which adds to it.
+// peerWait returns the time already waited that counts against the bound of the next run, which adds to it:
+// waits for peers, and waits on a farm that held new runs back.
 // The runs of a finalize call that prefers the farm share one, and every other run has its own.
 func (e *execution) peerWait() *time.Duration {
 	if e.finalizePrefersFarm() {

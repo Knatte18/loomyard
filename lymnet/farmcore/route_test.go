@@ -121,6 +121,27 @@ func TestPickMachine(t *testing.T) {
 		{"FarmFirstTakesTheFirstPeerWithFreeSlots",
 			farmcore.PickFacts{Local: true, FarmFirst: true, Peers: []farmcore.Finish{finish("septim", 10, false), finish("osl46", 500, true)}},
 			farmcore.Pick{Peer: "osl46", Finish: 500 * second, FarmFirst: true}},
+		{"FarmFirstQueuesOnAFullPeerWhoseSlotsComeFreeBeforeTheFinishHere",
+			farmcore.PickFacts{Local: true, LocalFinish: 39 * second, FarmFirst: true, Peers: []farmcore.Finish{{Peer: "septim", Finish: 73 * second, SlotWait: 33 * second}}},
+			farmcore.Pick{Peer: "septim", Finish: 73 * second, WaitDecided: true}},
+		{"FarmFirstRunsHereWhenItFinishesBeforeTheSlotsOfAFullPeerComeFree",
+			farmcore.PickFacts{Local: true, LocalFinish: 35 * second, FarmFirst: true, Peers: []farmcore.Finish{{Peer: "septim", Finish: 98 * second, SlotWait: 58 * second}}},
+			farmcore.Pick{Here: true, Peer: "septim", Finish: 98 * second, WaitDecided: true}},
+		{"FarmFirstWeighsTheFinishesOfAHeldPeer",
+			farmcore.PickFacts{Local: true, LocalFinish: 39 * second, FarmFirst: true, Peers: []farmcore.Finish{{Peer: "septim", Finish: 73 * second, SlotWait: 33 * second, Held: true}}},
+			farmcore.Pick{Here: true, Peer: "septim", Finish: 73 * second}},
+		{"FarmFirstQueuesOnTheSoonestSlotThoughAnotherPeerFinishesEarlier",
+			farmcore.PickFacts{Local: true, LocalFinish: 50 * second, FarmFirst: true, Peers: []farmcore.Finish{
+				{Peer: "septim", Finish: 100 * second, SlotWait: 10 * second}, {Peer: "osl46", Finish: 80 * second, SlotWait: 70 * second}}},
+			farmcore.Pick{Peer: "septim", Finish: 100 * second, WaitDecided: true}},
+		{"FarmFirstStaysOnTheSoonestSlotWhileTheFinishHereIsBeforeTheOtherPeersSlot",
+			farmcore.PickFacts{Local: true, LocalFinish: 65 * second, FarmFirst: true, WaitingOnPeer: true, Waiting: "septim", Peers: []farmcore.Finish{
+				{Peer: "septim", Finish: 100 * second, SlotWait: 10 * second}, {Peer: "osl46", Finish: 80 * second, SlotWait: 70 * second}}},
+			farmcore.Pick{Peer: "septim", Finish: 100 * second, WaitDecided: true}},
+		{"FarmFirstQueuesOnAFullPeerThoughAHeldOneFinishesEarlier",
+			farmcore.PickFacts{Local: true, LocalFinish: 39 * second, FarmFirst: true, Peers: []farmcore.Finish{
+				{Peer: "septim", Finish: 40 * second, Held: true}, {Peer: "osl46", Finish: 73 * second, SlotWait: 33 * second}}},
+			farmcore.Pick{Peer: "osl46", Finish: 73 * second, WaitDecided: true}},
 		{"NoPeerLeavesThisMachine", farmcore.PickFacts{Local: true}, farmcore.Pick{Here: true}},
 	}
 	for _, tt := range tests {

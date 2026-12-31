@@ -8,6 +8,7 @@
 // It decides the way a tier run goes among this machine and the hub's connected peers:
 // weighed among the candidates, waiting for an expected peer, here, or failing when its row is kept off this machine.
 // It picks the candidate a run waits on from their expected finishes.
+// A farm-first run is weighed by its finish here against its wait for a peer's slots instead.
 // The order of the machine names breaks a tie inside the move margin.
 // Keep-off never lifts a bar, so a barred tier of a kept-off row runs here.
 // It runs no git, starts no process, touches no filesystem and takes no lock.

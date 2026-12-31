@@ -343,7 +343,8 @@ Settings in the hub's gate config:
 - `local`: your machine;
 - `farm`: a farm, failing when none can take the run;
   a run that no farm could take, as with the farm off, still runs on your machine;
-- `farm-first`: a farm whenever it has a free slot.
+- `farm-first`: a farm, waiting for a slot while it is full;
+  your machine only when the run is expected to finish there before that slot comes free, or when no farm takes runs.
 
 Upkeep and finalize gate calls prefer the farm.
 Tests that skip on the farm for a program or host capability it lacks are run again on your machine,

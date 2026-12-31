@@ -214,6 +214,9 @@ func TestAwaitPeers(t *testing.T) {
 				t.Errorf("awaitPeers() left %v spent of %v before; want it to grow: %v", spent, tt.spentBefore, tt.wantWaited)
 			}
 			err := farms[0].err
+			if counted := spent - tt.spentBefore; farms[0].waitedBefore != counted {
+				t.Errorf("awaitPeers() counted %v against the farm's hold; want the %v it waited", farms[0].waitedBefore, counted)
+			}
 			if waited != tt.wantWaited || decision.Route != tt.wantRoute || farms[0].view.machine != tt.wantMachine ||
 				(err == nil) != (tt.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) || restarted.Load() != tt.wantRestart {
 				t.Errorf("awaitPeers() = route %d, farm %q, waited %v, %v, restarted %v; want route %d, farm %q, waited %v, an error holding %q and restarted %v",
@@ -449,6 +452,59 @@ func keptHereByTheWeighing(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
 		farm:    func() (farmView, error) { return farmView{machine: "septim", queue: busy}, nil },
 		request: func() (farmLease, error) { return nil, errors.New("the run never asks the farm") },
 	}
+}
+
+// queuedLeaser is a farmLeaser whose request waits until it is cancelled, and whose farm the test scripts.
+type queuedLeaser struct {
+	farm  func(asked bool) (farmView, error)
+	asked atomic.Bool
+}
+
+// Farm implements farmLeaser.
+func (l *queuedLeaser) Farm() (farmView, error) { return l.farm(l.asked.Load()) }
+
+// Request implements farmLeaser.
+func (l *queuedLeaser) Request(ctx context.Context, _ farmwire.LeaseRequest) (farmLease, error) {
+	l.asked.Store(true)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// downWhileQueued arranges a farm whose one slot is held, and which goes down once the run queues there.
+func downWhileQueued(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
+	weighedAt := time.Unix(1_700_000_000, 0)
+	e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
+	e.choiceClock = func() time.Time { return weighedAt }
+	e.farmLeaser = &queuedLeaser{farm: func(asked bool) (farmView, error) {
+		if asked {
+			return farmView{}, errors.New("no farm is connected to the farm listener")
+		}
+		return farmView{machine: "septim", queue: farmwire.QueueReport{Slots: 1, Holders: []farmwire.QueueHolder{{Slots: 1, Since: weighedAt}}}}, nil
+	}}
+}
+
+// heldWhileQueued arranges an idle farm that holds new runs back without end, on a clock that gains a second a reading.
+func heldWhileQueued(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
+	var readings atomic.Int64
+	e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
+	e.choiceClock = func() time.Time { return time.Unix(1_700_000_000+readings.Add(1), 0) }
+	e.farmLeaser = &queuedLeaser{farm: func(bool) (farmView, error) {
+		return farmView{machine: "septim", queue: farmwire.QueueReport{Slots: 1, Hold: "trim"}}, nil
+	}}
+}
+
+// finalizeOnAHeldFarm arranges a finalize call on the farm of heldWhileQueued.
+func finalizeOnAHeldFarm(t *testing.T, e *execution, requests *[2]atomic.Int32) {
+	heldWhileQueued(t, e, requests)
+	e.request.gate = gateslot.FinalizeGateKey
+}
+
+// finalizeOnAHeldFarmWithItsWaitSpent arranges a finalize call on a held farm and a clock that stands still.
+// The call's earlier runs waited for peers as long as it may.
+func finalizeOnAHeldFarmWithItsWaitSpent(t *testing.T, e *execution, requests *[2]atomic.Int32) {
+	finalizeOnAHeldFarm(t, e, requests)
+	e.choiceClock = func() time.Time { return time.Unix(1_700_000_000, 0) }
+	e.waitedForPeers = farmcore.FarmFirstWait
 }
 
 // barredFromTheFarm arranges a run whose config bars the farm.
@@ -702,6 +758,37 @@ func TestPlacement(t *testing.T) {
 					t.Errorf("placement choice = %+v; want a local pick over a farm wait of 600 s on septim, its one holder and one local slot", choice)
 				}
 			}},
+		{name: "AFarmFirstRunKeptHereNamesItsFinishHereAndItsWaitForASlot", call: callPlaceRun, tier: 1, placeOn: beamsetting.GateHostFarmFirst,
+			arrange:  keptHereByTheWeighing,
+			wantHeld: true, wantCause: "expects it to finish here in 0s, from a run of 0s after a wait of 0s, and a slot of the farm septim in 10m0s",
+			wantLine: "tier1 runs on this machine, not the farm: no connected peer has free slots for it"},
+		{name: "AFarmFirstRunQueuedOnAFullFarmRunsHereOnceTheFarmGoesDown", call: callPlaceRun, tier: 1, placeOn: beamsetting.GateHostFarmFirst,
+			arrange:  downWhileQueued,
+			wantHeld: true, wantCause: "the farm is no longer up",
+			wantLine: "tier1 waits for a slot of the farm septim, expected in 0s; it would finish here in 0s"},
+		{name: "AFarmFirstRunQueuedOnAHeldFarmRunsHereOnceTheHoldHasLasted", call: callPlaceRun, tier: 1, placeOn: beamsetting.GateHostFarmFirst,
+			arrange:  heldWhileQueued,
+			wantHeld: true, wantCause: "the farm septim holds new runs back: trim",
+			wantLine: "tier1 moves its wait to this machine, since the farm septim holds new runs back: trim",
+			also: func(t *testing.T, _ *execution, _ placement, stderr string) {
+				const queued = "it would finish here in 0s; the farm holds new runs back: trim"
+				if !strings.Contains(stderr, queued) {
+					t.Errorf("placeRun() printed %q; want a line holding %q", stderr, queued)
+				}
+			}},
+		{name: "AFinalizeRunCountsItsWaitOnAHeldFarmAgainstTheCallsBound", call: callPlaceRun, tier: 1, placeOn: beamsetting.GateHostAuto,
+			arrange:  finalizeOnAHeldFarm,
+			wantHeld: true, wantCause: "the farm septim holds new runs back: trim",
+			wantLine: "tier1 moves its wait to this machine",
+			also: func(t *testing.T, e *execution, _ placement, _ string) {
+				if e.waitedForPeers < time.Minute {
+					t.Errorf("waitedForPeers = %v; want the wait under the hold counted", e.waitedForPeers)
+				}
+			}},
+		{name: "AFinalizeRunSkipsAHeldFarmOnceTheCallsEarlierRunsSpentTheWait", call: callPlaceRun, tier: 1, placeOn: beamsetting.GateHostAuto,
+			arrange:   finalizeOnAHeldFarmWithItsWaitSpent,
+			wantCause: "after a wait of 2m0s for a peer: the farm septim holds new runs back: trim",
+			wantLine:  "tier1 runs on this machine, not the farm"},
 		{name: "ATierKeptOffTheFarmUnderAFarmHostSaysWhy", call: callPlaceRun,
 			arrange: barredFromTheFarm(false, beamsetting.GateHostFarm, ""), tier: 6, keptOffFarm: true,
 			wantCause: "gate.tiers.tier6.farm is false", wantLine: "runs on this machine, not the farm: gate.tiers.tier6.farm is false"},
@@ -804,7 +891,7 @@ func TestPlacement(t *testing.T) {
 				}
 			case callPlaced:
 				choice := &gateslot.ChoiceRecord{Machine: tt.picked, FarmHost: "septim"}
-				got = e.placed(machineGrant{local: &gateslot.Lease{}}, peerFarm{}, choice, tt.farmUp, 0)
+				got = e.placed(machineGrant{local: &gateslot.Lease{}}, peerFarm{}, choice, tt.farmUp, farmHold{}, 0)
 				if got.local == nil || got.cause != tt.wantCause || got.choice != choice {
 					t.Errorf("placed() = %+v; want the local lease, cause %q and the weighing kept", got, tt.wantCause)
 				}

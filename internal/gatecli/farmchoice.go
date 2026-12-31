@@ -68,6 +68,20 @@ type peerFarm struct {
 	view farmView
 	// err is why the farm takes no run now, nil while it is up.
 	err error
+	// heldSince is when the run first read the hold its farm's queue report now names, zero while it names none.
+	heldSince time.Time
+	// waitedBefore is the wait counted against the run's bound that the hold read since heldSince does not cover.
+	waitedBefore time.Duration
+}
+
+// farmHold names a farm whose hold moved a run off it and the hold's reason, the zero farmHold for none.
+type farmHold struct {
+	machine, reason string
+}
+
+// String returns the clause that says the farm holds new runs back, and why.
+func (h farmHold) String() string {
+	return fmt.Sprintf("the farm %s holds new runs back: %s", h.machine, h.reason)
 }
 
 // farmRefusal is the refusal cause a connected farm reports, with when it first reported it.
@@ -97,6 +111,8 @@ type machineWait struct {
 	waitPath string
 	// started is when the wait began.
 	started time.Time
+	// begun is when the wait began by the clock a farm's hold is timed by.
+	begun time.Time
 	// choice is the chooser's answer that started the wait.
 	choice gateslot.Choice
 	// record is the weighing that picked this wait.
@@ -121,12 +137,16 @@ func (g machineGrant) granted() bool {
 
 // placeTier waits for run's slots on the machine expected to finish it first, and returns where the run got them.
 // failed names the peers whose farms already failed the run, each with its cause, and gains the peers that fail it here.
-// spent holds the earlier waits for peers that count against the run's bound, and gains those made here.
+// spent holds the earlier waits that count against the run's bound, and gains those made here:
+// waits for peers, and waits on a farm that holds new runs back.
 // A placement with neither slots nor an exit code leaves the run to take slots on this machine, with nothing held.
 // A run whose dependencies cannot be sent gets such a placement,
 // or an exit code when this machine is no candidate for it and its request is within the frame cap.
 func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time.Duration) placement {
 	farms := e.peerFarms(run)
+	for i := range farms {
+		farms[i].waitedBefore = *spent
+	}
 	failedAt := map[string]time.Time{}
 	decision, _ := e.awaitPeers(run, farms, failed, spent)
 	switch {
@@ -154,8 +174,10 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 
 	var current *machineWait
 	var last *gateslot.ChoiceRecord
+	// leftHold is the hold of the farm the run's wait last left, when that hold moved it.
+	var leftHold farmHold
 	place := func(grant machineGrant, choice *gateslot.ChoiceRecord, farm peerFarm) placement {
-		return e.placed(grant, farm, choice, len(decision.Candidates) > 0, *spent)
+		return e.placed(grant, farm, choice, len(decision.Candidates) > 0, leftHold, *spent)
 	}
 	for {
 		if current != nil && current.machine == gateslot.MachineFarm && !e.farmThrottle(current.farm.peer).on() {
@@ -178,14 +200,22 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 			if weighed && (moved || lacksSlot) {
 				if current != nil {
 					// A grant that beat the move belongs to the wait it came from, so that wait's own weighing is its record.
-					if left := e.endWait(current); left.granted() {
+					left := e.endWait(current)
+					e.countHeldWait(farms, current, spent)
+					if left.granted() {
 						return place(left, current.record, current.farm)
 					}
 					if moved {
-						printLine(e.request.stderr, moveLine(run, choice, current.farm.view.machine, len(decision.Candidates) > 0, e.placeOn == beamsetting.GateHostFarm))
+						if current.machine == gateslot.MachineFarm {
+							leftHold = e.holdThatMoves(run, farmNamed(farms, current.farm.peer))
+						}
+						printLine(e.request.stderr, moveLine(run, choice, current.farm.view.machine, len(decision.Candidates) > 0, e.placeOn == beamsetting.GateHostFarm,
+							leftHold))
 					} else {
 						logger.Info("gate test: the farm machine is now throttled, so the run asks the farm again", "tier", runLabel(run), "machine", current.farm.view.machine)
 					}
+				} else if e.farmFirst() && decision.LocalCandidate && choice.Machine == gateslot.MachineFarm && !choice.FarmFirst && record.LocalUnread == "" {
+					printLine(e.request.stderr, queueLine(run, choice, farmNamed(farms, choice.Peer).view.queue.Hold))
 				}
 				throttle := activeThrottle{}
 				if choice.Machine == gateslot.MachineFarm {
@@ -203,6 +233,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 		case grant := <-done:
 			started, farm := current.started, current.farm
 			e.removeWait(current)
+			e.countHeldWait(farms, current, spent)
 			if !grant.fromFarm || grant.granted() || e.ctx.Err() != nil {
 				return place(grant, last, farm)
 			}
@@ -231,7 +262,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 				e.namePassedOver(run, farms, decision)
 			}
 		case <-ticker.C:
-			readFarms(farms)
+			readFarms(farms, e.choiceNow())
 			e.startPendingListener(run, farms)
 			keep := ""
 			if current != nil && current.machine == gateslot.MachineFarm {
@@ -241,7 +272,9 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 			decision = e.decideRoute(run, farms, failed, keep, 0)
 			if decision.Route == farmcore.RouteFail {
 				if current != nil {
-					if left := e.endWait(current); left.granted() {
+					left := e.endWait(current)
+					e.countHeldWait(farms, current, spent)
+					if left.granted() {
 						return place(left, current.record, current.farm)
 					}
 				}
@@ -377,7 +410,7 @@ func (e *execution) lostBriefly(run tierRun, farms []peerFarm, peer string, star
 			return false
 		case <-ticker.C:
 		}
-		readFarms(farms)
+		readFarms(farms, e.choiceNow())
 		if briefly(false) {
 			return true
 		}
@@ -455,16 +488,22 @@ func (e *execution) peerFarms(run tierRun) []peerFarm {
 			farms = append(farms, peerFarm{peer: live.Name, leaser: leaser})
 		}
 	}
-	readFarms(farms)
+	readFarms(farms, e.choiceNow())
 	return farms
 }
 
-// readFarms reads every farm of farms again, keeping each one's last up view.
-func readFarms(farms []peerFarm) {
+// readFarms reads every farm of farms again at now, keeping each one's last up view.
+func readFarms(farms []peerFarm, now time.Time) {
 	for i := range farms {
 		view, err := farms[i].leaser.Farm()
 		if err == nil {
 			farms[i].view = view
+			switch {
+			case view.queue.Hold == "":
+				farms[i].heldSince = time.Time{}
+			case farms[i].heldSince.IsZero():
+				farms[i].heldSince = now
+			}
 		}
 		farms[i].err = err
 	}
@@ -496,6 +535,7 @@ func candidateFarms(farms []peerFarm, decision farmcore.RouteDecision) []peerFar
 // An update's or deploy's refusal has farmcore.FarmFirstWait instead.
 // In a run with no local candidate, bar to the release gate, it has farmcore.ReleaseWait.
 // So has a lack of only this machine's own release while a deploy here installs and signs, bar to the release gate.
+// A farm that has held new runs back for too long, as heldTooLong says, counts the same.
 // A listener that is draining or not yet running counts as a peer expected to connect.
 // A run with no local candidate waits for such a peer.
 // So does a farm-first run while waited, the wait for peers counted against its bound, is under farmcore.FarmFirstWait.
@@ -507,6 +547,8 @@ func (e *execution) decideRoute(run tierRun, farms []peerFarm, failed map[string
 		standing := farmcore.PeerStanding{Name: farm.peer, Failed: failed[farm.peer] != ""}
 		var refusal *farmRefusal
 		switch {
+		case e.heldTooLong(run, farm):
+			standing.Refused, standing.RefusedPastGrace = true, true
 		case farm.err == nil, keep != "" && farm.peer == keep &&
 			(errors.Is(farm.err, errFarmExpected) || e.farmFirst() && errors.Is(farm.err, errListenerPending)):
 			standing.Up = true
@@ -542,6 +584,50 @@ func (e *execution) decideRoute(run tierRun, farms []peerFarm, failed map[string
 	return farmcore.DecideRoute(facts)
 }
 
+// heldTooLong reports whether farm's hold has used up what the run's other waits left of farmcore.FarmFirstWait.
+// The hold counts from when the run first read it.
+// It reports so only for a farm-first run that this machine may run, so no hold keeps such a run waiting without end.
+func (e *execution) heldTooLong(run tierRun, farm peerFarm) bool {
+	return farm.err == nil && !farm.heldSince.IsZero() && e.farmFirst() && !e.noLocalCandidate(run) &&
+		farm.waitedBefore+e.choiceNow().Sub(farm.heldSince) >= farmcore.FarmFirstWait
+}
+
+// holdThatMoves returns farm's hold when it has held new runs back too long for run.
+func (e *execution) holdThatMoves(run tierRun, farm peerFarm) farmHold {
+	if !e.heldTooLong(run, farm) {
+		return farmHold{}
+	}
+	return farmHold{machine: farm.view.machine, reason: farm.view.queue.Hold}
+}
+
+// countHeldWait adds to spent the time the ended wait lasted under a hold of the farm it was on, as farms reads it now.
+func (e *execution) countHeldWait(farms []peerFarm, wait *machineWait, spent *time.Duration) {
+	if wait.machine != gateslot.MachineFarm {
+		return
+	}
+	since := farmNamed(farms, wait.farm.peer).heldSince
+	if since.IsZero() {
+		return
+	}
+	if wait.begun.After(since) {
+		since = wait.begun
+	}
+	countWait(farms, since, e.choiceNow().Sub(since), spent)
+}
+
+// countWait counts waited, a wait that began at began, against the run's bound.
+// It adds the whole of it to spent, and to each farm of farms the part that the farm's hold does not cover.
+func countWait(farms []peerFarm, began time.Time, waited time.Duration, spent *time.Duration) {
+	*spent += waited
+	for i := range farms {
+		uncovered := waited
+		if since := farms[i].heldSince; !since.IsZero() {
+			uncovered = min(waited, max(since.Sub(began), 0))
+		}
+		farms[i].waitedBefore += uncovered
+	}
+}
+
 // waitsOutRelease reports whether the call waits up to farmcore.ReleaseWait for a peer that refusal keeps from it.
 // It does when the refusal's one lack is this machine's own release and a deploy here is installing and signing.
 // The release gate call that release waits on does not.
@@ -560,7 +646,7 @@ func (e *execution) farmPinned() bool {
 // A run with no local candidate waits.
 // So does a farm-first run, until the waits counted against its bound add up to farmcore.FarmFirstWait.
 // spent holds the earlier waits that count against that bound and gains this one.
-// Time queued for slots counts in neither.
+// Time queued for slots does not count here.
 // So a peer that is down costs any other run with this machine as a candidate no wait.
 // Before it waits it prints one line naming run and each peer's cause, which names why a draining listener drains.
 // While it waits, a listener whose drain has ended is started again.
@@ -568,7 +654,7 @@ func (e *execution) farmPinned() bool {
 // It also ends when the listener's start fails, with that failure as the cause.
 // waited reports whether it waited; a cancelled call ends the wait.
 func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]string, spent *time.Duration) (decision farmcore.RouteDecision, waited bool) {
-	readFarms(farms)
+	readFarms(farms, e.choiceNow())
 	decision = e.decideRoute(run, farms, failed, "", *spent)
 	if decision.Route != farmcore.RouteWait {
 		return decision, false
@@ -576,15 +662,15 @@ func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]
 	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits for a linked peer that can take it: %s", runLabel(run), farmsCause(farms, failed)))
 	ticker := time.NewTicker(e.choiceEvery())
 	defer ticker.Stop()
-	started := time.Now()
-	defer func() { *spent += time.Since(started) }()
+	started, began := time.Now(), e.choiceNow()
+	defer func() { countWait(farms, began, time.Since(started), spent) }()
 	for decision.Route == farmcore.RouteWait {
 		select {
 		case <-e.ctx.Done():
 			return decision, true
 		case <-ticker.C:
 		}
-		readFarms(farms)
+		readFarms(farms, e.choiceNow())
 		e.startPendingListener(run, farms)
 		decision = e.decideRoute(run, farms, failed, "", *spent+time.Since(started))
 	}
@@ -617,12 +703,17 @@ func (e *execution) startPendingListener(run tierRun, farms []peerFarm) {
 
 // farmsCause returns why the farms take no run now: the one farm's cause, or each peer's named.
 // A peer in failed, which already failed the run, has its cause there.
+// A farm that is up and holds new runs back has the hold as its cause.
 func farmsCause(farms []peerFarm, failed map[string]string) string {
 	var causes []string
 	for _, farm := range farms {
 		cause := failed[farm.peer]
-		if cause == "" && farm.err != nil {
+		switch {
+		case cause != "":
+		case farm.err != nil:
 			cause = farm.err.Error()
+		case farm.view.queue.Hold != "":
+			cause = farmHold{machine: farm.view.machine, reason: farm.view.queue.Hold}.String()
 		}
 		switch {
 		case cause == "":
@@ -695,6 +786,7 @@ func (e *execution) choiceEvery() time.Duration {
 // For a run with this machine barred, an unreadable pool still lets the peers be weighed, and the record names the cause.
 // A call whose host is farm pins the run to a peer while one is up.
 // A tier run of a call that places farm-first goes to the first peer with free slots for it.
+// With none free, it goes here only when it is expected to finish here before its slots on a peer come free.
 // Under a throttle on a peer the report of that peer weighs as the throttle's one slot.
 func (e *execution) weighMachines(run tierRun, history placementHistory, farms []peerFarm, localBarred bool,
 	current *machineWait) (gateslot.Choice, gateslot.ChoiceRecord, bool) {
@@ -764,7 +856,10 @@ func (e *execution) localQueue() (gateslot.LocalQueue, error) {
 // Under throttle it first waits for this machine's one slot on the farm machine.
 func (e *execution) startWait(run tierRun, choice gateslot.Choice, farm peerFarm, dependencies []farmwire.Dependency, throttle activeThrottle) *machineWait {
 	ctx, cancel := context.WithCancel(e.ctx)
-	wait := &machineWait{machine: choice.Machine, cancel: cancel, done: make(chan machineGrant, 1), started: time.Now(), choice: choice, throttled: throttle.on()}
+	wait := &machineWait{
+		machine: choice.Machine, cancel: cancel, done: make(chan machineGrant, 1), started: time.Now(), begun: e.choiceNow(),
+		choice: choice, throttled: throttle.on(),
+	}
 	tier := tierName(run.number)
 	site := tierSite(e.request, tier)
 	host := ""
@@ -816,14 +911,16 @@ func (e *execution) removeWait(wait *machineWait) {
 
 // placed returns the placement a wait's end gives, with the peer, machine name and thread count of the farm names.
 // The placement keeps choice, the weighing that placed the run.
-// A local grant comes with the cause that the farm is no longer up when farmUp is false or choice picked the farm.
+// A local grant comes with the cause that the farm is no longer up when farmUp is false or choice picked the farm,
+// or names hold when it is set.
 // Otherwise a local grant of a farm-first run names as its cause that no peer had free slots.
 // That cause also names the figures choice compared.
 // A failed farm request gives its cause, and a failed local acquire the exit code of its refusal.
 // Either gives exit code 1 once the call is cancelled.
 // waited is the wait for peers that counts against the run's bound.
 // The cause of a farm-first run whose farm went down names it.
-func (e *execution) placed(grant machineGrant, farm peerFarm, choice *gateslot.ChoiceRecord, farmUp bool, waited time.Duration) placement {
+func (e *execution) placed(grant machineGrant, farm peerFarm, choice *gateslot.ChoiceRecord, farmUp bool, hold farmHold,
+	waited time.Duration) placement {
 	switch {
 	case grant.granted():
 		granted := placement{
@@ -832,7 +929,11 @@ func (e *execution) placed(grant machineGrant, farm peerFarm, choice *gateslot.C
 		switch {
 		case grant.local == nil || choice == nil:
 		case !farmUp || choice.Machine == gateslot.MachineFarm.String():
-			granted.cause = e.goneCause("the farm is no longer up", waited)
+			gone := "the farm is no longer up"
+			if hold != (farmHold{}) {
+				gone = hold.String()
+			}
+			granted.cause = e.goneCause(gone, waited)
 		case e.farmFirst():
 			granted.cause = "no connected peer has free slots for it, and " + localPickCause(choice)
 		}
@@ -843,64 +944,4 @@ func (e *execution) placed(grant machineGrant, farm peerFarm, choice *gateslot.C
 		return placement{cause: grant.err.Error(), choice: choice}
 	}
 	return placement{code: output.Err(e.out, fmt.Sprintf("gate test: cannot acquire a gate slot: %v; way forward: re-run the same command", grant.err))}
-}
-
-// moveLine renders the line that says a tier run's wait moves to the machine choice names.
-// fromFarm is the farm machine the run leaves, empty when it leaves this machine.
-// farmUp false says the move is the farms' going down, which weighed no finish.
-// pinned says the call's host is the farm, so a move to the farm weighed no finish either.
-// Nor does a move a farm-first run makes to a farm's free slots.
-func moveLine(run tierRun, choice gateslot.Choice, fromFarm string, farmUp, pinned bool) string {
-	if !farmUp {
-		return fmt.Sprintf("gate test: %s moves its wait to this machine, since the farm %s is no longer up", runLabel(run), fromFarm)
-	}
-	if fromFarm != "" && choice.Machine == gateslot.MachineFarm {
-		return fmt.Sprintf("gate test: %s moves its wait from the farm %s to the farm %s, which is expected to finish it in %s",
-			runLabel(run), fromFarm, choice.FarmHost, choice.FarmFinish.Round(time.Second))
-	}
-	if pinned && choice.Machine == gateslot.MachineFarm {
-		return fmt.Sprintf("gate test: %s moves its wait from this machine back to the farm %s, which is up again, since the call's host is farm",
-			runLabel(run), choice.FarmHost)
-	}
-	if choice.FarmFirst {
-		return fmt.Sprintf("gate test: %s moves its wait from this machine to the farm %s, which has free slots for it, since the call prefers the farm",
-			runLabel(run), choice.FarmHost)
-	}
-	to, from, finish, left := "this machine", "the farm "+fromFarm, choice.LocalFinish, choice.FarmFinish
-	if choice.Machine == gateslot.MachineFarm {
-		to, from, finish, left = "the farm "+choice.FarmHost, "this machine", choice.FarmFinish, choice.LocalFinish
-	}
-	return fmt.Sprintf("gate test: %s moves its wait from %s to %s, which is expected to finish it in %s instead of %s",
-		runLabel(run), from, to, finish.Round(time.Second), left.Round(time.Second))
-}
-
-// stayLine renders the line that says run takes slots on this machine and not the farm, for cause.
-func stayLine(run tierRun, cause string) string {
-	return fmt.Sprintf("gate test: %s runs on this machine, not the farm: %s", runLabel(run), cause)
-}
-
-// localPickLine renders the line that says the machine choice keeps run on this machine, with the figures it compared.
-func localPickLine(run tierRun, choice *gateslot.ChoiceRecord) string {
-	return stayLine(run, localPickCause(choice))
-}
-
-// localPickCause returns why the machine choice keeps a run on this machine, naming the figures it compared.
-// A run that already waited here and stayed though the farm's finish was lower says the farm was not a tenth ahead.
-func localPickCause(choice *gateslot.ChoiceRecord) string {
-	if choice.FarmWaitSec >= gateslot.NoSlotWait.Seconds() {
-		return fmt.Sprintf("the farm %s has no slot for this hub's peer now", choice.FarmHost)
-	}
-	cause := fmt.Sprintf("the machine choice expects it to finish here in %s and on the farm %s in %s, "+
-		"from a run of %s after a wait of %s here and a run of %s after a wait of %s there",
-		roundedSeconds(choice.LocalFinishSec), choice.FarmHost, roundedSeconds(choice.FarmFinishSec),
-		roundedSeconds(choice.LocalRunSec), roundedSeconds(choice.LocalWaitSec), roundedSeconds(choice.FarmRunSec), roundedSeconds(choice.FarmWaitSec))
-	if choice.Waiting == gateslot.MachineLocal.String() && choice.FarmFinishSec < choice.LocalFinishSec {
-		cause += "; the wait stayed here since the farm was not a tenth ahead"
-	}
-	return cause
-}
-
-// roundedSeconds returns seconds as a duration rounded to the second.
-func roundedSeconds(seconds float64) time.Duration {
-	return time.Duration(seconds * float64(time.Second)).Round(time.Second)
 }

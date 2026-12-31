@@ -163,8 +163,12 @@ type Finish struct {
 	Peer string
 	// Finish is the run's expected finish there, counted from the weighing.
 	Finish time.Duration
+	// SlotWait is the part of Finish the run is expected to wait for its slots.
+	SlotWait time.Duration
 	// FreeSlots says the peer's last report shows as many free slots as the run asks for.
 	FreeSlots bool
+	// Held says the peer holds new runs back, so more than busy slots keeps the run waiting there.
+	Held bool
 }
 
 // PickFacts are the facts that decide where a tier run waits.
@@ -181,6 +185,7 @@ type PickFacts struct {
 	WaitingOnPeer bool
 	Waiting       string
 	// FarmFirst sends the run to the first peer with free slots for it, whatever the finishes.
+	// With none, it keeps the run off this machine unless the run would finish here before a peer's slots come free.
 	FarmFirst bool
 }
 
@@ -194,6 +199,8 @@ type Pick struct {
 	Finish time.Duration
 	// FarmFirst says the peer's free slots decided, not the finishes.
 	FarmFirst bool
+	// WaitDecided says the finish here was weighed against the wait for the peer's slots, not against its finish.
+	WaitDecided bool
 }
 
 // PickMachine returns where a tier run waits among this machine and the candidate peers.
@@ -202,6 +209,12 @@ type Pick struct {
 // A later peer takes it only by a finish earlier by at least MoveMargin, so a tie inside the margin goes by order.
 // Between that peer and this machine, a run that waits on one moves only to a finish earlier by MoveMargin.
 // A run that waits nowhere takes the earlier finish, the peer on a tie.
+// So does a farm-first run that is weighed against the slots of another peer than the one it waits on.
+// For a farm-first run the wait for the peer's slots stands in for the peer's finish there, unless the peer is held.
+// A farm-first run that would go here is weighed once more.
+// The second weighing takes the peer not held whose slots come free soonest.
+// It happens only when those slots come free sooner than the figure of the first weighing.
+// The same order and margin decide which peer comes soonest.
 func PickMachine(facts PickFacts) Pick {
 	if facts.FarmFirst {
 		for _, peer := range facts.Peers {
@@ -210,30 +223,60 @@ func PickMachine(facts PickFacts) Pick {
 			}
 		}
 	}
-	best := -1
-	if facts.WaitingOnPeer {
-		best = slices.IndexFunc(facts.Peers, func(peer Finish) bool { return peer.Peer == facts.Waiting })
-	}
-	for i, peer := range facts.Peers {
-		if best < 0 || i != best && movesTo(peer.Finish, facts.Peers[best].Finish) {
-			best = i
-		}
-	}
+	best := leadingPeer(facts, func(Finish) bool { return true }, func(peer Finish) time.Duration { return peer.Finish })
 	if best < 0 {
 		return Pick{Here: true}
 	}
-	chosen := facts.Peers[best]
-	pick := Pick{Peer: chosen.Peer, Finish: chosen.Finish}
+	pick := weighAgainstThisMachine(facts, facts.Peers[best])
+	if !facts.FarmFirst || !pick.Here {
+		return pick
+	}
+	soonest := leadingPeer(facts, func(peer Finish) bool { return !peer.Held }, func(peer Finish) time.Duration { return peer.SlotWait })
+	if soonest < 0 || facts.Peers[soonest].SlotWait >= figureThere(facts, facts.Peers[best]) {
+		return pick
+	}
+	return weighAgainstThisMachine(facts, facts.Peers[soonest])
+}
+
+// leadingPeer returns the index of the peer with the earliest figure among those eligible accepts, -1 when none is.
+// The peer the run waits on leads, or else the first in order.
+// Another takes the lead only by a figure earlier by at least MoveMargin.
+func leadingPeer(facts PickFacts, eligible func(Finish) bool, figure func(Finish) time.Duration) int {
+	best := -1
+	if facts.WaitingOnPeer {
+		best = slices.IndexFunc(facts.Peers, func(peer Finish) bool { return peer.Peer == facts.Waiting && eligible(peer) })
+	}
+	for i, peer := range facts.Peers {
+		if eligible(peer) && (best < 0 || i != best && movesTo(figure(peer), figure(facts.Peers[best]))) {
+			best = i
+		}
+	}
+	return best
+}
+
+// figureThere returns the figure of peer that the finish here is weighed against.
+func figureThere(facts PickFacts, peer Finish) time.Duration {
+	if facts.FarmFirst && !peer.Held {
+		return peer.SlotWait
+	}
+	return peer.Finish
+}
+
+// weighAgainstThisMachine returns where the run waits between this machine and peer.
+func weighAgainstThisMachine(facts PickFacts, peer Finish) Pick {
+	pick := Pick{Peer: peer.Peer, Finish: peer.Finish}
 	if !facts.Local {
 		return pick
 	}
+	there := figureThere(facts, peer)
+	pick.WaitDecided = facts.FarmFirst && !peer.Held
 	switch {
 	case facts.WaitingHere:
-		pick.Here = !movesTo(chosen.Finish, facts.LocalFinish)
-	case facts.WaitingOnPeer:
-		pick.Here = movesTo(facts.LocalFinish, chosen.Finish)
+		pick.Here = !movesTo(there, facts.LocalFinish)
+	case facts.WaitingOnPeer && (facts.Waiting == peer.Peer || !pick.WaitDecided):
+		pick.Here = movesTo(facts.LocalFinish, there)
 	default:
-		pick.Here = facts.LocalFinish < chosen.Finish
+		pick.Here = facts.LocalFinish < there
 	}
 	return pick
 }

@@ -29,7 +29,7 @@ const (
 	PlanAheadKey = "plan_ahead"
 	// GateHostKey decides where the gate's tier runs of a task's worktree go.
 	// The choices are this machine, the farm, whichever is expected to finish the run first,
-	// or the farm whenever it has a free slot.
+	// or the farm, waiting for a slot while it is full unless the run is expected to finish here before that slot comes free.
 	GateHostKey = "gate_host"
 	// AccountKey decides the Claude account a worktree's sessions run under.
 	// The prime's and a beam's beam.yaml set it.
@@ -134,8 +134,9 @@ const (
 	// The other is a release gate call while every live peer lacks only the release of this machine's own lym.
 	GateHostFarm = "farm"
 	// GateHostFarmFirst sends a tier run to the farm whenever the farm has free slots for it.
-	// It waits a bounded time for a farm expected to take runs again, as through a listener's restart.
-	// Otherwise it places as GateHostAuto does, so this machine's pool is the reserve.
+	// While the farm is full, the run waits for a slot there.
+	// It runs on this machine only when it is expected to finish here before that slot comes free.
+	// It waits a bounded time for a farm expected to take runs again, as through a listener's restart, and then runs here.
 	GateHostFarmFirst = "farm-first"
 )
 

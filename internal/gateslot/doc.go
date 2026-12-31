@@ -106,7 +106,13 @@
 // A run that already waits moves only when another machine's finish is earlier by at least a tenth.
 // A later peer takes a run from an earlier one only by the same tenth, so a tie inside it goes by machine name.
 // A farm-first run goes to the first peer whose report shows free slots enough for it, whatever the finishes.
-// A hold, or a request of its priority or above queued ahead, leaves it to wait on the earlier finish too.
+// While every peer is full, or a request of its priority or above is queued ahead, it waits for the farm's slots.
+// It waits here instead only when it is expected to finish here before those slots come free.
+// With several peers, those are the slots that come free soonest on any peer that holds no runs back.
+// A run that already waits moves between the two only when the other figure is earlier by at least a tenth.
+// A farm holder past its expected end then counts as needing as long again as it has run over,
+// so no overdue holder keeps the run on the farm without end.
+// A hold of the farm leaves a farm-first run to wait on the earlier finish.
 // A run pinned to a machine waits there whatever the finishes.
 // A run pinned to the farm while no farm is a candidate waits locally.
 // Placement.Record keeps a weighing for the run record's PlacementRecord, which says when farm-first decided.

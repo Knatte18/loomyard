@@ -146,7 +146,8 @@ When the farm is down, the tests run on your own machine.
 The farm is off until you turn it on for the project.](figures/gate-farm.svg)
 
 The figure shows what happens by default, when `beam.gate_host` is `auto`.
-Tests for a landing are different: they go to the farm whenever it has room.
+Tests for a landing are different: they go to the farm,
+and wait for room there unless this machine is expected to finish them first.
 [Setting up a gate farm](../guides/gate-farm.md) covers the setup and the exceptions.
 
 ## Slack

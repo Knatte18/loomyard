@@ -1,6 +1,6 @@
 // chooser_test.go covers the choice of the machine a tier run waits on and the weighing a run record keeps.
 // It covers the expected run time from the records, each machine's simulated queue, the tie and the move margin.
-// It covers a farm-first run's free farm slots, which decide in place of the finishes.
+// It covers a farm-first run, which free farm slots place, and on a full farm its finish here against its wait there.
 
 package gateslot
 
@@ -69,7 +69,9 @@ func TestChooseMachine(t *testing.T) {
 		pinned      Machine
 		// farmFirst marks a run whose host is farm-first, and wantFarmFirst a pick its free farm slots decided.
 		farmFirst, wantFarmFirst bool
-		want                     Machine
+		// wantWaitDecided marks a pick that weighed the finish here against the wait on the farm.
+		wantWaitDecided bool
+		want            Machine
 		// The expected finishes, then each machine's expected run time and wait, which the finishes are the sums of.
 		wantLocal, wantFarm                    time.Duration
 		wantLocalRT, wantLocalWait, wantFarmRT time.Duration
@@ -354,25 +356,83 @@ func TestChooseMachine(t *testing.T) {
 			want: MachineFarm, wantFarmFirst: true, wantLocal: 14 * second, wantFarm: 18 * second, wantLocalRT: 14 * second, wantFarmRT: 18 * second,
 		},
 		{
-			name:    "FarmFirstWithAFullFarmWeighsTheFinishes",
-			records: slices.Concat(runs(local, "card", 3, 100), runs(farm, "card", 3, 40)),
+			name:    "FarmFirstRunsHereWhenItFinishesBeforeAFullFarmsSlotComesFree",
+			records: slices.Concat(runs(local, "card", 3, 35), runs(farm, "card", 3, 40)),
 			local:   LocalQueue{Slots: 2},
 			farm: &farmwire.QueueReport{Slots: 2, Holders: []farmwire.QueueHolder{
-				{Since: now, Slots: 2, ExpectedSeconds: 120},
+				{Since: now, Slots: 2, ExpectedSeconds: 58},
 			}},
-			farmFirst: true,
-			want:      MachineLocal, wantLocal: 100 * second, wantFarm: 160 * second,
-			wantLocalRT: 100 * second, wantFarmRT: 40 * second, wantFarmWait: 120 * second,
+			farmFirst: true, wantWaitDecided: true,
+			want: MachineLocal, wantLocal: 35 * second, wantFarm: 98 * second,
+			wantLocalRT: 35 * second, wantFarmRT: 40 * second, wantFarmWait: 58 * second,
 		},
 		{
-			name:    "FarmFirstWithARequestQueuedAheadWeighsTheFinishes",
+			name:    "FarmFirstQueuesOnAFullFarmWhoseSlotComesFreeFirstThoughItWouldFinishHereEarlier",
+			records: slices.Concat(runs(local, "card", 3, 39), runs(farm, "card", 3, 40)),
+			local:   LocalQueue{Slots: 2},
+			farm: &farmwire.QueueReport{Slots: 2, Holders: []farmwire.QueueHolder{
+				{Since: now, Slots: 2, ExpectedSeconds: 33},
+			}},
+			farmFirst: true, wantWaitDecided: true,
+			want: MachineFarm, wantLocal: 39 * second, wantFarm: 73 * second,
+			wantLocalRT: 39 * second, wantFarmRT: 40 * second, wantFarmWait: 33 * second,
+		},
+		{
+			name:    "FarmFirstWaitingOnTheFarmStaysWhenTheFinishHereIsLessThanATenthEarlierThanItsSlot",
+			records: slices.Concat(runs(local, "card", 3, 37), runs(farm, "card", 3, 40)),
+			local:   LocalQueue{Slots: 1},
+			farm: &farmwire.QueueReport{Slots: 1, Holders: []farmwire.QueueHolder{
+				{Since: now, Slots: 1, ExpectedSeconds: 40},
+			}},
+			waiting: MachineFarm, farmFirst: true, wantWaitDecided: true,
+			want: MachineFarm, wantLocal: 37 * second, wantFarm: 80 * second,
+			wantLocalRT: 37 * second, wantFarmRT: 40 * second, wantFarmWait: 40 * second,
+		},
+		{
+			name:    "FarmFirstWaitingBehindAnOverdueHolderMovesHereOnceItHasRunOverForLong",
+			records: slices.Concat(runs(local, "card", 3, 35), runs(farm, "card", 3, 40)),
+			local:   LocalQueue{Slots: 1},
+			farm: &farmwire.QueueReport{Slots: 1, Holders: []farmwire.QueueHolder{
+				{Since: ago(100 * time.Second), Slots: 1, ExpectedSeconds: 60},
+			}},
+			waiting: MachineFarm, farmFirst: true, wantWaitDecided: true,
+			want: MachineLocal, wantLocal: 35 * second, wantFarm: 80 * second,
+			wantLocalRT: 35 * second, wantFarmRT: 40 * second, wantFarmWait: 40 * second,
+		},
+		{
+			name:    "AnOverdueHolderEndsNowForARunThatIsNotFarmFirst",
+			records: slices.Concat(runs(local, "card", 3, 45), runs(farm, "card", 3, 40)),
+			local:   LocalQueue{Slots: 1},
+			farm: &farmwire.QueueReport{Slots: 1, Holders: []farmwire.QueueHolder{
+				{Since: ago(100 * time.Second), Slots: 1, ExpectedSeconds: 60},
+			}},
+			want: MachineFarm, wantLocal: 45 * second, wantFarm: 40 * second, wantLocalRT: 45 * second, wantFarmRT: 40 * second,
+		},
+		{
+			name:    "FarmFirstWaitingOnTheFarmCountsNoRequestBehindItsOwn",
+			records: slices.Concat(runs(local, "card", 3, 39), runs(farm, "card", 3, 40)),
+			local:   LocalQueue{Slots: 1},
+			farm: &farmwire.QueueReport{
+				Slots:   1,
+				Holders: []farmwire.QueueHolder{{Since: ago(10 * time.Second), Slots: 1, ExpectedSeconds: 30}},
+				Queued: []farmwire.QueueHolder{
+					{Worktree: tree, Tier: "tier0", Slots: 1, ExpectedSeconds: 40},
+					{Worktree: "/hub/other", Tier: "tier0", Slots: 1, ExpectedSeconds: 999},
+				},
+			},
+			waiting: MachineFarm, farmFirst: true, wantWaitDecided: true,
+			want: MachineFarm, wantLocal: 39 * second, wantFarm: 60 * second,
+			wantLocalRT: 39 * second, wantFarmRT: 40 * second, wantFarmWait: 20 * second,
+		},
+		{
+			name:    "FarmFirstWithARequestQueuedAheadWeighsItsWait",
 			records: slices.Concat(runs(local, "card", 3, 14), runs(farm, "card", 3, 18)),
 			local:   LocalQueue{Slots: 1},
 			farm: &farmwire.QueueReport{Slots: 1, Queued: []farmwire.QueueHolder{
 				{Worktree: "/hub/other", Tier: "tier0", Slots: 1, ExpectedSeconds: 25},
 			}},
-			farmFirst: true,
-			want:      MachineLocal, wantLocal: 14 * second, wantFarm: 43 * second,
+			farmFirst: true, wantWaitDecided: true,
+			want: MachineLocal, wantLocal: 14 * second, wantFarm: 43 * second,
 			wantLocalRT: 14 * second, wantFarmRT: 18 * second, wantFarmWait: 25 * second,
 		},
 		{
@@ -384,7 +444,7 @@ func TestChooseMachine(t *testing.T) {
 		{
 			name:    "FarmOfNoSlotForThisPeerIsNotWaitedOn",
 			records: slices.Concat(runs(local, "card", 3, 40), runs(farm, "card", 3, 50)),
-			local:   LocalQueue{Slots: 1}, farm: idleFarm(0), farmFirst: true,
+			local:   LocalQueue{Slots: 1}, farm: idleFarm(0), farmFirst: true, wantWaitDecided: true,
 			want: MachineLocal, wantLocal: 40 * second, wantFarm: 365*24*time.Hour + 50*second,
 			wantLocalRT: 40 * second, wantFarmRT: 50 * second, wantFarmWait: 365 * 24 * time.Hour,
 		},
@@ -431,7 +491,7 @@ func TestChooseMachine(t *testing.T) {
 			want := Choice{
 				Machine: tt.want, LocalFinish: tt.wantLocal, FarmFinish: tt.wantFarm,
 				LocalRunTime: tt.wantLocalRT, FarmRunTime: tt.wantFarmRT, LocalWait: tt.wantLocalWait, FarmWait: tt.wantFarmWait,
-				FarmFirst: tt.wantFarmFirst, LocalOverrun: tt.wantOverrun,
+				FarmFirst: tt.wantFarmFirst, WaitDecided: tt.wantWaitDecided, LocalOverrun: tt.wantOverrun,
 			}
 			switch {
 			case tt.wantSecond:

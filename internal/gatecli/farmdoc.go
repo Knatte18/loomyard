@@ -118,9 +118,18 @@
 // A move prints one line saying where the wait goes and why.
 // `local` never uses the farm and never starts its listener.
 // `farm` waits on connected peers alone, and fails when none is connected or expected.
-// `farm-first` sends a tier run, tier0 included, to the first peer with free slots,
-// and otherwise weighs the machines as `auto` does.
+// `farm-first` sends a tier run, tier0 included, to the first peer with free slots.
+// While every peer is full, the run waits for a slot there.
+// It goes here only when it is expected to finish here before that slot comes free.
+// With several peers, that is the slot that comes free soonest on any peer that holds no runs back.
+// The two are weighed again while the run waits, and it moves when the other is a tenth ahead.
+// A farm holder past its expected end counts as needing as long again as it has run over.
+// A line names the expected wait for the slot and the expected finish here.
 // A `farm-first` run waiting here moves to a peer once one has free slots.
+// One waiting on a farm that goes down moves here,
+// and so does one whose farm has held new runs back too long:
+// the hold and the run's other counted waits add up to `farmcore.FarmFirstWait`.
+// Until then the machines of a held farm are weighed as `auto` weighs them.
 // A run whose tier is of a language row this machine is kept off weighs only its peers.
 // A peer kept off that row itself is passed over for the run, and still takes the hub's tiers of other rows.
 // An upkeep call with no `--host` places its runs as `farm` does, whatever `beam.gate_host` says.
@@ -129,6 +138,7 @@
 // The line saying so names how long it waited and why no peer took it.
 // A finalize call with no `--host` places its runs as `farm-first` does under `auto` too.
 // Its runs share the one bound, so the whole call waits no longer for peers.
+// Time a run waits on a farm that holds new runs back counts toward the bound.
 // A farm attempt that ran nothing, gave no verdict or failed on the farm moves to another connected peer in three cases:
 // `--host` or `beam.gate_host` chose `farm`, the call is such a finalize call,
 // or this machine is kept off the tier's row.
@@ -164,7 +174,7 @@
 // The farm's commands get the option the farm block of the run's language adds, which the run's record leaves out.
 // Any other failure to send a run prints its cause, and the run goes here unless the call waits on peers alone.
 // A run the weighing keeps here prints the figures it compared;
-// a farm-first run records that no peer had free slots.
+// a farm-first run also says that no peer had free slots.
 // Each placement is recorded.
 //
 // A farm attempt with no verdict, or one that failed on a shortage, a runner crash or slice pressure,

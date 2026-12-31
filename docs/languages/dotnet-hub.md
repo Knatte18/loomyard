@@ -407,7 +407,9 @@ On a hub with a farm, set `beam.gate_host` from the prime, such as `lym config b
   when no linked peer runs tiers for it, or when [no farm can restore the run](#the-farm).
   Any other run fails when no farm can take it,
   and is refused when the packages of a project it reaches cannot be restored on the caller's machine.
-- **`farm-first`** sends a tier run to the first peer with free slots, and otherwise chooses as `auto` does.
+- **`farm-first`** sends a tier run to the first peer with free slots, and waits for a slot while every peer is full.
+  It uses the caller's machine only when the run is expected to finish there before that slot comes free,
+  or when no farm takes runs.
 - **`local`** keeps every run on the caller's machine.
 
 ## The farm

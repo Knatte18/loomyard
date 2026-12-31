@@ -447,6 +447,7 @@ type execution struct {
 	// It takes that rerun only while no other peer can.
 	faultedMachine string
 	// waitedForPeers is how long the runs of a finalize call that prefers the farm have waited for peers in all.
+	// It includes their waits on a farm that held new runs back.
 	waitedForPeers time.Duration
 	// passedOver holds the refusing peers the call has named as passed over, each with the cause it named.
 	passedOver map[string]string
@@ -497,6 +498,7 @@ type execution struct {
 	// slotClock reads the times that bound a tier's wait for its slots; nil reads time.Now.
 	slotClock func() time.Time
 	// choiceClock reads the moment a weighing of the two machines counts the expected waits from; nil reads time.Now.
+	// A farm's hold is timed by the same clock.
 	choiceClock func() time.Time
 	// buildClock starts the clock that one run of the build is timed out by.
 	// elapsed reads the time passed since the start, and after waits as time.After does.
@@ -557,6 +559,7 @@ func (e *execution) slotNow() time.Time {
 }
 
 // choiceNow returns the moment a weighing of the two machines counts the expected waits from.
+// A farm's hold is timed by it too.
 func (e *execution) choiceNow() time.Time {
 	if e.choiceClock != nil {
 		return e.choiceClock()
