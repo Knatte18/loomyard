@@ -133,6 +133,7 @@ func (h historyRepo) readReachability(t *testing.T) {
 
 	base, err := h.MergeBase(h.g, h.u)
 	requireRead(t, "MergeBase(G, U)", base, err, h.a)
+	h.readMergeBaseAboveMissingRoot(t)
 	shas, err := h.CommitsNotIn(h.m, h.a)
 	requireList(t, "CommitsNotIn(M, A)", shas, err, h.m, h.s, h.b)
 	shas, err = h.CommitsNotIn(h.a, h.m)
@@ -178,6 +179,22 @@ func (h historyRepo) readReachability(t *testing.T) {
 	requireRead(t, "CommitDetail(G)", detail, err, gitrepo.CommitDetail{Message: "commit G\n\nkey: lower case\n", Paths: []string{"dir/b.txt"}})
 	detail, err = h.CommitDetail(h.a)
 	requireRead(t, "CommitDetail(A)", detail, err, gitrepo.CommitDetail{Message: "commit A\n", Paths: []string{"a.txt", statusPath}})
+}
+
+// readMergeBaseAboveMissingRoot checks that a merge base is found without a read of the history far below it.
+// It asks in a clone that lacks the root commit A, for the base F of G and a second child of F.
+func (h historyRepo) readMergeBaseAboveMissingRoot(t *testing.T) {
+	t.Helper()
+
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitkit.Git(t, h.dir, "clone", "--quiet", ".", clone)
+	sibling := strings.TrimSpace(gitkit.Git(t, clone, "commit-tree", "-p", h.f, "-m", "second child of F", h.f+"^{tree}"))
+	if err := os.Remove(filepath.Join(clone, ".git", "objects", h.a[:2], h.a[2:])); err != nil {
+		t.Fatalf("remove commit A from the clone: %v", err)
+	}
+
+	base, err := gitrepo.New(clone).MergeBase(h.g, sibling)
+	requireRead(t, "MergeBase(G, second child of F) without A", base, err, h.f)
 }
 
 // readFilesAtARevision checks file contents, directory listings and a written tree at revisions other than HEAD.

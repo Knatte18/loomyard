@@ -29,6 +29,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"MissingRefTips",
 	"fetchObjectsInto",
 	"IsAncestor",
+	"MergeBase",
 	"AheadBehind",
 	"ResetHard",
 	"ResetKeep",

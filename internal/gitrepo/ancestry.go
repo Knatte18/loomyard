@@ -78,30 +78,25 @@ func (r *Repo) AncestorSHAs(tip string) ([]string, error) {
 
 // MergeBase returns the SHA of the best common ancestor of the commits a and b.
 // An a or b that is not a valid SHA is ErrInvalidSHA.
-// It never runs git.
+// When a and b are one full hex name, the answer is that commit and no git runs.
 func (r *Repo) MergeBase(a, b string) (string, error) {
 	if !validSHA(a) || !validSHA(b) {
 		return "", ErrInvalidSHA
 	}
+	if sameFullSHA(a, b) && r.requireCommit(a) == nil {
+		return strings.ToLower(a), nil
+	}
 
-	return readGoGit(r, func(repo *git.Repository) (string, error) {
-		first, err := commitByHash(repo, a)
-		if err != nil {
-			return "", fmt.Errorf("gitrepo: resolve commit %s in %s: %w", a, r.path, err)
-		}
-		second, err := commitByHash(repo, b)
-		if err != nil {
-			return "", fmt.Errorf("gitrepo: resolve commit %s in %s: %w", b, r.path, err)
-		}
-		bases, err := first.MergeBase(second)
-		if err != nil {
-			return "", fmt.Errorf("gitrepo: merge base of %s and %s in %s: %w", a, b, r.path, err)
-		}
-		if len(bases) == 0 {
-			return "", fmt.Errorf("gitrepo: %s and %s in %s have no common ancestor", a, b, r.path)
-		}
-		return bases[0].Hash.String(), nil
-	})
+	stdout, err := r.runChecked("merge-base", a, b)
+	var gitErr *gitexec.GitError
+	switch {
+	case err == nil:
+		return strings.TrimSpace(stdout), nil
+	case errors.As(err, &gitErr) && gitErr.ExitCode == 1:
+		return "", fmt.Errorf("gitrepo: %s and %s in %s have no common ancestor", a, b, r.path)
+	default:
+		return "", fmt.Errorf("gitrepo: merge-base %s %s in %s: %w", a, b, r.path, err)
+	}
 }
 
 // AheadBehind is the count of commits on each side of a pair of commits.

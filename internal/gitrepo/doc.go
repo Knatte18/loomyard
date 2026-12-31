@@ -22,6 +22,8 @@
 // The walks of a first-parent history by path or message run git too.
 // So does the read of a whole first-parent chain with each commit's author and committer identity:
 // go-git decodes every commit and diffs whole trees, which is slow on a long history.
+// A merge base comes from git as well:
+// go-git lists every ancestor of one of the two commits, where git stops soon after the base.
 //
 // goGit never calls git.PlainOpen or sets DetectDotGit, and keeps KeepDescriptors false:
 //
