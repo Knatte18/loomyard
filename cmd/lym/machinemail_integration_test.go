@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -106,6 +107,16 @@ func TestMachineMail_TheStandInAnswersAsTheCarrierDoes(t *testing.T) {
 		if gotErr == nil && (got == "") != (want == "") {
 			t.Errorf("%s: the carrier refused with %q and the stand-in with %q; want both to take it or both to refuse it", row.name, got, want)
 		}
+	}
+
+	during := farmwire.PeerMail{From: "zz:orch", ID: 10, To: orch, Body: "during a passing fault", Posted: posted}
+	delivery.SetStrandsError(errors.New("the multiplexer does not answer"))
+	if refusal, err := carrier.Deliver("alpha", false, during); refusal != "" || err == nil {
+		t.Errorf("Deliver with an unreadable strand list = (%q, %v); want no refusal and an error, so the letter is offered again", refusal, err)
+	}
+	delivery.SetStrandsError(nil)
+	if refusal, err := carrier.Deliver("alpha", false, during); refusal != "" || err != nil {
+		t.Errorf("Deliver once the strand list reads again = (%q, %v); want the letter taken", refusal, err)
 	}
 
 	poster, err := creelcli.NewStrandClient(h.Location, orch)

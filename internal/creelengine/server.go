@@ -342,10 +342,13 @@ func (d *daemon) write(conn net.Conn, resp Response) error {
 // fail answers a refusal, with the code of each refusal that has one.
 func (d *daemon) fail(conn net.Conn, err error) {
 	resp := Response{OK: false, Error: err.Error()}
-	if errors.Is(err, ErrStrandClaimOutsidePane) {
+	switch {
+	case errors.Is(err, ErrStrandClaimOutsidePane):
 		resp.Code = CodeStrandClaimOutsidePane
-	} else if errors.Is(err, ErrProgramClaimInStrandPane) {
+	case errors.Is(err, ErrProgramClaimInStrandPane):
 		resp.Code = CodeProgramClaimInStrandPane
+	case errors.Is(err, ErrMailRefused):
+		resp.Code = CodeMailRefused
 	}
 	_ = d.write(conn, resp)
 }

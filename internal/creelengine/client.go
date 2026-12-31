@@ -342,6 +342,8 @@ func (c *Client) exchange(conn net.Conn, req Request, timer <-chan time.Time, st
 					return Response{}, &daemonRefusal{&codedRefusal{message: resp.Error, sentinel: ErrStrandClaimOutsidePane}}
 				case CodeProgramClaimInStrandPane:
 					return Response{}, &daemonRefusal{&codedRefusal{message: resp.Error, sentinel: ErrProgramClaimInStrandPane}}
+				case CodeMailRefused:
+					return Response{}, &daemonRefusal{&codedRefusal{message: resp.Error, sentinel: ErrMailRefused}}
 				}
 				return Response{}, &daemonRefusal{errors.New(resp.Error)}
 			}

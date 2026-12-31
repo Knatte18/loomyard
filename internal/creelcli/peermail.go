@@ -120,8 +120,8 @@ func (m PeerMail) Settle(_ string, letter farmwire.PeerMail, refusal string) err
 }
 
 // Deliver delivers the letter from the orch of machine peer it names to the orch it is addressed to on this machine.
-// It returns the refusal text when the letter is refused, and an empty string when the letter is delivered.
-// Any failure other than a refusal is returned as the error.
+// It returns the refusal text when the letter itself is at fault, and an empty string when the letter is delivered.
+// Any other failure, which may pass, is returned as the error.
 // trustOrch is passed on with the letter.
 func (m PeerMail) Deliver(peer string, trustOrch bool, letter farmwire.PeerMail) (string, error) {
 	name, err := agentname.Parse(letter.To)
@@ -136,9 +136,6 @@ func (m PeerMail) Deliver(peer string, trustOrch bool, letter farmwire.PeerMail)
 		return "", err
 	}
 	hubPath, err := records.Lookup(name.Shortname)
-	if errors.Is(err, hubregistry.ErrSharedShortname) {
-		return err.Error(), nil
-	}
 	if err != nil {
 		return "", err
 	}
@@ -151,7 +148,7 @@ func (m PeerMail) Deliver(peer string, trustOrch bool, letter farmwire.PeerMail)
 		ReplyTo: letter.ReplyTo, DeliveredTo: letter.DeliveredTo, Body: letter.Body, Posted: letter.Posted,
 		TrustOrch: trustOrch,
 	})
-	if creelengine.IsDaemonRefusal(err) {
+	if errors.Is(err, creelengine.ErrMailRefused) {
 		return err.Error(), nil
 	}
 	return "", err

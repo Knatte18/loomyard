@@ -291,12 +291,14 @@
 //
 // # Refusal code
 //
-// A refusal carries a code in the response's `code` in two cases.
+// A refusal carries a code in the response's `code` in three cases.
 // A strand claim on a listed strand from a process in no strand pane is refused with `strand-claim-outside-pane`.
 // A process that tenter runs outside a tent for that strand is the exception.
 // A program claim from the pane of a strand that is no orch's is refused with `program-claim-in-strand-pane`.
+// Mail from another machine that is itself at fault is refused with `mail-refused`.
 // The Go client returns each as an error.
-// `errors.Is` matches them against `ErrStrandClaimOutsidePane` and `ErrProgramClaimInStrandPane` respectively.
+// `errors.Is` matches the first two against `ErrStrandClaimOutsidePane` and `ErrProgramClaimInStrandPane`,
+// and the third against `ErrMailRefused`.
 //
 // # Call timeout
 //
@@ -492,7 +494,7 @@
 // It does so through `machine-take`, `machine-report` and `machine-settle`.
 // Both are handed every pending message, and which one carries a message is theirs to settle.
 // A message both carried is settled by the first settle, and the second changes nothing.
-// The peer service returns a message the other machine's creel refused.
+// The peer service returns a message the other machine's creel refused for a fault of the message itself.
 // Its reason is led by MachinePeerRefused, and such a message stays returned when the relay settles it delivered later.
 // Bound: on Linux a program claim through the Go client is accepted from an orch strand's pane;
 // it is also accepted from a process in no pane, and off Linux from any process.
@@ -517,4 +519,9 @@
 // A reply naming no such orch counts its sender as that orch.
 // The delivery of a reply is refused unless it names a message this hub sent from its receiver to that orch.
 // So an orch the replying machine forwarded the message to may answer it, and its reply ends the asker's wait.
+// A refusal that judges the mail itself is final.
+// Its causes are a bad sender or receiver, an empty body or one over the line cap, an id clash,
+// and a reply to a message this hub does not hold.
+// Every other failure may pass, such as an unreadable strand list, a failed journal write or a verb the daemon lacks,
+// so a carrier offers the mail again.
 package creelengine

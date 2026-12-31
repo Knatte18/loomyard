@@ -490,8 +490,8 @@ func TestStore_MachineInbound(t *testing.T) {
 				mail := machineMail(remoteOrch, 7, "hello")
 				mutation.mutate(&mail)
 				_, err := e.store.DeliverMachine(program(slack), mail)
-				if err == nil || !strings.Contains(err.Error(), "id clash") || !strings.Contains(err.Error(), remoteOrch) {
-					t.Errorf("%s: DeliverMachine = %v; want an id clash naming %s", mutation.name, err, remoteOrch)
+				if !errors.Is(err, creelengine.ErrMailRefused) || !strings.Contains(err.Error(), "id clash") || !strings.Contains(err.Error(), remoteOrch) {
+					t.Errorf("%s: DeliverMachine = %v; want a refusal of the mail itself, an id clash naming %s", mutation.name, err, remoteOrch)
 				}
 			}
 			if unread := e.unreadOf(t, orch); len(unread) != 1 || unread[0].ID != first {
@@ -519,6 +519,9 @@ func TestStore_MachineInbound(t *testing.T) {
 			bad.ReplyTo = 999
 			_, err = e.store.DeliverMachine(program(slack), bad)
 			wantErr(t, err, "#999", "lym creel post")
+			if !errors.Is(err, creelengine.ErrMailRefused) {
+				t.Errorf("the reply to an unknown message: %v; want a refusal of the mail itself", err)
+			}
 			stranger := machineMail("osl::yy:orch", 4, "not the one asked")
 			stranger.ReplyTo = asked
 			_, err = e.store.DeliverMachine(program(slack), stranger)
@@ -622,8 +625,8 @@ func TestStore_MachineInbound(t *testing.T) {
 			}
 			for _, tt := range tests {
 				_, err := e.store.DeliverMachine(program(slack), tt.mail)
-				if err == nil {
-					t.Errorf("%s: DeliverMachine returned nil; want a refusal", tt.name)
+				if !errors.Is(err, creelengine.ErrMailRefused) {
+					t.Errorf("%s: DeliverMachine = %v; want a refusal of the mail itself", tt.name, err)
 					continue
 				}
 				for _, want := range tt.want {

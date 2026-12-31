@@ -3,6 +3,7 @@
 package creelengine
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -25,6 +26,16 @@ const MachineInboundRetention = journalRetention
 // A sender whose ids restart reuses an id outside the bound,
 // and that new message is refused rather than dropped as a repeat.
 const repeatPostTimeBound = 2 * outboundDeadline
+
+// ErrMailRefused marks a refusal of mail from another machine for a fault of the mail itself.
+// The same mail offered again is refused again.
+// Any other failure of a delivery may pass.
+var ErrMailRefused = errors.New("creel: the mail itself is refused")
+
+// refuseMail returns a refusal with the text of cause that matches ErrMailRefused under errors.Is.
+func refuseMail(cause error) error {
+	return &codedRefusal{message: cause.Error(), sentinel: ErrMailRefused}
+}
 
 // MachineMail is the mail of one machine-deliver request.
 type MachineMail struct {
@@ -73,14 +84,14 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 	}
 	address, err := agentname.ParseMachineAddress(mail.Sender, append([]string{current}, former...), machinename.CheckName)
 	if err != nil {
-		return 0, err
+		return 0, refuseMail(err)
 	}
 	if !s.isHubOrchName(mail.Receiver) {
-		return 0, fmt.Errorf("creel: %s is no orch of this hub, and only an orch takes mail from another machine; way forward: post anew with lym creel post %s \"<text>\"",
-			mail.Receiver, agentname.FormatMachineAddress(current, s.geom.Shortname+":orch"))
+		return 0, refuseMail(fmt.Errorf("creel: %s is no orch of this hub, and only an orch takes mail from another machine; way forward: post anew with lym creel post %s \"<text>\"",
+			mail.Receiver, agentname.FormatMachineAddress(current, s.geom.Shortname+":orch")))
 	}
 	if err := validateMachineLine(address.Name.String(), mail.Receiver, mail.DeliveredTo, mail.Body); err != nil {
-		return 0, err
+		return 0, refuseMail(err)
 	}
 	// Of the two carriers, a link alone gives the sending orch no authority.
 	overLink := strings.HasSuffix(sender.Name, ":"+PeerProgram)
@@ -99,8 +110,8 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 						highest = max(highest, other.SendingID)
 					}
 				}
-				return fmt.Errorf("creel: id clash: this hub holds message #%d from %s under the sending id %d with another receiver, reply-to, body or a post time over two hours away, within its %d-day retention; way forward: the sender posts the text anew until its sending id passes %d, the highest this hub holds from it",
-					held.ID, mail.Sender, mail.SendingID, int(MachineInboundRetention/(24*time.Hour)), highest)
+				return refuseMail(fmt.Errorf("creel: id clash: this hub holds message #%d from %s under the sending id %d with another receiver, reply-to, body or a post time over two hours away, within its %d-day retention; way forward: the sender posts the text anew until its sending id passes %d, the highest this hub holds from it",
+					held.ID, mail.Sender, mail.SendingID, int(MachineInboundRetention/(24*time.Hour)), highest))
 			}
 			id = held.ID
 			return nil
@@ -113,8 +124,8 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 				holder = agentname.FormatMachineAddress(address.Machine, mail.DeliveredTo)
 			}
 			if sent := s.state.outbound[mail.ReplyTo]; sent == nil || sent.To != holder || sent.From != mail.Receiver {
-				return fmt.Errorf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"",
-					mail.ReplyTo, mail.Receiver, holder, agentname.FormatMachineAddress(current, mail.Receiver))
+				return refuseMail(fmt.Errorf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"",
+					mail.ReplyTo, mail.Receiver, holder, agentname.FormatMachineAddress(current, mail.Receiver)))
 			}
 		}
 		id = s.state.newID()

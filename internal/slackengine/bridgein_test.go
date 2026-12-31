@@ -323,33 +323,39 @@ func TestBridgeReceive(t *testing.T) {
 		}
 	})
 
-	t.Run("ADeliverLostOnADroppedConnectionHoldsTheCursorAndDeliversAtTheNextRead", func(t *testing.T) {
+	t.Run("ADeliverThatFailsForAPassingReasonHoldsTheCursorAndDeliversAtTheNextRead", func(t *testing.T) {
 		t.Parallel()
-		r := newReceiveRun(t, testMachine)
-		r.mailbox.failMachine("Deliver", errors.New("connection lost"))
-		ts := r.minutesAgo(10)
-		r.peerSays(ts, 1, 0, "a")
-		if _, err := r.read(); err == nil {
-			t.Fatalf("Read = nil; want the lost connection")
-		}
-		if got := r.entry().Cursor; got != "" {
-			t.Errorf("delivery cursor after the lost deliver = %q; want it held", got)
-		}
-		if !r.mustRead() {
-			t.Fatalf("the next Read reported no delivery")
-		}
-		if got := r.entry().Cursor; got != ts {
-			t.Errorf("delivery cursor after the next read = %q; want %q", got, ts)
-		}
-		if diff := cmp.Diff([]int64{1}, r.deliveredIDs()); diff != "" {
-			t.Errorf("delivered ids mismatch (-want +got):\n%s", diff)
+		for _, failure := range []error{
+			errors.New("connection lost"),
+			fmt.Errorf("creel journal: sync: no space left on device: %w", creelengine.ErrDaemonRefusal),
+		} {
+			r := newReceiveRun(t, testMachine)
+			r.mailbox.failMachine("Deliver", failure)
+			ts := r.minutesAgo(10)
+			r.peerSays(ts, 1, 0, "a")
+			if _, err := r.read(); err == nil {
+				t.Errorf("%v: Read = nil; want the failure", failure)
+			}
+			if got := r.entry().Cursor; got != "" {
+				t.Errorf("%v: delivery cursor after the failed deliver = %q; want it held", failure, got)
+			}
+			r.wantNotices(0)
+			if !r.mustRead() {
+				t.Errorf("%v: the next Read reported no delivery", failure)
+			}
+			if got := r.entry().Cursor; got != ts {
+				t.Errorf("%v: delivery cursor after the next read = %q; want %q", failure, got, ts)
+			}
+			if diff := cmp.Diff([]int64{1}, r.deliveredIDs()); diff != "" {
+				t.Errorf("%v: delivered ids mismatch (-want +got):\n%s", failure, diff)
+			}
 		}
 	})
 
 	t.Run("ADeliverWhoseReplyToCreelRefusesIsSkippedWithOneNoticeQuotingTheReasonAndTheNextMessageDelivers", func(t *testing.T) {
 		t.Parallel()
 		r := newReceiveRun(t, testMachine)
-		r.mailbox.failMachine("Deliver", fmt.Errorf("creel: this hub never sent message 99 to that orch: %w", creelengine.ErrDaemonRefusal))
+		r.mailbox.failMachine("Deliver", fmt.Errorf("creel: this hub never sent message 99 to that orch: %w", creelengine.ErrMailRefused))
 		r.peerSays(r.minutesAgo(10), 1, 99, "answers a message nobody sent")
 		r.peerSays(r.minutesAgo(9), 2, 0, "plain")
 		if !r.mustRead() {

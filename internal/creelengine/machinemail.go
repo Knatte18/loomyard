@@ -289,8 +289,9 @@ func peerLinkWayForward(machine string) string {
 		"from a shell outside any lym session, and has %[1]s on with its peer service started by `lym peer start` there. "+
 		"When it is linked but takes no mail, update lym on both machines, "+
 		"and the operator stops a peer service whose binary predates peer mail, through its unit or its process, and runs `lym peer start`. "+
-		"When it is linked and takes mail, ask the operator of %[1]s to check that the hub the address's shortname names is live there "+
-		"and its creel daemon runs", machine)
+		"When it is linked and takes mail, ask the operator of %[1]s to check that the hub the address's shortname names is live there, "+
+		"that its creel daemon runs and that no other hub there has the same shortname; "+
+		"the log of the peer service there names why a letter is not delivered", machine)
 }
 
 // SetMachineHook sets the function called when a message to another machine is recorded.

@@ -14,6 +14,7 @@
 // `PeerMail` carries the machine mail of the peer service to this machine's live hubs.
 // It signs as each hub's `<shortname>:PEER` program, and it starts no daemon.
 // Each letter it delivers carries whether this machine trusts the sending machine's orch.
+// It refuses only a letter that is itself at fault, and answers an error for every fault that may pass.
 // The daemon signals the peer service at each post to another machine, so an open link carries the letter at once.
 // Under `go test` the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //

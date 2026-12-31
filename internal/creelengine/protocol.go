@@ -56,6 +56,10 @@ const CodeStrandClaimOutsidePane = "strand-claim-outside-pane"
 // CodeProgramClaimInStrandPane is the Response.Code of a program claim refused from a non-orch strand's pane.
 const CodeProgramClaimInStrandPane = "program-claim-in-strand-pane"
 
+// CodeMailRefused is the Response.Code of a refused machine-deliver whose mail is itself at fault.
+// The same mail offered again is refused again.
+const CodeMailRefused = "mail-refused"
+
 // maxRequestBytes bounds one request line: a 64 KiB body whose every byte is escaped fits.
 const maxRequestBytes = 1 << 20
 

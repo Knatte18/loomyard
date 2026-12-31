@@ -162,6 +162,7 @@ func (r *bridgeReader) openEntry(channelID string) (BridgeEntry, bool, error) {
 // After an operator command is carried out while a message is held,
 // the held message is tried again before the next operator text is handled.
 // An error leaves the cursor before the message it concerns, so the next read makes it again.
+// The read of the channel ends there, so the operator's text after that message waits too.
 func (r *bridgeReader) readChannel(ctx context.Context, channelID string) (bool, error) {
 	delivered := false
 	passes := 1
@@ -338,9 +339,9 @@ func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, ent
 
 // deliver delivers one message to the channel's orch.
 // It reports whether the delivery cursor moves past the message and whether the message was delivered.
-// A refused message is skipped, so no refusal stops the channel.
-// A run of refusals gets one notice, which quotes the reason for the first.
-// Any other error, a lost connection included, holds the cursor for the next poll.
+// A message refused for its own fault is skipped, so it never stops the channel.
+// A run of such refusals gets one notice, which quotes the reason for the first.
+// Any other error, a lost connection or a fault of the daemon, holds the cursor for the next poll.
 func (r *bridgeReader) deliver(ctx context.Context, channelID string, entry BridgeEntry, envelope BridgeEnvelope, body string, posted time.Time) (bool, bool, error) {
 	_, err := r.mailbox.DeliverMachine(creelengine.MachineMail{
 		Sender:      formatBridgeAddress(envelope.From),
@@ -352,7 +353,7 @@ func (r *bridgeReader) deliver(ctx context.Context, channelID string, entry Brid
 		Posted:      posted,
 	})
 	switch {
-	case creelengine.IsDaemonRefusal(err):
+	case errors.Is(err, creelengine.ErrMailRefused):
 		r.notice(ctx, channelID, deliverRefusalKind, fmt.Sprintf(
 			"creel refused the message %d from %s and it was not delivered: %v", envelope.ID, formatBridgeAddress(envelope.From), err))
 		return r.passed(channelID, deliverRefusalKind), false, nil

@@ -49,7 +49,7 @@ type MachineMail interface {
 	// Deliver hands letter, from the machine peer, to the hub of this machine whose orch it names.
 	// trustOrch says this machine takes mail from the orch of peer with an orch's authority.
 	// It answers the hub's refusal when the hub never takes the letter, and empty when the hub took it, now or before.
-	// An error says the hub gave no answer, so the letter is offered again later.
+	// An error says the hub gave no answer or failed for a reason that may pass, so the letter is offered again later.
 	Deliver(peer string, trustOrch bool, letter farmwire.PeerMail) (refusal string, err error)
 }
 
