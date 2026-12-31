@@ -170,6 +170,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 - [outside-review-2026-12-27](outside-review-2026-12-27.md) — an independent agent's review of the whole project, with 23 ranked findings.
   Outcome: open; what stands is a spending limit, public CI and race-detector runs, a supported container setup, a statement of which systems are supported,
   the account step in Getting started, state files that are not forced to disk, and the copyright line of `LICENSE`.
+- [first-hour-walkthrough](first-hour-walkthrough.md) — how far a stranger with a Go or a C# project gets from the README and the guides alone, and what the messages say at the usual mistakes.
+  Outcome: open; the seven choices wait for an answer, and five faults are filed as bug notes.
 
 ## engines — candidate agent engines
 
