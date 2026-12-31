@@ -149,11 +149,10 @@ run in, and inherit takes a beam's away. A message of the operator in an orch's
 channel makes them away from that orch, and no line they type in its pane ends
 it: away lasts until it is turned off, or until the work under a beam's approved
 goal ends. A message that opens with %lym, in either place, is a command to lym
-instead. An orch the operator is away from asks nothing it may settle itself, and
-its answers to the operator's Slack messages go to its channel while its button
-is on. start and stop run the relay, and status shows both. reed's status bar
-shows the orch's button and its away state as the slack and away toggles, an
-inherited away in brackets.`,
+instead. While the operator is away, an orch's answers to their Slack messages go
+to its channel if its button is on. start and stop run the relay, and status
+shows both. reed's status bar shows the orch's button and its away state as the
+slack and away toggles, an inherited away in brackets.`,
 		RunE: clihelp.GroupRunE,
 	}
 	slack.AddCommand(c.loginCmd(), c.setupCmd(), c.startCmd(), c.stopCmd(), c.awayCmd(), c.backCmd(), c.inheritCmd(), c.statusCmd(), c.relayCmd(),
@@ -604,7 +603,8 @@ func (c *slackCLI) awayCmd() *cobra.Command {
 		Use:         "away",
 		Short:       "tell this worktree's orch that the operator is away",
 		Annotations: operatorAnnotations(),
-		Long: `Can be used to have the orchs settle what they may themselves while the operator is gone.
+		Long: `Can be used to tell the orchs that the operator is gone,
+so that an orch with the slack button on is reached on Slack.
 
 It reaches this worktree's orch, the prime's or a beam's, and each orch below it
 with no away of its own, mails each that changes and needs no Slack setup. With
@@ -683,7 +683,7 @@ func (c *slackCLI) backCmd() *cobra.Command {
 		Use:         "back",
 		Short:       "tell this worktree's orch that the operator is back",
 		Annotations: operatorAnnotations(),
-		Long: `Can be used to have the orchs ask the operator again after an away.
+		Long: `Can be used to end an away and get each orch's overview of it.
 
 It ends the away of this worktree's orch and of each orch below it with none of
 its own, mails each that changes and leaves the relay running. In a beam it holds whatever is set above, until away or

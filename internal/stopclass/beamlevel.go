@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-// BeamLevel says who drives a beam: the operator, the orch with the operator at hand, or the orch alone.
+// BeamLevel says who drives a beam, the operator or the orch, and at the auto levels also whether the operator is away.
 // Its value is the name people, the board and a decision record give the level.
 type BeamLevel string
 
@@ -15,9 +15,9 @@ type BeamLevel string
 const (
 	// BeamManual has auto off: the operator chooses.
 	BeamManual BeamLevel = "manual"
-	// BeamAuto has auto on while the operator is present: important stops are taken with them.
+	// BeamAuto has auto on while the operator is present.
 	BeamAuto BeamLevel = "auto"
-	// BeamFullAuto has auto on while the operator is away: the orch asks nothing.
+	// BeamFullAuto has auto on while the operator is away.
 	BeamFullAuto BeamLevel = "full auto"
 )
 

@@ -537,7 +537,7 @@ func TestInboundRead(t *testing.T) {
 			}
 		}
 		h.wantPosts(
-			mail{paymentsOrch, "[slack relay] operator is away since 2026-11-05 12:01 +00:00: ask nothing you may settle yourself"},
+			mail{paymentsOrch, "[slack relay] operator is away since 2026-11-05 12:01 +00:00"},
 			mail{paymentsOrch, "[slack relay] operator is present since 2026-11-05 12:04 +00:00"},
 		)
 	})
@@ -676,7 +676,7 @@ func TestInboundRead(t *testing.T) {
 			{"PlainText", "deploy prod", "the slack button of " + primeOrch + " is off, so this message was not forwarded", nil, nil},
 			{
 				"AwayCommand", "%lym away", "you are away from " + primeOrch, []string{primeOrch},
-				[]mail{{primeOrch, "[slack relay] operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"}},
+				[]mail{{primeOrch, "[slack relay] operator is away since 2026-11-05 12:00 +00:00"}},
 			},
 		}
 		for _, tt := range tests {

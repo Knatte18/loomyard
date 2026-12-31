@@ -147,7 +147,7 @@ func TestAwayFollowsTheOrchAboveUnlessSetAtTheOrch(t *testing.T) {
 	}
 	hour := func(n int) time.Time { return time.Date(2026, 11, 5, n, 0, 0, 0, time.FixedZone("CET", 3600)) }
 	away := func(n int) string {
-		return fmt.Sprintf("operator is away since 2026-11-05 %02d:00 +01:00: ask nothing you may settle yourself", n)
+		return fmt.Sprintf("operator is away since 2026-11-05 %02d:00 +01:00", n)
 	}
 	present := func(n int) string { return fmt.Sprintf("operator is present since 2026-11-05 %02d:00 +01:00", n) }
 	const never = "operator is present"

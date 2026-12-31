@@ -147,10 +147,10 @@
 //     A run going is a member task's listed run, neither done nor cancelled and its entry not ended, or a pass in flight.
 //     The lane changes only the order: every cap and hold still applies, and an open front task still goes first.
 //   - A fast-lane project runs dry when each of its released tasks waits on a dependency, or it has none.
-//     A run of it going does not hold the notice back, so the orch can propose the next task while the last one runs.
+//     A run of it going does not hold the notice back, so the next task can be picked while the last one runs.
 //     It gets one notice per dry episode naming it, the member tasks with a run going,
 //     and each released task waiting with the entries it waits on;
-//     its way forward is to propose the next task to the operator.
+//     its way forward is to pick the next task as the settlement table's `orch-choice` row says.
 //     State.DryLanes keeps the noticed projects, so a restart notices none twice, and a failed post is retried each tick.
 //   - While fewer than `beam.task_headroom` cgroup tasks are free, the tick starts no task.
 //     The hold only delays starts, never a pass of a run already started.

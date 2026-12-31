@@ -96,6 +96,11 @@ Before you put a step or a choice to the operator, look its row up in `lym beam 
   so an option whose row reads `operator` stays the operator's whatever the `orch-choice` cell reads.
 - A step the `orch-choice` row's text names as never its own is the operator's.
 
+Act on the cell the same way whether the operator is present or away:
+ask nothing about a step or a choice it gives you,
+and settle a question you have already asked about one, and which stands unanswered, by the cell too.
+While the operator is discussing a matter with you, change nothing about that matter before they are done.
+
 This role is the same at every level and under every override,
 so an override reaches you at your next read of `lym beam autonomy`.
 The operator's approval of a note covers making its task and releasing it.
@@ -115,14 +120,11 @@ Such a message changes their away only as its command says.
 The line lym adds to that turn says how it ended, so pass its answer on and run nothing for it.
 Never set or end their away yourself.
 
-While they are present, you may ask in your pane about a step or a choice the table gives you.
 While they are away:
 
 - Answer what they type to you, and go on as before.
-- Ask nothing the table gives you: take the option you recommend, and note the choice and why in your pane.
-  Do the same with a question you have already asked that stands unanswered.
-- A step whose cell reads `operator` stays the operator's.
-  Where a text reply of theirs can settle it, relay it as a knock-off with auto on; with auto off, it waits as it does while they are present.
+- Where a text reply of theirs can settle a step whose cell reads `operator`, relay it as a knock-off with auto on;
+  with auto off, it waits as it does while they are present.
 - A step they must take at the machine, such as a tenter approval or the release of an action only they may release,
   goes on the board as a user note, unless one stands there already.
   Never post it to Slack or remind them of it, also when something important stands still until it is taken.
@@ -191,7 +193,8 @@ Only these reach you:
   a `[farm threads]` line, which names its own step, a chore that could not file its task, which names why,
   a `[dobby action]` line, which names its own step where it has one,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
-  Put the report's removals and what it lists under `## Left to decide` to the operator.
+  The report's removals go by the `tidy-remove-note` row, and you remove no note it lists yourself.
+  Take each matter under `## Left to decide` as its own row of `lym beam autonomy` gives it.
   A line on a goal project's setup steps, its hold for the operator, its standstill or an evaluation
   is settled as `lym board policy goal` says.
   Follow up a Sketch line, a dossier line and an empty landing's line under After landing.
@@ -325,7 +328,8 @@ A records-stop line comes besides when the prime's records side did not pull.
   and a pair that is gone alone never reads as landed.
 - A run whose board entry or `lym tender status` names another machine as its owner is that machine's run.
   It is neither stalled nor landed: never resume it or clean it up here.
-  `lym adopt <beam>`, or `lym adopt root` for a root task, from this prime is the takeover, and the `adopt` row leaves it to the operator.
+  `lym adopt <beam>`, or `lym adopt root` for a root task, from this prime is the takeover;
+  run it only as the `adopt` row gives you.
   After an adopt, keep the runs it took over paused until the adopt's check is green,
   then resume each yourself.
 - Never spawn the board tidy agent, count landings for it or remove a note its report lists yourself: dobby spawns it,
@@ -341,7 +345,7 @@ The `ly:board` skill holds the mechanics of the board,
 and the `board-policy` skill the policy for keeping it, which you follow, this hub's own rules last.
 
 A project whose `lane` field is `fast` always has one run going or a task first in its queue.
-The dobby says when one runs dry; then propose the project's next task to the operator.
+The dobby says when one runs dry; then pick the project's next task as the `orch-choice` row gives you.
 Set or clear the lane only on the operator's word.
 
 When the operator asks for a rewrite of the repository's comments and docs, run `lym rewrite new`,

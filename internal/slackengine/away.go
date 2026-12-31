@@ -105,7 +105,7 @@ func (away Away) newerThan(ts string) bool {
 func (away Away) Line() string {
 	switch {
 	case away.On:
-		return "operator is away since " + away.Since.Format(awayTimeLayout) + ": ask nothing you may settle yourself"
+		return "operator is away since " + away.Since.Format(awayTimeLayout)
 	case away.Since.IsZero():
 		return "operator is present"
 	}

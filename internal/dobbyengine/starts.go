@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // startBackoffCeiling is the longest wait between two attempts to start a refused task.
@@ -474,7 +475,8 @@ func (d *daemon) dryLaneLine(tasks []TaskView, project string) string {
 	} else {
 		clauses = append(clauses, "no other released task can start")
 	}
-	return fmt.Sprintf("%s: %s; way forward: propose the next task to the operator", project, strings.Join(clauses, "; "))
+	return fmt.Sprintf("%s: %s; way forward: pick the next task as the %s row of `lym beam autonomy` gives you",
+		project, strings.Join(clauses, "; "), stopclass.ActionOrchChoice)
 }
 
 // holdReadyBeam reports whether the beam of this dobby is flagged ready, so the tick starts no task under it.

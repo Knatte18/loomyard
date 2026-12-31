@@ -1282,7 +1282,7 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			h.cli.paths.Away.Path, h.cli.paths.CreelName = filepath.Join(t.TempDir(), "away.json"), "ly:orch"
 			wantOperator := "The operator is present."
 			if c.away {
-				wantOperator = "The operator is away since 2026-01-02 03:04 +00:00: ask nothing you may settle yourself."
+				wantOperator = "The operator is away since 2026-01-02 03:04 +00:00."
 				if _, _, err := h.cli.paths.Away.Set("ly:orch", slackengine.AwayOn, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
 					t.Fatal(err)
 				}

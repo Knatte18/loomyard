@@ -2458,7 +2458,7 @@ func TestWatcher_ResumePointerSentAgainStatesTheCurrentAwayState(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.tick()
-	want = "send:" + e.state().PendingResume + " The operator is away since 2026-01-02 03:06 +00:00: ask nothing you may settle yourself."
+	want = "send:" + e.state().PendingResume + " The operator is away since 2026-01-02 03:06 +00:00."
 	if e.s.count("send:") != 3 || e.s.calls[len(e.s.calls)-1] != want {
 		t.Errorf("calls = %q, want the expired pointer sent again as %q", e.s.calls, want)
 	}

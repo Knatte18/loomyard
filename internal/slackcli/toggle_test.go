@@ -104,7 +104,7 @@ func TestToggle(t *testing.T) {
 
 	started := string(slackengine.OutcomeStarted)
 	const (
-		awayNotice    = "[slack relay] operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"
+		awayNotice    = "[slack relay] operator is away since 2026-11-05 12:00 +00:00"
 		presentNotice = "[slack relay] operator is present since 2026-11-05 12:00 +00:00"
 	)
 	tests := []struct {

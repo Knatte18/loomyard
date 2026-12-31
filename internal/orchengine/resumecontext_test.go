@@ -14,7 +14,7 @@ import (
 
 // awayLine and presentLine end a pointer rendered with an away file.
 const (
-	awayLine    = " The operator is away since 2026-01-02 03:04 +00:00: ask nothing you may settle yourself."
+	awayLine    = " The operator is away since 2026-01-02 03:04 +00:00."
 	presentLine = " The operator is present."
 )
 

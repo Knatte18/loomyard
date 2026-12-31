@@ -184,7 +184,7 @@ It holds four parts:
      On the hub-pause refusal, keep your slug hold and tell the operator;
      once the operator has lifted the hub pause, run the cancel again.
      On the owned-elsewhere refusal, `lym tender resume <slug>` is refused too,
-     so tell the operator, who chooses between the adopt and the cancel on the owner the refusal names.
+     so settle the adopt or the cancel on the owner the refusal names, as the `adopt` and `cancel` rows give you.
      On any other refusal, lift the hold with `lym tender resume <slug>` and take the way forward the message names;
      for work that already reached its parent, that is letting the landing finish, after which nothing is left to move.
    - Never run `lym tender resume` without a slug:

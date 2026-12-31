@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 const (
@@ -365,7 +366,8 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 	}
 	if _, statErr := os.Stat(tidy.ReportPath); statErr == nil {
 		report := opening + ": report " + tidy.ReportPath
-		line := report + "; put each removal and each matter under `## Left to decide` to the operator"
+		line := fmt.Sprintf("%s; each removal goes by the %s row of `lym beam autonomy`, so remove no note yourself; "+
+			"take each matter under `## Left to decide` as its own row there gives it", report, stopclass.ActionTidyRemoveNote)
 		handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: report, ReportPath: tidy.ReportPath}
 		asked, err := d.postTidyLine(ctx, line, handed)
 		if err != nil {

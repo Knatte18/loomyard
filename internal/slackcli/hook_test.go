@@ -46,7 +46,7 @@ func TestHook(t *testing.T) {
 	t.Parallel()
 
 	const (
-		awayLine    = "operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"
+		awayLine    = "operator is away since 2026-11-05 12:00 +00:00"
 		presentLine = "operator is present since 2026-11-05 12:00 +00:00"
 		otherOrch   = "hub:other:orch"
 	)
