@@ -60,7 +60,7 @@ type ScopeRecord struct {
 	Metadata      Volatile    `json:"metadata,omitzero"`
 	ExpectSession SessionMark `json:"expect_session,omitzero"`
 	JudgeSession  SessionMark `json:"judge_session,omitzero"`
-	// Amendments are the changes made to the sealed expectation or the records, in order.
+	// Amendments are what the run's parent or the operator settled about a drift or the drift records, in order.
 	Amendments []Amendment `json:"amendments,omitempty"`
 	// LastCheck is the result of the last drift check.
 	LastCheck CheckResult `json:"last_check,omitzero"`
@@ -112,13 +112,15 @@ type Amendment struct {
 	By string `json:"by"`
 	// At is the RFC 3339 time of the amendment.
 	At string `json:"at"`
-	// Kind is `entries`, `restore`, `discard` or `accept`.
+	// Kind is `entries`, `reject`, `restore`, `discard` or `accept`.
 	Kind string `json:"kind"`
 	// Entries is the amended YAML of an `entries` amendment, shaped like `expected.yaml`, and empty for the other kinds.
 	Entries string `json:"entries,omitempty"`
 	// Accepted names the paths an `accept` amendment took into the snapshot, one per line.
 	// It is empty for the other kinds.
 	Accepted string `json:"accepted,omitempty"`
+	// Why is why a `reject` amendment refuses the drift, on one line, and empty for the other kinds.
+	Why string `json:"why,omitempty"`
 }
 
 // CheckResult is what the last drift check found.

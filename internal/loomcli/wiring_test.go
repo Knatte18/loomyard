@@ -253,6 +253,21 @@ func TestWire_DefaultConfig(t *testing.T) {
 			t.Errorf("runDeps.Deliver nil = %v, DriftAmendments nil = %v; want both set", deps.Deliver == nil, deps.DriftAmendments == nil)
 		}
 
+		// The amendments are read at a hub of their own, so no later step reads the scope record.
+		rejected := hubLocation(t, "pair", ".")
+		const why = "the total must not move"
+		err := driftengine.UpdateScope(driftengine.NewPaths(rejected.AnchorPath()), func(scope driftengine.ScopeRecord, _ bool) (driftengine.ScopeRecord, error) {
+			scope.Scope = driftengine.ScopeFull
+			scope.Amendments = []driftengine.Amendment{{By: driftengine.AmendedByParent, Kind: "reject", Why: why}}
+			return scope, nil
+		})
+		if err != nil {
+			t.Fatalf("UpdateScope() = %v; want nil", err)
+		}
+		if texts, err := weaverDriftAmendments(rejected)(); err != nil || len(texts) != 1 || !strings.Contains(texts[0], why) || !strings.Contains(texts[0], "Fix the code") {
+			t.Errorf("weaverDriftAmendments() = %q, %v; want one text giving the parent's why and asking for a fix of the code", texts, err)
+		}
+
 		// The same value must also sit verbatim in c.env.WeaverDeps.
 		// Funcs cannot be compared.
 		// The reader and the index, which holds one, are checked for presence and then cleared from the copies compared.

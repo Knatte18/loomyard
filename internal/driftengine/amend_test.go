@@ -49,7 +49,7 @@ func TestAmend(t *testing.T) {
 		return seal.Fault
 	}
 
-	t.Run("an entry that covers a formerly unexpected cell makes it expected and drops its stored ruling", func(t *testing.T) {
+	t.Run("a rejection leaves an unexpected cell and its stored ruling, and an entry that covers the cell makes it expected and drops the ruling", func(t *testing.T) {
 		t.Parallel()
 		f := newVerifyFixture(t)
 		f.seedChanged(expectsX)
@@ -59,10 +59,24 @@ func TestAmend(t *testing.T) {
 		}
 		before := len(f.store.commits)
 
+		rejection := AmendRequest{By: AmendedByParent, Reject: "y must stay\n  at 2 "}
+		if err := Amend(f.deps, statusAt(weaveRow, shedengine.StateBlocked, ""), rejection); err != nil {
+			t.Fatalf("Amend(%+v) = %v; want nil", rejection, err)
+		}
+
+		requireRecordsCommits(t, f.store, before, 1)
+		if unexpected := check(t, f).Unexpected(); len(unexpected) != 1 || len(f.records().Judged.Tuples) != 1 {
+			t.Errorf("after a rejection: %d unexpected cells, stored tuples %+v; want the one cell still unexpected and its ruling kept", len(unexpected), f.records().Judged.Tuples)
+		}
+		before = len(f.store.commits)
+
 		amend(t, f, AmendRequest{By: AmendedByParent, Entries: expectsY})
 
 		requireRecordsCommits(t, f.store, before, 1)
-		want := []Amendment{{By: AmendedByParent, At: amendedAt, Kind: amendmentKindEntries, Entries: expectsY}}
+		want := []Amendment{
+			{By: AmendedByParent, At: amendedAt, Kind: "reject", Why: "y must stay at 2"},
+			{By: AmendedByParent, At: amendedAt, Kind: amendmentKindEntries, Entries: expectsY},
+		}
 		if got := f.scope().Amendments; !slices.Equal(got, want) {
 			t.Errorf("amendments = %+v; want %+v", got, want)
 		}
@@ -143,6 +157,7 @@ func TestAmend(t *testing.T) {
 			{"None", AmendRequest{By: AmendedByParent}},
 			{"EntriesAndRestore", AmendRequest{By: AmendedByParent, Entries: expectsY, Restore: true}},
 			{"RestoreAndDiscard", AmendRequest{By: AmendedByParent, Restore: true, Discard: true}},
+			{"ABlankReject", AmendRequest{By: AmendedByParent, Reject: " "}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -151,7 +166,7 @@ func TestAmend(t *testing.T) {
 				if err == nil {
 					t.Fatalf("Amend() = nil; want a refusal")
 				}
-				for _, flag := range []string{"--entries", "--restore", "--discard", "--accept"} {
+				for _, flag := range []string{"--entries", "--reject", "--restore", "--discard", "--accept"} {
 					if !strings.Contains(err.Error(), flag) {
 						t.Errorf("refusal %q does not name %q", err.Error(), flag)
 					}
@@ -414,19 +429,23 @@ func TestAmend(t *testing.T) {
 
 	t.Run("an amendment is admitted at a blocked writer row, Drift-Verify and Drift-Recheck only, and at Drift-Await and Drift-Expect for restore alone", func(t *testing.T) {
 		t.Parallel()
+		discard := AmendRequest{By: AmendedByParent, Discard: true}
 		tests := []struct {
 			name    string
 			st      VerbStatus
+			req     AmendRequest
 			wantErr []string
 		}{
-			{"ABlockedDriftExpectForDiscard", statusAt(expectRow, shedengine.StateBlocked, ""), []string{"Drift-Expect", "--restore"}},
-			{"ABlockedDarnWrite", statusAt(darnWriteRow, shedengine.StateBlocked, ""), nil},
-			{"ABlockedWeave", statusAt(weaveRow, shedengine.StateBlocked, ""), nil},
-			{"ABlockedDriftRecheck", statusAt(recheckRow, shedengine.StateBlocked, ""), nil},
-			{"ARunningDriftVerify", statusAt(verifyRow, shedengine.StateRunning, ""), []string{"running", "lym loom status", "halt"}},
-			{"ABlockedFinalize", statusAt("Finalize", shedengine.StateBlocked, ""), []string{"Finalize", "Darn-Write", "Weave", "Drift-Verify", "Drift-Recheck"}},
-			{"ABlockedDriftAwaitForDiscard", statusAt("Drift-Await", shedengine.StateBlocked, ""), []string{"Drift-Await", "--restore", "lym loom status"}},
-			{"ARowBeforeDriftAwait", statusAt("Drift-Baseline", shedengine.StateBlocked, ""), []string{"Drift-Baseline", "Darn-Write", "lym loom status"}},
+			{"ABlockedDriftExpectForDiscard", statusAt(expectRow, shedengine.StateBlocked, ""), discard, []string{"Drift-Expect", "--restore"}},
+			{"ABlockedDarnWrite", statusAt(darnWriteRow, shedengine.StateBlocked, ""), discard, nil},
+			{"ABlockedWeave", statusAt(weaveRow, shedengine.StateBlocked, ""), discard, nil},
+			{"ABlockedWeaveForDiscardBesideABlankReject", statusAt(weaveRow, shedengine.StateBlocked, ""), AmendRequest{By: AmendedByParent, Discard: true, Reject: " "}, nil},
+			{"ABlockedDriftRecheck", statusAt(recheckRow, shedengine.StateBlocked, ""), discard, nil},
+			{"ARunningDriftVerify", statusAt(verifyRow, shedengine.StateRunning, ""), discard, []string{"running", "lym loom status", "halt"}},
+			{"ABlockedFinalize", statusAt("Finalize", shedengine.StateBlocked, ""), discard, []string{"Finalize", "Darn-Write", "Weave", "Drift-Verify", "Drift-Recheck"}},
+			{"ABlockedDriftAwaitForDiscard", statusAt("Drift-Await", shedengine.StateBlocked, ""), discard, []string{"Drift-Await", "--restore", "lym loom status"}},
+			{"ARowBeforeDriftAwait", statusAt("Drift-Baseline", shedengine.StateBlocked, ""), discard, []string{"Drift-Baseline", "Darn-Write", "lym loom status"}},
+			{"ABlockedDriftVerifyForReject", blocked, AmendRequest{By: AmendedByParent, Reject: "y must stay at 2"}, []string{"Drift-Verify", "--reject", "Weave", "lym loom decision add", "lym loom status"}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -435,13 +454,20 @@ func TestAmend(t *testing.T) {
 				f.seedChanged(expectsY)
 				before := len(f.store.commits)
 
-				err := Amend(f.deps, tt.st, AmendRequest{By: AmendedByParent, Discard: true})
+				err := Amend(f.deps, tt.st, tt.req)
 
 				if tt.wantErr == nil {
 					if err != nil {
 						t.Fatalf("Amend() = %v; want nil", err)
 					}
 					requireRecordsCommits(t, f.store, before, 1)
+					records, err := ReadRecords(f.deps)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := records.Scope.Amendments; len(got) != 1 || got[0].Kind != amendmentKindDiscard {
+						t.Errorf("amendments = %+v; want one discard", got)
+					}
 					return
 				}
 				if err == nil {

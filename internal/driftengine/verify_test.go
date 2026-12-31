@@ -938,7 +938,7 @@ func commandRows() []verifyCase {
 		unmatched("a case ruling of unexpected stops naming the case and is stored", RulingUnexpected),
 		unmatched("a case ruling of does not match stops naming the case and is stored", RulingNoMatch),
 		{
-			name: "a stored ruling stops a resumed row with no judge, and an amendment recorded since judges the case again",
+			name: "a stored ruling stops a resumed row with no judge, also after a rejection, and entries recorded since judge the case again",
 			seed: func(t *testing.T, a *askingJudge) {
 				a.seedCommand()
 				change(t, a, func(_ *ScopeRecord, judged *JudgedRecord) { judged.Cases = []JudgedCase{wrongDirection} })
@@ -949,6 +949,14 @@ func commandRows() []verifyCase {
 						t.Fatalf("judge untouched %v, %d compares; want the compare run once and no judge", a.untouched(), a.compares)
 					}
 				}},
+				{
+					before: func(t *testing.T, a *askingJudge) {
+						change(t, a, func(scope *ScopeRecord, _ *JudgedRecord) {
+							scope.Amendments = []Amendment{{By: "parent", At: "2026-01-02T00:00:00Z", Kind: amendmentKindReject, Why: "a.txt must not change"}}
+						})
+					},
+					halt: []string{`case "a.txt"`, "wrong direction"},
+				},
 				{
 					before: func(t *testing.T, a *askingJudge) {
 						change(t, a, func(scope *ScopeRecord, _ *JudgedRecord) {

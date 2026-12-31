@@ -282,6 +282,7 @@ func loomRecordsDirs(location *lymcwd.Location, runID string) []string {
 
 // weaverDriftAmendments returns the seam that reads the parent's drift amendments from the scope record at location.
 // Each amendment renders as one text: its kind, who made it and when, then its entries or accepted paths fenced.
+// A rejection instead tells the reader to fix the code, and gives the parent's why.
 // No scope record reads as no amendment.
 func weaverDriftAmendments(location *lymcwd.Location) func() ([]string, error) {
 	return func() ([]string, error) {
@@ -292,6 +293,11 @@ func weaverDriftAmendments(location *lymcwd.Location) func() ([]string, error) {
 		texts := make([]string, 0, len(scope.Amendments))
 		for _, amendment := range scope.Amendments {
 			text := fmt.Sprintf("- a `%s` amendment by %s at %s", amendment.Kind, amendment.By, amendment.At)
+			if amendment.Why != "" {
+				text += ": the drift this batch handed over is not accepted, even where your cards intend it, " +
+					"apart from a value that an `entries` amendment listed here expects. " +
+					"Fix the code so the drift gate passes, and do not hand the same change over again. The parent's why: " + amendment.Why
+			}
 			if body := strings.TrimSpace(amendment.Entries + amendment.Accepted); body != "" {
 				text += "\n\n```\n" + body + "\n```"
 			}

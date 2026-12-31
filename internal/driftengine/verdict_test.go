@@ -49,6 +49,7 @@ func TestVerdict(t *testing.T) {
 				Amendments: []Amendment{
 					{By: "caller", At: "2026-01-02T03:05:00Z", Kind: "entries", Entries: "cases:\n  a.txt:\n    why: new\n"},
 					{By: "caller", At: "2026-01-02T03:06:00Z", Kind: "restore"},
+					{By: "caller", At: "2026-01-02T03:07:00Z", Kind: "reject", Why: "the total must not move"},
 				},
 			},
 			JudgedRecord{Ranges: []JudgedRange{{Case: "report.txt", Range: "12-", Why: "the table was rewritten", Checked: "every row kept its column order"}}},
@@ -65,7 +66,8 @@ func TestVerdict(t *testing.T) {
 				"      a.txt:",
 				"        why: new",
 				"    ```",
-				"  - `restore` by caller"),
+				"  - `restore` by caller",
+				"  - `reject` by caller: the total must not move"),
 		},
 		{
 			"CommandCheckSaysContainmentWasTheJudges",

@@ -23,6 +23,9 @@ file it as a board note for a new task, and the run finishes within its decision
 A drift does-not-match stop is a run-level call:
 settle it with a `goto` back to fix the code, recording a decision first while the scope is open,
 or with `lym drift amend` when the expectation was wrong.
+A Weave stop on a drift its batch reported as intended is lifted by neither a `goto` nor a decision:
+accept the drift with `lym drift amend <slug> --entries <file>`,
+or have the next attempt fix the code with `lym drift amend <slug> --reject <why>`, then resume the run.
 A stop from Drift-Recheck follows Code-Review, so it takes no decision:
 fix the code toward what the record already asks, and file anything beyond it as a board note.
 A notice that ends with a cold agent's question or reason was handed on by that agent:

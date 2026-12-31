@@ -23,21 +23,26 @@ import (
 func amendCmd() *cobra.Command {
 	var (
 		entriesPath string
+		reject      string
 		restore     bool
 		discard     bool
 		accept      []string
 	)
 	cmd := &cobra.Command{
 		Use:         "amend <slug>",
-		Short:       "amend the sealed expectation or put back the drift records",
+		Short:       "accept or reject a drift, or put back the drift records",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `amend is the run's parent's way to settle a drift halt that the code is right
-about. Exactly one form is given, and the amendment is recorded in scope.json
-with who made it and when, in one commit, and never edits the seal.
+		Long: `amend is the run's parent's way to settle a drift halt. Exactly one form is
+given, and the amendment is recorded in scope.json with who made it and when,
+in one commit, and never edits the seal.
 
 --entries <file> adds entries to the expectation, in the shape of expected.yaml,
 checked by the same rules as the expect agent's file; the stored rulings of the
 cells or cases they cover are dropped, so the judge rules on them again.
+--reject <why> refuses a drift that a Weave batch handed over as intended: it
+expects nothing, and the batch's later attempts are told the why and fix the code.
+Only a batch that has stopped for its parent is told it; at any other Weave stop
+it is recorded and no attempt reads it.
 --restore writes back whatever failed its check: the sealed copy of an edited
 expected.yaml, and the records that differ from their commit; it is refused when
 neither failed. --discard sets the whole expectation aside, so the run is
@@ -47,13 +52,15 @@ current state of a path the judge guard named, written as its halt names it
 a legitimate change needs no revert; it may be given more than once.
 
 It is admitted at a blocked Darn-Write, Weave, Drift-Verify or Drift-Recheck,
-at a blocked Drift-Await or Drift-Expect for --restore alone, and at a blocked
-Drift-Verify or Drift-Recheck alone for --accept; run lym loom resume after it.
+at a blocked Drift-Await or Drift-Expect for --restore alone, at a blocked
+Drift-Verify or Drift-Recheck alone for --accept, and at a blocked Weave alone
+for --reject; run lym loom resume after it.
 Only an orch on the run's beam chain above the pair, or the operator's own
 shell, runs it, from any worktree of the hub: <slug> names the task.
 
 Example:
   lym drift amend my-task --entries amended.yaml
+  lym drift amend my-task --reject "the total must not move"
   lym drift amend my-task --accept records:_lym/config/beam.yaml`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -62,7 +69,7 @@ Example:
 				if err != nil {
 					return nil, err
 				}
-				request := driftengine.AmendRequest{By: by, Restore: restore, Discard: discard, Accept: accept}
+				request := driftengine.AmendRequest{By: by, Reject: reject, Restore: restore, Discard: discard, Accept: accept}
 				shape := request
 				shape.Entries = entriesPath
 				if err := shape.Check(); err != nil {
@@ -89,6 +96,7 @@ Example:
 		},
 	}
 	cmd.Flags().StringVar(&entriesPath, "entries", "", "a YAML file of entries to add, shaped like expected.yaml")
+	cmd.Flags().StringVar(&reject, "reject", "", "why a drift a Weave batch reported as intended is refused, told to the batch's later attempts")
 	cmd.Flags().BoolVar(&restore, "restore", false, "write back the sealed expectation and the records that failed their check")
 	cmd.Flags().BoolVar(&discard, "discard", false, "set the whole expectation aside")
 	cmd.Flags().StringArrayVar(&accept, "accept", nil, "take a path the judge guard named, as <checkout>:<path>, into its snapshot")

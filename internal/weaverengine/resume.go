@@ -324,7 +324,7 @@ func judgeOpenBatch(deps RunDeps, st *State) (resumeResult, error) {
 	if kind == "" {
 		return resumeResult{Batch: number, Rung: rung}, nil
 	}
-	st.Stop = &StopRecord{Kind: kind, Batch: number, Rung: last.Rung}
+	st.Stop = newStopOfBatch(st.Stop, kind, number, last.Rung)
 	cause := last.Cause
 	if kind == stopKindNeedsParent {
 		if err := markNeedsParentStop(deps, st.Stop, last); err != nil {
@@ -355,7 +355,7 @@ func openBatch(st *State) (int, *runplan.BatchState) {
 }
 
 // checkDriftAmended returns nil for a stop that awaits no drift amendment,
-// and for one with a drift amendment recorded since the stop.
+// and for one with a drift amendment recorded since the stop, whether it accepts the drift or rejects it.
 // A stop awaiting an amendment not yet recorded is refused with an error.
 func checkDriftAmended(deps RunDeps, st *State) error {
 	stop := st.Stop
@@ -373,7 +373,7 @@ func checkDriftAmended(deps RunDeps, st *State) error {
 		}
 	}
 	if len(amendments) <= stop.DriftAmendments {
-		return fmt.Errorf("weaver: batch %02d stopped on a drift its attempt reported as intended, and no drift amendment has been recorded since; way forward: accept the drift with `lym drift amend`, then %s",
+		return fmt.Errorf("weaver: batch %02d stopped on a drift its attempt reported as intended, and no drift amendment has been recorded since; way forward: accept the drift with `lym drift amend <slug> --entries <file>`, or have the next attempt fix the code with `lym drift amend <slug> --reject <why>`, then %s",
 			stop.Batch, stepOrDefault(deps.ReentryStep))
 	}
 	return nil

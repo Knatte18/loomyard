@@ -116,15 +116,40 @@ type StopRecord struct {
 	// So a re-entry marks no second Reentry.
 	Reentered bool `json:"reentered,omitempty"`
 	// DriftAmendments counts the parent's drift amendments when a needs-parent stop was recorded,
-	// so its re-entry names the ones recorded since.
+	// so its re-entry can tell whether one was recorded since.
+	// A batch stop of the same batch that replaces that stop keeps the count.
 	// A stop with DriftAmendmentsUnread set then takes the count its first re-entry reads, when it awaits an amendment.
 	DriftAmendments int `json:"driftAmendments,omitempty"`
-	// DriftAmendmentsUnread marks a needs-parent stop whose amendments are unread.
+	// DriftAmendmentsUnread marks a stop whose amendments are unread.
 	// DriftAmendments then counts nothing.
 	DriftAmendmentsUnread bool `json:"driftAmendmentsUnread,omitempty"`
+	// DriftAmendmentsCounted marks a batch stop that keeps a needs-parent stop's count, which may be zero.
+	// A needs-parent stop holds a count without it.
+	DriftAmendmentsCounted bool `json:"driftAmendmentsCounted,omitempty"`
+	// DriftAmendmentsFrom is the index of the first drift amendment the batch's attempts are told.
+	// It is set when an earlier needs-parent stop of the batch starts them ahead of DriftAmendments.
+	DriftAmendmentsFrom *int `json:"driftAmendmentsFrom,omitempty"`
 	// AwaitsDriftAmend marks a needs-parent stop whose attempt asked for a drift amendment over a failing drift gate.
-	// Its re-entry proceeds only once the parent records another drift amendment.
+	// Its re-entry proceeds only once the parent records another drift amendment, an acceptance or a rejection.
 	AwaitsDriftAmend bool `json:"awaitsDriftAmend,omitempty"`
+}
+
+// holdsAmendmentCount reports whether the stop holds a count of the drift amendments, read or unread.
+func (s *StopRecord) holdsAmendmentCount() bool {
+	return s.Kind == stopKindNeedsParent || s.DriftAmendmentsCounted
+}
+
+// firstToldAmendment returns the index of the first drift amendment the batch's attempts are told.
+// It also reports whether the stop knows that index.
+func (s *StopRecord) firstToldAmendment() (int, bool) {
+	switch {
+	case !s.holdsAmendmentCount():
+		return 0, false
+	case s.DriftAmendmentsFrom != nil:
+		return *s.DriftAmendmentsFrom, true
+	default:
+		return s.DriftAmendments, !s.DriftAmendmentsUnread
+	}
 }
 
 // StateRel returns the state file's anchor-relative path, `_lym/weaver/state.json`, always with forward slashes.

@@ -56,11 +56,6 @@ const stuckReasonBytes = 600
 // causeWayForwardMarker opens the way forward a cause ends with.
 const causeWayForwardMarker = "; way forward: "
 
-// parentStepGateRule closes the digest of an attempt that runs after the parent settled a needs-parent stop.
-const parentStepGateRule = "Let the batch's gates judge the committed tree before you report NEEDS_PARENT again: " +
-	"finish and commit your cards, write an OK report and end your turn. " +
-	"Report NEEDS_PARENT again only when a gate's findings show that the step is still needed."
-
 // ErrRunBusy reports that another call already holds the scratch directory's run lock.
 var ErrRunBusy = errors.New("weaver: run is already in progress")
 
@@ -411,6 +406,7 @@ func checkDoneCardsUnedited(deps RunDeps, plan *planparser.Plan, st *State) erro
 // A NEEDS_PARENT report stops the row at once, and so does a batch gate that judged no code.
 // An attempt that does not record done has its strand stopped after its outcome is recorded.
 // A failed stop of that strand stops the row with the kind the attempt's outcome names.
+// Every attempt after a needs-parent stop of the batch is told the drift amendments recorded since it.
 // reentry marks the call's first attempt as a re-entry's.
 func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batch, startRung int, reentry bool) (batchEnd, error) {
 	geom := deps.Geom
@@ -432,7 +428,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 	}
 
 	stop := func(kind string, rung int, cause string) (batchEnd, error) {
-		st.Stop = &StopRecord{Kind: kind, Batch: number, Rung: rung}
+		st.Stop = newStopOfBatch(st.Stop, kind, number, rung)
 		if kind == stopKindNeedsParent {
 			if err := markNeedsParentStop(deps, st.Stop, latestAttempt(st, number)); err != nil {
 				cause += "; " + err.Error()
@@ -465,6 +461,13 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			switch prior.Outcome {
 			case outcomeFailed, outcomeLost, outcomeFault, outcomeUnjudged:
 				failureDigest = fmt.Sprintf("Attempt %d, on rung %d, ended %s: %s", prior.Number, prior.Rung+1, prior.Outcome, prior.Cause)
+				amended, err := amendmentsSinceStop(deps, st.Stop, number)
+				if err != nil {
+					return batchEnd{}, err
+				}
+				if amended != "" {
+					failureDigest += "\n\n" + amended
+				}
 			case outcomeNeedsParent:
 				if failureDigest, err = parentStepDigest(deps, st.Stop, prior); err != nil {
 					return batchEnd{}, err
@@ -663,47 +666,6 @@ func nextAttemptRung(deps RunDeps, st *State, number int, attempt *AttemptState,
 		return attempt.Rung, stopKindBatch
 	}
 	return attempt.Rung + 1, ""
-}
-
-// markNeedsParentStop fills the drift facts of stop, the needs-parent stop attempt asked for.
-// It counts the parent's drift amendments so far, so the re-entry names the ones recorded after the stop.
-// A failed read marks the count as unread and is returned.
-// It marks the stop as awaiting an amendment when the attempt asked for one over a failing drift gate.
-func markNeedsParentStop(deps RunDeps, stop *StopRecord, attempt *AttemptState) error {
-	if attempt != nil {
-		stop.AwaitsDriftAmend = attempt.DriftGateFailed
-	}
-	amendments, err := deps.driftAmendments()
-	if err != nil {
-		stop.DriftAmendmentsUnread = true
-		return fmt.Errorf("weaver: read the drift amendments at the stop: %w", err)
-	}
-	stop.DriftAmendments = len(amendments)
-	return nil
-}
-
-// parentStepDigest words why an attempt runs after prior stopped for the parent:
-// the need prior stopped on, and the drift amendments the parent recorded since stop, the needs-parent stop.
-// It lists no amendment for a stop whose count is unread, since none is known to be newer than the stop.
-// It closes with the rule that the gates judge the tree before the attempt asks the parent again.
-func parentStepDigest(deps RunDeps, stop *StopRecord, prior *AttemptState) (string, error) {
-	digest := fmt.Sprintf("Attempt %d, on rung %d, stopped on a step only the run's parent can take: %s. The parent has since settled that stop and resumed the run.",
-		prior.Number, prior.Rung+1, prior.Cause)
-	amendments, err := deps.driftAmendments()
-	if err != nil {
-		return "", fmt.Errorf("weaver: read the drift amendments since the stop: %w", err)
-	}
-	since := 0
-	if stop != nil && stop.Kind == stopKindNeedsParent {
-		since = min(stop.DriftAmendments, len(amendments))
-		if stop.DriftAmendmentsUnread {
-			since = len(amendments)
-		}
-	}
-	if recorded := amendments[since:]; len(recorded) > 0 {
-		digest += "\n\nThe drift amendments the parent recorded since the stop:\n\n" + strings.Join(recorded, "\n\n")
-	}
-	return digest + "\n\n" + parentStepGateRule, nil
 }
 
 // latestAttempt returns the newest attempt recorded for batch, nil when there is none.

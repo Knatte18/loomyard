@@ -50,7 +50,7 @@
 // a run session or an orch of a hub that lists this hub in its sandbox list.
 // It counts that session as the run's parent.
 // Bound: the check rests on the strand name and on the shell guard that refuses setting lym's strand variables.
-// `amend` takes exactly one of `--entries <file>`, `--restore`, `--discard` or `--accept <checkout>:<path>`.
+// `amend` takes exactly one form flag, which its help lists.
 // `--accept` may be given more than once.
 //
 // # Status

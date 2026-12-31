@@ -152,6 +152,7 @@ A gate's findings may reach you after you end your turn, and a drift finding nam
 When that change is the intended result of your cards, restoring the value would undo them, and only your parent's `lym drift amend` accepts it:
 rewrite the report at `{{.report_path}}` with status `NEEDS_PARENT` and a `need` naming `lym drift amend` and each such cell, then end your turn.
 That rewrite is how you leave the change to your parent, also where the finding says only to leave it.
+A drift that the section "Why this attempt exists" says the parent rejected is fixed in the code and not handed over again.
 
 ## Your final action: the report
 

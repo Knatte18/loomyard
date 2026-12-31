@@ -199,7 +199,9 @@
 // `Defer` is refused while the capture lock is held.
 // `Amend` records the parent's amendment through `WriteRecords` in one commit,
 // and never edits the seal commit.
-// An `AmendRequest` holds exactly one of `Entries`, `Restore`, `Discard` and `Accept`.
+// An `AmendRequest` holds exactly one of `Entries`, `Reject`, `Restore`, `Discard` and `Accept`.
+// `Reject` refuses a drift that a batch reported as intended and records why, so the code is fixed instead.
+// It changes neither the expectation nor a stored ruling, and it is admitted only at `Weave`.
 // `Restore` writes the seal commit's copy back over an edited `expected.yaml`,
 // and restores differing records through `RestoreRecords`.
 // It is the one form admitted at `Drift-Await` and `Drift-Expect`.
@@ -347,7 +349,7 @@
 // An exit 0 with no file left to rule on spawns no judge.
 // A nonzero exit at a code head with stored `does not match` or `unexpected` case rulings is Stuck,
 // naming them.
-// That holds only when no amendment came since, and it spawns no new judge.
+// That holds only when no amendment other than a `Reject` came since, and it spawns no new judge.
 // Otherwise one judge is spawned, and its `judgement` entry refuses a judge that rules no case
 // after a failing compare.
 // A `matches` ruling is not stored, and a ruling on a case the metadata marks names counts as `matches`.

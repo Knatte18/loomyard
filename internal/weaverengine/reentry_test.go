@@ -229,25 +229,31 @@ func TestRun_Reentry(t *testing.T) {
 			return shuttleengine.GateResult{Passed: true}, nil
 		}}}
 		asked := runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "lym drift amend: coverage changed as the card intends"}
-		fx.runner.scripts = []attemptScript{{report: asked, failGate: "drift", commit: true}, {commit: true}}
+		failed := attemptScript{report: runplan.Report{Status: runplan.ReportStatusFailed, Journal: "tried"}}
+		other := attemptScript{report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}}
+		fx.runner.scripts = []attemptScript{{report: asked, failGate: "drift", commit: true}, other, failed, failed, failed, {commit: true}}
 		requireStuck(t, mustRun(t, fx), "coverage changed as the card intends")
 
-		requireStuck(t, mustRun(t, fx), "no drift amendment has been recorded since", "lym drift amend")
+		requireStuck(t, mustRun(t, fx), "no drift amendment has been recorded since", "lym drift amend <slug> --entries <file>", "lym drift amend <slug> --reject <why>")
 
 		if got := len(fx.runner.specs); got != 1 {
 			t.Fatalf("strands started = %d; want no attempt before the parent amends", got)
 		}
 		amendments = []string{"- a `entries` amendment by parent at 2026-12-11T10:00:00Z"}
 
+		requireStuck(t, mustRun(t, fx), "run lym fabric merge")
+		requireStuck(t, mustRun(t, fx), "batch 01-one")
 		requireDone(t, fx, mustRun(t, fx), 1)
 
-		if got := len(fx.runner.specs); got != 2 {
-			t.Fatalf("strands started = %d; want one attempt once the parent amended", got)
+		if got := len(fx.runner.specs); got != 6 {
+			t.Fatalf("strands started = %d; want both asking attempts, one per rung and the re-entry of the spent ladder", got)
 		}
-		prompt := fx.runner.specs[1].Prompt
-		for _, want := range []string{asked.Need, amendments[0]} {
-			if !strings.Contains(prompt, want) {
-				t.Errorf("re-entry prompt lacks %q", want)
+		if prompt := fx.runner.specs[1].Prompt; !strings.Contains(prompt, asked.Need) {
+			t.Errorf("re-entry prompt lacks %q", asked.Need)
+		}
+		for i := 1; i < 6; i++ {
+			if !strings.Contains(fx.runner.specs[i].Prompt, amendments[0]) {
+				t.Errorf("prompt %d lacks the amendment %q", i+1, amendments[0])
 			}
 		}
 	})

@@ -29,8 +29,11 @@ const amendmentKindRestore = "restore"
 // amendmentKindAccept is the Kind of an amendment that took paths' current state into the judge snapshot.
 const amendmentKindAccept = "accept"
 
+// amendmentKindReject is the Kind of an amendment that refuses a drift the code's writer reported as intended.
+const amendmentKindReject = "reject"
+
 // amendForms names the forms of an amendment as the verb's flags spell them.
-const amendForms = "--entries <file>, --restore, --discard or --accept <checkout>:<path>"
+const amendForms = "--entries <file>, --reject <why>, --restore, --discard or --accept <checkout>:<path>"
 
 // amendRows are the rows an amendment is admitted at while blocked:
 // Drift-Await and Drift-Expect for Restore alone, the writer rows, Drift-Verify and Drift-Recheck.
@@ -42,6 +45,8 @@ type AmendRequest struct {
 	By string
 	// Entries is the added entries as YAML in expected.yaml's shape.
 	Entries string
+	// Reject is why the drift is not accepted, for the attempt that then fixes the code.
+	Reject string
 	// Restore writes back whatever failed its check.
 	Restore bool
 	// Discard sets the whole expectation aside.
@@ -51,10 +56,11 @@ type AmendRequest struct {
 	Accept []string
 }
 
-// Check returns an error unless the request holds exactly one of Entries, Restore, Discard and Accept.
+// Check returns an error unless the request holds exactly one of Entries, Reject, Restore, Discard and Accept.
+// A blank Reject counts as none.
 func (r AmendRequest) Check() error {
 	held := 0
-	for _, form := range []bool{r.Entries != "", r.Restore, r.Discard, len(r.Accept) > 0} {
+	for _, form := range []bool{r.Entries != "", strings.TrimSpace(r.Reject) != "", r.Restore, r.Discard, len(r.Accept) > 0} {
 		if form {
 			held++
 		}
@@ -69,7 +75,8 @@ func (r AmendRequest) Check() error {
 // No amendment removes one entry, edits the seal commit or is committed over records with a mismatch.
 // The run must be blocked at a writer row, Drift-Verify or Drift-Recheck.
 // Restore alone is also admitted at a blocked Drift-Await or Drift-Expect.
-// Accept is admitted only at Drift-Verify or Drift-Recheck.
+// Accept is admitted only at Drift-Verify or Drift-Recheck, and Reject only at Weave.
+// Reject records its why on one line; it expects nothing and leaves every stored ruling standing.
 // Entries add coverage: the stored rulings they cover are dropped so they are judged again,
 // under diff command, each case ruling of a case they name; otherwise, each cell ruling they cover.
 // Restore writes back the seal commit's expected.yaml when it was edited after the seal,
@@ -77,6 +84,7 @@ func (r AmendRequest) Check() error {
 // Discard sets the whole expectation aside.
 // Accept takes the named paths' current state into the open judge session's snapshot, once committed.
 func Amend(d Deps, st VerbStatus, req AmendRequest) error {
+	req.Reject = strings.Join(strings.Fields(req.Reject), " ")
 	if err := req.Check(); err != nil {
 		return err
 	}
@@ -105,6 +113,8 @@ func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 		}
 		amendment.Kind, amendment.Entries = amendmentKindEntries, req.Entries
 		dropRulings = func(judged *JudgedRecord) { dropCoveredRulings(judged, expectation, records.Scope.Diff) }
+	case req.Reject != "":
+		amendment.Kind, amendment.Why = amendmentKindReject, req.Reject
 	case req.Restore:
 		if err := restoreFailed(d, records); err != nil {
 			return err
@@ -137,7 +147,7 @@ func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 
 // admitAmend returns an error unless the run's current row admits the amendment and the run is blocked there.
 // At Drift-Await and Drift-Expect only Restore is admitted, since no expectation is sealed yet.
-// Accept is admitted only at Drift-Verify and Drift-Recheck.
+// Accept is admitted only at Drift-Verify and Drift-Recheck, and Reject only at Weave.
 func admitAmend(st VerbStatus, req AmendRequest) error {
 	row, runState := st.Status.CurrentProducer, st.Status.State
 	switch {
@@ -149,6 +159,8 @@ func admitAmend(st VerbStatus, req AmendRequest) error {
 		return fmt.Errorf("drift amend refused: at %s only --restore is admitted, since no expectation is sealed yet; way forward: lym loom status shows the halt's own ways forward", row)
 	case len(req.Accept) > 0 && row != verifyRow && row != recheckRow:
 		return fmt.Errorf("drift amend refused: at %s --accept is not admitted, since only %s and %s run the judge guard; way forward: lym loom status shows the halt's own ways forward", row, verifyRow, recheckRow)
+	case req.Reject != "" && row != weaveRow:
+		return fmt.Errorf("drift amend refused: at %s --reject is not admitted, since only a batch of %s is told the why; way forward: record what the code must do with lym loom decision add, or, once the task's scope is closed, with lym loom decision rule, then take the route to the code that the halt names, which lym loom status shows", row, weaveRow)
 	}
 	return nil
 }
@@ -228,4 +240,26 @@ func restoreFailed(d Deps, records Records) error {
 		return fmt.Errorf("drift amend refused: --restore found nothing to restore, since the records match their commit and the sealed expectation is unedited; way forward: lym loom status shows the halt's own ways forward")
 	}
 	return nil
+}
+
+// amendmentsText renders the parent's amendments in order.
+// Each amendment is a comment line naming its kind, caller and time, followed by its entries,
+// or its why as a second comment line, if it has any.
+// It is empty when there are no amendments.
+func amendmentsText(amendments []Amendment) string {
+	var text strings.Builder
+	for _, amendment := range amendments {
+		fmt.Fprintf(&text, "# amendment %s by %s at %s\n", amendment.Kind, amendment.By, amendment.At)
+		if amendment.Why != "" {
+			fmt.Fprintf(&text, "# why: %s\n", amendment.Why)
+		}
+		if amendment.Entries == "" {
+			continue
+		}
+		text.WriteString(amendment.Entries)
+		if !strings.HasSuffix(amendment.Entries, "\n") {
+			text.WriteString("\n")
+		}
+	}
+	return text.String()
 }

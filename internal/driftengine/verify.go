@@ -522,24 +522,6 @@ func coveringLine(expectation Expectation, cell Cell) LineEntry {
 	return LineEntry{}
 }
 
-// amendmentsText renders the parent's amendments in order.
-// Each amendment is a comment line naming its kind, caller and time, followed by its entries if any.
-// It is empty when there are no amendments.
-func amendmentsText(amendments []Amendment) string {
-	var text strings.Builder
-	for _, amendment := range amendments {
-		fmt.Fprintf(&text, "# amendment %s by %s at %s\n", amendment.Kind, amendment.By, amendment.At)
-		if amendment.Entries == "" {
-			continue
-		}
-		text.WriteString(amendment.Entries)
-		if !strings.HasSuffix(amendment.Entries, "\n") {
-			text.WriteString("\n")
-		}
-	}
-	return text.String()
-}
-
 // openJudgeSession starts a judge session.
 // It removes a stale judgement.yaml and writes the request.
 // It takes the snapshot of both checkouts and of scratchDir and opens the session mark.
@@ -1120,8 +1102,8 @@ func (p *DriftVerify) storeRulings(report CheckReport, cells []ClassifiedCell, r
 
 // passCommand maps the report of a check under diff command, whose declared compare already ran, to an outcome:
 // an exit 0 records the pass and is Done with no judge;
-// a failing compare at a code head with a stored non-matching case ruling and no amendment since is a Stuck naming them,
-// and no judge runs;
+// a failing compare at a code head with a stored non-matching case ruling, followed by no amendment but a reject:
+// the call is a Stuck naming those rulings, and no judge runs;
 // otherwise one judge, spawned under a snapshot guard, rules on the cases, and its rulings are stored.
 // The review range's files are listed before the exit is read:
 // an exit 0 with a file no stored ruling covers spawns the judge for the files alone.
@@ -1192,6 +1174,7 @@ func describeCaseRuling(caseName string, ruling Ruling, reason string) string {
 }
 
 // storedCaseRulings returns each stored non-matching ruling at head that no amendment was recorded after.
+// A reject amendment does not count, since it leaves the expectation as it was.
 // A ruling on a case the metadata marks name is left out, since such a case is no drift.
 // Each string names the case, its ruling and its reason.
 // Rulings and amendments both carry UTC stamps, so their strings order by time;
@@ -1202,7 +1185,9 @@ func storedCaseRulings(rec Records, head string, metadata Volatile) []string {
 		if stored.CodeHead != head || stored.Ruling == RulingMatches || metadata.holdsCase(stored.Case) {
 			continue
 		}
-		amended := slices.ContainsFunc(rec.Scope.Amendments, func(amendment Amendment) bool { return amendment.At >= stored.At })
+		amended := slices.ContainsFunc(rec.Scope.Amendments, func(amendment Amendment) bool {
+			return amendment.Kind != amendmentKindReject && amendment.At >= stored.At
+		})
 		if !amended {
 			ruled = append(ruled, describeCaseRuling(stored.Case, stored.Ruling, stored.Reason))
 		}

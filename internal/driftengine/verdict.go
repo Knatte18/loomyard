@@ -147,7 +147,8 @@ func rangeLines(ranges []JudgedRange) []string {
 	return lines
 }
 
-// amendmentLines renders each amendment with who made it and, for an `entries` amendment, the entries it added.
+// amendmentLines renders each amendment with who made it.
+// An `entries` amendment also shows the entries it added, and a `reject` its why.
 func amendmentLines(amendments []Amendment) []string {
 	if len(amendments) == 0 {
 		return nil
@@ -155,7 +156,11 @@ func amendmentLines(amendments []Amendment) []string {
 	lines := []string{"- Amendments by the run's parent:"}
 	for _, amendment := range amendments {
 		if amendment.Entries == "" {
-			lines = append(lines, fmt.Sprintf("  - `%s` by %s", amendment.Kind, amendment.By))
+			line := fmt.Sprintf("  - `%s` by %s", amendment.Kind, amendment.By)
+			if amendment.Why != "" {
+				line += ": " + amendment.Why
+			}
+			lines = append(lines, line)
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("  - `%s` by %s:", amendment.Kind, amendment.By), "    ```yaml")
