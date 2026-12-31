@@ -19,3 +19,10 @@ and the report and the change description name that choice.
 When the body names the operator as a program's runner, commit the program with the command that runs it.
 Ask your parent the same way for the operator's run and its output, and end your turn to wait.
 With no parent, the report names those runs as not yet made.
+
+Keep the evidence of every trial until the review is over, since the review checks the report's figures against it.
+The evidence is the trial's driver, which is the program or commands that ran it,
+and the output the report's figures come from, printed tables included.
+Save both as files under `.scratch/`, also for a trial that ran in another directory or that someone else ran,
+and leave them there when you hand off.
+Do not commit them; a program these passages tell you to commit is kept by its commit.
