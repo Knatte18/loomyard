@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
@@ -102,7 +103,11 @@ func (row *RunRow) classifyBatten(records Reader, rev string) error {
 	if len(row.battenSnapshots) == 0 {
 		return nil
 	}
-	record := battenshed.BattenRecord{Snapshots: row.battenSnapshots, Child: row.childHistory}
+	statuses := make([]shedengine.Status, len(row.battenSnapshots))
+	for i, snapshot := range row.battenSnapshots {
+		statuses[i] = snapshot.Status
+	}
+	record := battenshed.BattenRecord{Snapshots: statuses, Child: row.childHistory}
 	rules := battenshed.NoticeRules{
 		VerifyRows:  []string{legacyParentAlignRow},
 		EpisodeRows: []string{battenrecipe.NameLand, battenrecipe.NameWorktreeTeardown},

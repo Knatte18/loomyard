@@ -1685,7 +1685,7 @@ func TestComputeTiming(t *testing.T) {
 			},
 		},
 		{
-			name: "a batten-file record names only a batten-row halt, counted under batten-halt and not among the stop kind, whose count equals convergence's halt count",
+			name: "batten-file records name only a batten-row halt, the last settling it and the earlier folding into it, counted under batten-halt and not among the stop kind, whose count equals convergence's halt count",
 			setup: func(w *world) {
 				halted := entryAt(battenrecipe.NameLand, secondsAfter(run, 300))
 				halted.Outcome = shedengine.Stuck
@@ -1699,7 +1699,8 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 400)),
 				}, nil, []shedrun.SettleRecord{
 					settleRecord(battenrecipe.NameLand, 3, "blocked", shedrun.SettlerGoRule, shedrun.SettleOpened),
-					settleRecord(battenrecipe.NameLand, 3, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
+					settleRecord(battenrecipe.NameLand, 3, "blocked", shedrun.SettlerTackler, shedrun.SettleSpawn),
+					settleRecord(battenrecipe.NameLand, 3, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep),
 				}, blockedNote("loom-halt.md", loomshed.NamePlanWrite))
 				convergence, err := Compute(w.sources(), Options{Since: at(0)})
 				if err != nil {
@@ -1709,10 +1710,103 @@ func TestComputeTiming(t *testing.T) {
 			},
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "battenfile")
-				wantSettlers(t, got1, StopKindBattenHalt, SettledByShed)
+				wantSettlers(t, got1, StopKindBattenHalt, SettledByTackler)
 				if count := len(stopsOfKind(got1, StopKindStop)); count != convergenceHalts || count != 1 {
 					t.Errorf("stop kind count = %d; want convergence's %d, which is 1", count, convergenceHalts)
 				}
+				wantFindings(t, got)
+			},
+		},
+		{
+			name: "a failed batten row is a batten-halt with its hold time, from the status commits or else its settle records, and a failed Run-Shed over a halted child counts only as the child's stop",
+			setup: func(w *world) {
+				movedOn := entryAt(battenrecipe.NameCloseWindow, secondsAfter(run, 2200))
+				movedOn.By = "orch"
+				history := []shedengine.HistoryEntry{
+					entryAt(battenrecipe.NameWorktreeCreate, secondsAfter(run, 130)),
+					entryAt(battenrecipe.NameSeedChild, secondsAfter(run, 200)),
+					changeAt("child running → blocked at "+loomshed.NameWeave, secondsAfter(run, 400)),
+					changeAt("child blocked → running at "+loomshed.NameWeave, secondsAfter(run, 700)),
+					entryAt(battenrecipe.NameRunShed, secondsAfter(run, 1900)),
+					movedOn,
+					entryAt(battenrecipe.NameLand, secondsAfter(run, 2400)),
+				}
+				recordAt := func(seconds int, record shedrun.SettleRecord) shedrun.SettleRecord {
+					record.At = secondsAfter(run, seconds)
+					return record
+				}
+				stopAt := func(seconds int, id string, record shedrun.SettleRecord) shedrun.SettleRecord {
+					record.StopID = id
+					return recordAt(seconds, record)
+				}
+				settles := settleFile(w.t,
+					recordAt(12, settleRecord(battenrecipe.NameWorktreeCreate, 0, "failed", shedrun.SettlerTackler, shedrun.SettleSpawn)),
+					recordAt(68, settleRecord(battenrecipe.NameWorktreeCreate, 0, "failed", shedrun.SettlerTackler, shedrun.SettleRestep)),
+					recordAt(502, settleRecord(battenrecipe.NameRunShed, 3, "failed", shedrun.SettlerParent, shedrun.SettleHandBack)),
+					recordAt(1000, settleRecord(battenrecipe.NameRunShed, 4, "failed", shedrun.SettlerGoRule, shedrun.SettleRestep)),
+					// An earlier stop at the key a commit shows failed later.
+					stopAt(1950, "earlier", settleRecord(battenrecipe.NameCloseWindow, 5, "failed", shedrun.SettlerGoRule, shedrun.SettleRestep)),
+					recordAt(2001, settleRecord(battenrecipe.NameCloseWindow, 5, "failed", shedrun.SettlerParent, shedrun.SettleHandBack)),
+					// A later stop at that key, which no commit shows, in records that name no stop identity.
+					// The record before it trails the stop the commit shows.
+					recordAt(2105, settleRecord(battenrecipe.NameCloseWindow, 5, "failed", shedrun.SettlerGoRule, shedrun.SettleMoved)),
+					recordAt(2150, settleRecord(battenrecipe.NameCloseWindow, 5, "failed", shedrun.SettlerGoRule, shedrun.SettleRestep)),
+					// No commit shows the stops below: one a commit ends, then two at one key.
+					stopAt(2210, "handed-back", settleRecord(battenrecipe.NameCloseWindow, 6, "failed", shedrun.SettlerParent, shedrun.SettleHandBack)),
+					stopAt(2300, "first", settleRecord(battenrecipe.NameLand, 6, "failed", shedrun.SettlerParent, shedrun.SettleHandBack)),
+					stopAt(2350, "second", settleRecord(battenrecipe.NameLand, 6, "failed", shedrun.SettlerGoRule, shedrun.SettleRestep)),
+				)
+				for _, snapshot := range []struct {
+					seconds  int
+					producer string
+					state    shedengine.State
+					entries  int
+				}{
+					{10, battenrecipe.NameWorktreeCreate, shedengine.StateFailed, 0},
+					{70, battenrecipe.NameWorktreeCreate, shedengine.StateRunning, 0},
+					{500, battenrecipe.NameRunShed, shedengine.StateFailed, 3},
+					{600, battenrecipe.NameRunShed, shedengine.StateRunning, 3},
+					{2000, battenrecipe.NameCloseWindow, shedengine.StateFailed, 5},
+					{2100, battenrecipe.NameCloseWindow, shedengine.StateRunning, 5},
+					{2250, battenrecipe.NameLand, shedengine.StateRunning, 6},
+					{2500, battenrecipe.NameWorktreeTeardown, shedengine.StateDone, len(history)},
+				} {
+					paths := recordPaths(w.t, "failedrows")
+					w.repo.commitOnChain(fmt.Sprintf("failed-%d", snapshot.seconds), secondsAfter(run, snapshot.seconds), map[string]string{
+						paths.Status:        statusJSON(w.t, shedengine.Status{State: snapshot.state, CurrentProducer: snapshot.producer, History: history[:snapshot.entries]}),
+						paths.SettleRecords: settles,
+					})
+				}
+				w.taggedRun("failedrows", "t1", 3, seedText("tapestry"), []shedengine.HistoryEntry{
+					entryAt(loomshed.NamePreflight, secondsAfter(run, 300)),
+					stuckAt(loomshed.NameWeave, secondsAfter(run, 390)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 800)),
+					entryAt(loomshed.NameFinalize, secondsAfter(run, 1500)),
+				}, blockedNote("loom-halt.md", loomshed.NameWeave))
+			},
+			check: func(t *testing.T, got TimingReport) {
+				got1 := runOf(t, got, "failedrows")
+				var halts []string
+				for _, stop := range stopsOfKind(got1, StopKindBattenHalt) {
+					halts = append(halts, fmt.Sprintf("%s %s at %.0f held %s by %s", stop.Producer, stop.State, stop.At.Sub(run).Seconds(), describe(stop.HoldSeconds), stop.Settler))
+				}
+				want := []string{
+					"Worktree-Create failed at 10 held 60 by tackler",
+					"Run-Shed failed at 1000 held 0 by shed",
+					"Close-Window failed at 1950 held 0 by shed",
+					"Close-Window failed at 2000 held 100 by orch",
+					"Close-Window failed at 2150 held 0 by shed",
+					"Close-Window failed at 2210 held 40 by unknown",
+					"Land failed at 2300 held 50 by unknown",
+					"Land failed at 2350 held 0 by shed",
+				}
+				if !slices.Equal(halts, want) {
+					t.Errorf("batten halts = %q; want %q", halts, want)
+				}
+				wantStopTimes(t, got1, secondsAfter(run, 400))
+				wantStopHolds(t, got1, 300)
+				wantWaits(t, got1, map[string]int64{WaitHalt: 300 + 100 + 40 + 50})
+				wantFindings(t, got)
 			},
 		},
 		{

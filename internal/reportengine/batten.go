@@ -215,7 +215,7 @@ func (b *battenIndex) newestSeed(commits []gitrepo.LogCommit, reader *battenStat
 // It stops at earlier or, when there is none, at battenSeedMargin before startedAt, the run's loom seed stamp.
 // An empty or unparseable stamp sets no stop.
 // It reads the status file only at the span's commits and the one before its seed.
-func (b *battenIndex) snapshotsOfRun(slug, tag string, earlier *time.Time, startedAt string, until time.Time) ([]shedengine.Status, string, []Finding, error) {
+func (b *battenIndex) snapshotsOfRun(slug, tag string, earlier *time.Time, startedAt string, until time.Time) ([]battenSnapshot, string, []Finding, error) {
 	rels, err := shedrun.TreeRunRels(slug)
 	if err != nil {
 		return nil, "", nil, err
@@ -263,7 +263,7 @@ func (b *battenIndex) snapshotsOfRun(slug, tag string, earlier *time.Time, start
 		}
 	}
 
-	var snapshots []shedengine.Status
+	var snapshots []battenSnapshot
 	var findings []Finding
 	recordCommit := ""
 	for _, commit := range commits[start:end] {
@@ -275,7 +275,7 @@ func (b *battenIndex) snapshotsOfRun(slug, tag string, earlier *time.Time, start
 		case read.decodeErr != nil:
 			findings = append(findings, Finding{Tag: tag, File: rels.Status, Error: read.decodeErr.Error()})
 		case read.holds:
-			snapshots = append(snapshots, read.status)
+			snapshots = append(snapshots, battenSnapshot{Status: read.status, committed: commit.Committed})
 			recordCommit = commit.SHA
 		}
 	}

@@ -139,7 +139,7 @@
 //
 // A wait is time the run spent on someone else, of kind parent_review, escalation, halt or batch_waiting,
 // or a landing wait of the run's landing wait record: landing_batch, lock_queue or parent_lock.
-// The escalation and halt waits come from batten's record of the run's state changes.
+// The escalation and halt waits come from batten's record of the run's state changes and the halts of batten's own rows.
 // A halt batten recorded no change for takes its time from the run's own transition commit,
 // and the run's next transition ends it; a run whose seed carries no start stamp gets none of these.
 // A batch_waiting wait opens at a commit of Weaver's state file holding a batch recorded waiting on the parent.
@@ -158,11 +158,19 @@
 // A stop is counted under one of three kinds: stop, bounce, or batten-halt.
 // Kind stop holds the stops convergence lists and the halts only the run's own transition commits show.
 // Each carries the class convergence gives it.
+// Kind batten-halt holds the halts of batten's own rows: awaiting, blocked and failed.
+// A failed row leaves no halt in batten's history.
+// Its time and its end come from the commits of batten's status.
+// When no commit shows it, they come from batten's settle records, and a commit that shows batten moved on ends it too.
+// A failed Run-Shed that began while the run it watches already stood halted only mirrors that stop and is not counted.
+// A failure before the run's first entry lies before the span, so its hold is on the stop and in no wait.
 // A stop with a time holds the run until the same entry that ends its wait, machine sleep included.
+// A failed batten row holds it at most until the records show batten moved on.
 // A bounce is settled by the judge and holds nothing.
 // Any other stop's settler comes from batten's automatic steps, the Go driver's settle records,
 // applied arbiter attempts and alignment verdicts, and otherwise from the history's caller labels.
 // A stop with no entry after it in a run in flight reads open, and one whose moving entry carries no by reads unknown.
+// A failed batten row with no such entry that the records show batten moved on from reads unknown too.
 //
 // Buckets are UTC days or ISO weeks from Since, none opening before it.
 // A bucket's time sums over runs, so two parallel runs add two hours to an hour.

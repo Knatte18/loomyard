@@ -60,7 +60,14 @@ type TimingStop struct {
 	// position is the index of the history entry the stop is read from:
 	// batten's for a batten-row halt, the loom's for a bounce and for a halt note no change recorded;
 	// -1 when none was found.
+	// A failed batten row has no entry of its own, so its position is that of the last entry before it, -1 for none.
 	position int
+
+	// resumed is when the records show batten moved on from a failed row, zero for any other stop.
+	resumed time.Time
+
+	// mirrored marks a failed batten row that only mirrors a stop of the child; it is matched but never listed.
+	mirrored bool
 }
 
 // readSettles sets `childSettles` on row to the settle records at the commit of tag,
@@ -121,6 +128,7 @@ func holdSeconds(hold Interval) *int64 {
 // runStops lists the run's stops, each with the settler that settled it.
 // A stop nothing moved on holds the run to end.
 // Stops of kind `stop` are absent when row.Stops is nil.
+// A failed batten row that only mirrors a stop of the child is left out, and its settle records are no finding.
 // The findings name each settle record that matches no stop, except the loom file's when row.Stops is nil.
 func runStops(row RunRow, rows []timedRow, end time.Time) ([]TimingStop, []Finding) {
 	var stops []TimingStop
@@ -170,6 +178,19 @@ func runStops(row RunRow, rows []timedRow, end time.Time) ([]TimingStop, []Findi
 		}
 		stops = append(stops, stop)
 	}
+	for _, failure := range battenFailures(row, rows, end) {
+		at := failure.from
+		stops = append(stops, TimingStop{
+			Kind:        StopKindBattenHalt,
+			Producer:    failure.key.CurrentProducer,
+			State:       failure.key.State,
+			At:          &at,
+			HoldSeconds: holdSeconds(failure.hold),
+			position:    failure.key.HistoryLength - 1,
+			resumed:     failure.resumed,
+			mirrored:    failure.mirrored,
+		})
+	}
 
 	childMatched, childFindings := matchChildRecords(stops, row)
 	battenMatched, battenFindings := matchBattenRecords(stops, row)
@@ -185,7 +206,7 @@ func runStops(row RunRow, rows []timedRow, end time.Time) ([]TimingStop, []Findi
 		}
 		stops[i].Settler = settlerOf(stops[i], matched, row, rows)
 	}
-	return stops, findings
+	return slices.DeleteFunc(stops, func(stop TimingStop) bool { return stop.mirrored }), findings
 }
 
 // unclaimedHaltEntry returns the index of the first entry of history that halted producer and is not yet in claimed.
@@ -286,25 +307,42 @@ func matchChildRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleRe
 }
 
 // matchBattenRecords matches batten's file records to the batten-row halts by index.
-// A record names a halt when its producer and state equal the halt's,
-// and its history length is the 1-based position of the halt's entry in batten's history.
+// A halt takes the last of the records that name it, and every earlier one folds into it.
 // A record naming no halt is a finding, unless it is a paused run's.
 func matchBattenRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleRecord, []Finding) {
 	matched := map[int]shedrun.SettleRecord{}
 	taken := make([]bool, len(row.battenSettles))
-	for i, stop := range stops {
-		if stop.Kind != StopKindBattenHalt {
-			continue
-		}
-		for j, record := range row.battenSettles {
-			if !taken[j] && namesStop(record, stop) && record.StopKey.HistoryLength == stop.position+1 {
-				matched[i] = record
-				taken[j] = true
-				break
-			}
+	for j, record := range row.battenSettles {
+		if i := battenHaltNamedBy(stops, record); i >= 0 {
+			matched[i] = record
+			taken[j] = true
 		}
 	}
 	return matched, unmatchedRecords(row, row.battenSettles, taken, "in batten's copy: ")
+}
+
+// battenHaltNamedBy returns the index of the batten-row halt that record names, -1 when it names none.
+// A record names a halt when its producer and state equal the halt's,
+// and its history length is the length of batten's history at the halt.
+// Of several such halts, oldest first, it names the first that is still current when the record is made, else the last.
+// A halt stops being current when batten moved on from it before then, or its successor had begun by then.
+func battenHaltNamedBy(stops []TimingStop, record shedrun.SettleRecord) int {
+	at := record.At.Truncate(time.Second)
+	named := -1
+	for i, stop := range stops {
+		if stop.Kind != StopKindBattenHalt || !namesStop(record, stop) || record.StopKey.HistoryLength != stop.position+1 {
+			continue
+		}
+		if named >= 0 {
+			movedOn := !stops[named].resumed.IsZero() && at.After(stops[named].resumed)
+			succeeded := stop.At != nil && !stop.At.After(at)
+			if !movedOn && !succeeded {
+				break
+			}
+		}
+		named = i
+	}
+	return named
 }
 
 // unmatchedRecords returns a finding for each record that `taken` does not mark.
@@ -335,7 +373,7 @@ func unmatchedRecords(row RunRow, records []shedrun.SettleRecord, taken []bool, 
 // and an applied parent-review alignment verdict spawned after the stop gives it to alignment.
 // Otherwise the stop takes the label of the first history entry that moved it on,
 // or `unknown` when that entry has none.
-// When no entry moved it on, the settler is `open` for a run in flight and `unknown` otherwise.
+// When no entry moved it on, the settler is `open` for a run in flight that still stands there and `unknown` otherwise.
 // A record of any other settler or action settles nothing by itself.
 func settlerOf(stop TimingStop, record *shedrun.SettleRecord, row RunRow, rows []timedRow) string {
 	if stop.Kind == StopKindBounce {
@@ -375,14 +413,15 @@ func settlerOf(stop TimingStop, record *shedrun.SettleRecord, row RunRow, rows [
 // or the SettledBy value that applies when no label does.
 // A batten-row halt reads batten's history,
 // and any other stop reads the run's child history.
-// Batten's entries from the run-shed producer record state changes and never move a halt on, so they are skipped.
+// Batten's entries from the run-shed producer record state changes and move on no halt but that row's own,
+// so they are skipped for a halt of any other row.
 func movedOnBy(stop TimingStop, row RunRow, rows []timedRow) string {
 	var mover *shedengine.HistoryEntry
 	switch {
 	case stop.Kind == StopKindBattenHalt:
 		history := latestBattenHistory(row)
 		for i := stop.position + 1; i < len(history); i++ {
-			if history[i].Producer != battenrecipe.NameRunShed {
+			if history[i].Producer != battenrecipe.NameRunShed || stop.Producer == battenrecipe.NameRunShed {
 				mover = &history[i]
 				break
 			}
@@ -399,7 +438,7 @@ func movedOnBy(stop TimingStop, row RunRow, rows []timedRow) string {
 	}
 
 	switch {
-	case mover == nil && row.inFlight:
+	case mover == nil && row.inFlight && stop.resumed.IsZero():
 		return SettledByOpen
 	case mover == nil || mover.By == "":
 		return SettledByUnknown

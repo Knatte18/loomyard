@@ -29,7 +29,7 @@ const (
 	WaitParentReview = "parent_review"
 	// WaitEscalation is a child or a batten row awaiting.
 	WaitEscalation = "escalation"
-	// WaitHalt is a child blocked or failed, or a batten row blocked.
+	// WaitHalt is a child or a batten row blocked or failed.
 	WaitHalt = "halt"
 	// WaitBatchWaiting is a batch of the run's implementer recorded waiting.
 	// The batch waits on a step or an answer only the run's parent can give.
@@ -232,10 +232,12 @@ func changeHold(row RunRow, rows []timedRow, change battenshed.StateChange, end 
 
 // runWaits returns the run's waits, each under its own kind.
 // They are its parent-review rounds, its child's changes into awaiting, blocked or failed, and its batten-row halts.
+// A failed batten row that only mirrors a halt of the child adds none.
 // They also include its implementer's waiting batches and the landing waits its landing wait record holds.
 // A change's or halt's wait runs from its entry to the next row of either history stamped after it,
 // and a wait with no such row runs to end.
-// A change batten did not record waits until the run's own next transition instead.
+// A change batten did not record waits until the run's own next transition instead,
+// and a failed batten row at most until batten moved on.
 // A parent-review round with no verdict, and an open waiting batch, run to end as well.
 func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 	var waits []waitInterval
@@ -277,6 +279,11 @@ func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 			kind = WaitEscalation
 		}
 		waits = append(waits, waitInterval{kind: kind, Interval: Interval{From: from, To: stampAfter(rows, from, end)}})
+	}
+	for _, failure := range battenFailures(row, rows, end) {
+		if !failure.mirrored {
+			waits = append(waits, waitInterval{kind: WaitHalt, Interval: failure.hold})
+		}
 	}
 
 	for _, wait := range row.batchWaits {

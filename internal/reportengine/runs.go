@@ -82,7 +82,7 @@ type RunRow struct {
 	Decisions map[string]int `json:"decisions"`
 
 	// battenSnapshots are the batten status files in the run's span, oldest first, the last being the run's batten record.
-	battenSnapshots []shedengine.Status
+	battenSnapshots []battenSnapshot
 
 	// battenCommit is the records commit holding the run's batten record, empty without one.
 	battenCommit string

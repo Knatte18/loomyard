@@ -16,10 +16,13 @@ They were a lock someone held, a hold nobody raised again, a farm that was gone,
 Lym read each of them as work in progress or as a wait someone had chosen.
 In six of the cases below the operator asked before lym or the orch had seen that anything was wrong.
 
-- `lym report timing` has a hold time for 352 stops from 2026-12-01 to 12-31, 266,200 seconds in all.
+- `lym report timing` at `c65337f8f`, which left out failed outer rows,
+  has a hold time for 352 stops from 2026-12-01 to 12-31, 266,200 seconds in all.
   Nine stops of ten minutes or more hold 94 percent of it, and two of those hold 89 percent.
-- At least eight standstills of 40 minutes or more are in no stop record at all.
+- At least eight standstills of 40 minutes or more were in no stop record of that report.
   The longest are 44.5 hours on a hold, 41 hours of a board that was not pushed, and 14.6 hours of a paused run.
+  A report that counts failed outer rows lists the paused run, `autonomy-executors`,
+  as a failed `Run-Shed` held 52,726 seconds.
 - Most of the causes are fixed, often the same day.
   Three are open: a hold has no reminder, nothing watches a lock that a live process holds too long,
   and several runs that stop for one shared cause are told and settled one by one.
@@ -125,10 +128,11 @@ It took `lslocks`, `ps`, the kernel's wait channel and a stack dump, 10 to 20 ca
 - **A review stopped by a miscounted helper.**
   `review-fork-writes-into-target` stood 130 seconds on 12-29; `4e79431c0` counts only forks.
 - **A settle record that matches no stop.**
-  There are 40, all of the outer run, and the fault is in the report.
-  26 are rows that failed: `battenRowHalts` in `internal/reportengine/timingwaits.go` lists awaiting and blocked rows only,
-  so these stops are missing from the counts and from the hold time.
-  The other 14 are second records of a stop that is counted, since `matchBattenRecords` takes one record for each stop.
+  There were 40, all of the outer run, and the fault was in the report.
+  26 were rows that failed: the report listed awaiting and blocked rows only,
+  so these stops were missing from the counts and from the hold time.
+  The other 14 were second records of a stop that was counted, since the report took one record for each stop.
+  `internal/reportengine` now counts the failed rows and folds the records of one stop.
 
 ## What lym could have noticed, and what it could do alone
 
