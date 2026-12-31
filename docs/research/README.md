@@ -326,6 +326,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 - [batching-hook-remeasure-2026-11-05](turns/batching-hook-remeasure-2026-11-05/report.md) — the batching hook and the edit-round rule, re-measured once the hook reached forks.
   Outcome: declined; the hook was not removed: it now waits for the transcript, which its missed firings needed (`7c77e08d0`), and a re-measurement kept it (`b1f70926c`).
+- [session-loop-count](session-loop-count.md) — how often agents go in circles inside a session, from the transcripts of 907 landed runs: three small loops, and what a loop detector would have fired on.
+  Outcome: open; whether to drop the loop detector that `harness-gap-survey` proposes, and whether to remove the edit-loop watch, wait for an answer.
 
 ## twill — fork-based writers and fixers
 
