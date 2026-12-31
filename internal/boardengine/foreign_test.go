@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -80,6 +82,7 @@ func TestForeignRecordRefreshed(t *testing.T) {
 }
 
 func TestForeignWaitsOnTheBoard(t *testing.T) {
+	// Not parallel: it captures the process-wide logger.
 	tiergate.Require(t, 0)
 	hubPath := t.TempDir()
 	boardPath := fabriclayout.BoardDir(hubPath)
@@ -171,6 +174,59 @@ func TestForeignWaitsOnTheBoard(t *testing.T) {
 	otherHub = nil
 	refresh()
 	assertWaiter(t, b, nil, nil, "Ready")
+
+	hubs := []string{t.TempDir(), t.TempDir()}
+	for _, hub := range hubs {
+		writeUnparsable(t, fabriclayout.ForeignWaitsFile(hub))
+	}
+	assertConcurrentReadsWarnOncePerBoard(t, hubs, func(boardDir string) error {
+		_, err := boardengine.Read(boardDir)
+		return err
+	})
+	for _, hub := range hubs {
+		writeUnparsable(t, filepath.Join(fabriclayout.BoardDir(hub), "board.json"))
+	}
+	assertConcurrentReadsWarnOncePerBoard(t, hubs, func(boardDir string) error {
+		boardengine.New(boardengine.Config{Path: boardDir}).Dependencies(nil)
+		return nil
+	})
+}
+
+// writeUnparsable writes a file at path that is not valid JSON, with the directories above it.
+func writeUnparsable(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertConcurrentReadsWarnOncePerBoard asserts that concurrent, repeated reads log one warning for each hub's board.
+// It captures the process-wide logger, so the calling test must not be parallel.
+func assertConcurrentReadsWarnOncePerBoard(t *testing.T, hubs []string, read func(boardDir string) error) {
+	t.Helper()
+	logs := logcapture.Capture(t)
+	var readers sync.WaitGroup
+	for _, hub := range hubs {
+		for range 2 {
+			readers.Go(func() {
+				for range 20 {
+					if err := read(fabriclayout.BoardDir(hub)); err != nil {
+						t.Errorf("read the board of %s: %v", hub, err)
+						return
+					}
+				}
+			})
+		}
+	}
+	readers.Wait()
+	for _, hub := range hubs {
+		if got := strings.Count(logs.String(), "board="+fabriclayout.BoardDir(hub)); got != 1 {
+			t.Errorf("the reads of the board of %s logged %d warnings; want 1, in:\n%s", hub, got, logs.String())
+		}
+	}
 }
 
 // assertWaiter asserts the pending dependencies, their names and the layer the listing gives the entry waiter.

@@ -238,8 +238,9 @@ func foreignMarksPaths(boardDir string) (path, lockPath string) {
 	return path, path + ".lock"
 }
 
-// foreignMarkReads tracks failed reads of the marks, so each episode of failure is logged once.
-var foreignMarkReads logger.Episode
+// foreignMarkReads tracks failed reads of the marks by board directory,
+// so each board's episode of failure is logged once.
+var foreignMarkReads logger.EpisodeSet
 
 // readForeignMarks returns the marks beside the board at boardDir, or empty marks when they cannot be read.
 // A failure is only logged, once per episode.
@@ -247,10 +248,10 @@ func readForeignMarks(boardDir string) foreignMarks {
 	path, lockPath := foreignMarksPaths(boardDir)
 	marks, _, err := state.ReadJSON[foreignMarks](path, lockPath)
 	if err != nil {
-		foreignMarkReads.Fail("board: the unread marks of other hubs' boards do not read; none is shown", "board", boardDir, "cause", err)
+		foreignMarkReads.Fail(boardDir, "board: the unread marks of other hubs' boards do not read; none is shown", "board", boardDir, "cause", err)
 		return foreignMarks{}
 	}
-	foreignMarkReads.Recover("board: the unread marks of other hubs' boards read again", "board", boardDir)
+	foreignMarkReads.Recover(boardDir, "board: the unread marks of other hubs' boards read again", "board", boardDir)
 	return marks
 }
 
@@ -355,8 +356,9 @@ func (b *Board) seedForeignWaits(before []Task, store *Store) {
 	store.foreign = seeded
 }
 
-// foreignRecordReads tracks failed reads of the record, so each episode of failure is logged once.
-var foreignRecordReads logger.Episode
+// foreignRecordReads tracks failed reads of the record by board directory,
+// so each board's episode of failure is logged once.
+var foreignRecordReads logger.EpisodeSet
 
 // readForeignRecordLogged returns the record of the board at boardDir, with this machine's unread marks added.
 // An empty boardDir gives an empty record.
@@ -367,10 +369,10 @@ func readForeignRecordLogged(boardDir string) ForeignRecord {
 	}
 	store := NewStore(boardDir)
 	if err := store.Load(); err != nil {
-		foreignRecordReads.Fail("board: the record of the other hubs' entries does not read; every wait on one counts as open", "board", boardDir, "cause", err)
+		foreignRecordReads.Fail(boardDir, "board: the record of the other hubs' entries does not read; every wait on one counts as open", "board", boardDir, "cause", err)
 		return ForeignRecord{}
 	}
-	foreignRecordReads.Recover("board: the record of the other hubs' entries reads again", "board", boardDir)
+	foreignRecordReads.Recover(boardDir, "board: the record of the other hubs' entries reads again", "board", boardDir)
 	return store.foreign.withUnread(readForeignMarks(boardDir).Unread)
 }
 
