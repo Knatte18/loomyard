@@ -341,20 +341,7 @@ func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	if landed {
 		return nil
 	}
-	if end := fz.mergeParent(ctx, tip); end != nil {
-		return end
-	}
-	// The merge under the lock rewrites the merge record,
-	// so parent commits this merge brought onto a fixer's let-through change are taken out of that change now.
-	// A record that does not decode is left for the gate, which halts naming it.
-	rec, reason, err := fz.readAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName))
-	if err == nil && reason == "" {
-		_, err = fz.rebaseAfterParentMerge(rec)
-	}
-	if err != nil {
-		return fail(ctx, finalizeName, err)
-	}
-	return nil
+	return fz.mergeParent(ctx, tip)
 }
 
 // returningFromFixer reports whether the row's attempt record shows a fixer's change already let through,
@@ -807,7 +794,7 @@ func (fz *Finalize) recheckLock(ctx context.Context) *ending {
 // Its halt says the attempts went to an earlier failure that has since passed.
 // It says so only when no turn was charged after that change.
 // A resume after a halt at the fix review round cap lands the change when the operator accepted it.
-// The acceptance counts only at the task HEAD the resume finds;
+// The acceptance counts only at the HEAD it was given at, or at a merge of the parent onto that HEAD;
 // otherwise the resume runs the fix reviews afresh over the change as it then stands.
 // An escalate report halts with EscalateStopPrefix when Deps.EscalateJudgedFirst is set, else with LandingStopPrefix.
 // A failed spawn spends no attempt.
@@ -831,9 +818,6 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
 			return fail(ctx, finalizeName, err)
 		}
-	}
-	if rec, err = fz.rebaseAfterParentMerge(rec); err != nil {
-		return fail(ctx, finalizeName, err)
 	}
 
 	gateReason, halting, gateResult, end := fz.gateAlone(ctx, fz.narrowedGate())
@@ -969,7 +953,9 @@ func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentG
 // also by the next pass when this one stops after the merge.
 //
 // An earlier merge record that cannot be read is logged and read as absent.
-// The merge record is written with the new merged tip and the aligned tip as it was.
+// The merge record is written with the new merged tip and the aligned tip as it was,
+// and the entry's attempt record takes the merge in.
+// Both are done for a settled merge even when the call then ends on the leftovers or a dirty tree.
 // It returns nil when the merge settled and the step goes on to the gate.
 func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	reason, err := fz.premerge.clear(finalizeName, fz.deps.ParentBranch)
@@ -1003,22 +989,32 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 		return mergeInEnding(ctx, fz.deps, merge)
 	}
 	fz.mergedUpToDate, fz.mergeInBase = merge.AlreadyUpToDate, before.taskBase
+	// The records come first: a later pass finds the parent already merged and cannot tell what this merge was made onto.
+	if err := fz.recordMerge(tip, before, merge.AlreadyUpToDate); err != nil {
+		return &ending{err: err}
+	}
+	if err := fz.applyMergeToAttempts(); err != nil {
+		return fail(ctx, finalizeName, err)
+	}
 	if end := fz.removeLeftovers(ctx); end != nil {
 		return end
 	}
 	reason, err = fz.gate.clean(finalizeName, "after the merge-in")
-	if end := gateEnding(ctx, finalizeName, reason, err); end != nil {
-		return end
-	}
+	return gateEnding(ctx, finalizeName, reason, err)
+}
 
+// recordMerge writes the merge record of a settled merge of the parent.
+// tip is the parent commit merged, empty for the local parent branch's tip.
+// before holds what was read ahead of the merge.
+func (fz *Finalize) recordMerge(tip string, before mergeBefore, upToDate bool) error {
 	newTip, err := fz.mergedParentTip(tip)
 	if err != nil {
-		return &ending{err: err}
+		return err
 	}
 	mergeCommit := ""
-	if !merge.AlreadyUpToDate {
+	if !upToDate {
 		if mergeCommit, err = fz.deps.TaskHead(); err != nil {
-			return &ending{err: fmt.Errorf("landingshed: %s: read the merge commit: %w", finalizeName, err)}
+			return fmt.Errorf("landingshed: %s: read the merge commit: %w", finalizeName, err)
 		}
 	}
 	if fz.gate.recorder != nil {
@@ -1031,10 +1027,10 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 		TaskBase:     before.taskBase,
 		TaskHead:     before.taskHead,
 		MergeCommit:  mergeCommit,
-		UpToDate:     merge.AlreadyUpToDate,
+		UpToDate:     upToDate,
 	}
 	if err := WriteMergeRecord(fz.deps.MergeRecordPath, record); err != nil {
-		return &ending{err: fmt.Errorf("landingshed: %s: %w", finalizeName, err)}
+		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
 	}
 	return nil
 }

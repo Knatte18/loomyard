@@ -13,34 +13,41 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
-// rebaseAfterParentMerge moves the entry's Baseline to the task head.
-// It does so when this pass's merge brought parent commits onto one of two heads.
-// One is the head the fixer's change was last let through at.
-// The other is the head an unjudged fixer change was left at for that merge.
+// applyMergeToAttempts applies the merge of the parent just recorded to the entry's attempt record.
+// It moves the record's Baseline to the merge commit when that merge brought parent commits onto one of three heads:
+// the head the fixer's change was last let through at, the head the operator accepted it at,
+// or the head an unjudged fixer change was left at for that merge.
 // This keeps the parent's commits from counting as the fixer's change,
-// and a fixer change after the merge is judged from that head.
-// Judged moves with it only in the first case.
-// Any other record comes back as it is.
-func (fz *Finalize) rebaseAfterParentMerge(rec FixerAttempts) (FixerAttempts, error) {
-	if rec.Judged == "" && rec.MergeFrom == "" {
-		return rec, nil
+// and a fixer change after the merge is judged from that commit.
+// Judged and AcceptedHead each move with it only when the merge was made onto them.
+// A moved acceptance also sets Judged, and it settles the carried ranges, so none is carried any longer.
+// Any other record, one that does not decode included, is left as it is.
+func (fz *Finalize) applyMergeToAttempts() error {
+	path := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
+	rec, reason, err := fz.readAttempts(path)
+	if err != nil || reason != "" {
+		return err
+	}
+	if rec.Judged == "" && rec.MergeFrom == "" && rec.AcceptedHead == "" {
+		return nil
 	}
 	merge, found, err := ReadMergeRecord(fz.deps.MergeRecordPath)
 	if err != nil {
-		return rec, fmt.Errorf("landingshed: %s: read the merge record: %w", finalizeName, err)
+		return fmt.Errorf("landingshed: %s: read the merge record: %w", finalizeName, err)
 	}
-	if !found || merge.UpToDate || merge.TaskHead != rec.Judged && merge.TaskHead != rec.MergeFrom {
-		return rec, nil
+	if !found || merge.UpToDate || !slices.Contains([]string{rec.Judged, rec.MergeFrom, rec.AcceptedHead}, merge.TaskHead) {
+		return nil
 	}
-	head, err := fz.deps.TaskHead()
-	if err != nil {
-		return rec, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
-	}
+	head := merge.MergeCommit
 	if merge.TaskHead == rec.Judged {
 		rec.Judged = head
 	}
+	if merge.TaskHead == rec.AcceptedHead {
+		rec.AcceptedHead, rec.Carried = head, nil
+		rec.Judged, rec.JudgedSpent = head, rec.Spent
+	}
 	rec.Baseline, rec.FixerHead, rec.MergeFrom = head, "", ""
-	return rec, WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec)
+	return WriteFixerAttempts(path, rec)
 }
 
 // judgeFixerChange judges the fixer's change against the size and kind caps.
@@ -93,7 +100,7 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 		capReason += "; the fixer also committed " + rangeList(carried) + " before a merge of the parent"
 		restoreAt = " at HEAD " + head
 	}
-	// An acceptance covers only the HEAD it was given at, so a change past it starts the fix reviews afresh.
+	// A merge of the parent has already moved the acceptance with it, so a HEAD past it holds a change nobody accepted.
 	if rec.AcceptedHead != "" {
 		rec.AcceptedHead, rec.ReviewRounds, rec.Findings = "", 0, nil
 	}

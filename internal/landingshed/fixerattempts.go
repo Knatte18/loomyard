@@ -39,11 +39,13 @@ type FixerAttempts struct {
 	// Findings are the findings the last fix review left open when the entry halted at its review round cap.
 	Findings []string `json:"findings,omitempty"`
 	// AcceptedHead is the HEAD at which the operator accepted the entry's change with Findings open; empty when none was.
+	// A later merge of the parent onto it moves it, with Baseline, to the merge commit, and sets Judged to that commit.
 	// A change at any other HEAD is not covered by the acceptance.
 	AcceptedHead string `json:"accepted_head,omitempty"`
 	// Judged is the HEAD at which the entry's fixer change was last let through within the caps, approved or accepted.
 	// It is empty when none was.
-	// A later merge of the parent onto it moves Baseline past the parent's commits.
+	// A later merge of the parent onto it moves it, with Baseline, to the merge commit.
+	// A merge onto AcceptedHead sets it to the merge commit too.
 	Judged string `json:"judged,omitempty"`
 	// JudgedSpent is the Spent count when Judged was last set.
 	// A Spent above it means a fixer turn was charged after that change was let through.

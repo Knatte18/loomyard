@@ -601,9 +601,6 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 	if reason != "" {
 		return landingHalt(ctx, finalizeName, HaltAttemptRecord, reason)
 	}
-	if rec, err = fz.rebaseAfterParentMerge(rec); err != nil {
-		return fail(ctx, finalizeName, err)
-	}
 	if rec.Spent >= fz.deps.Config.FinalizeFixAttempts {
 		gate := spentGateOf(result, "")
 		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent

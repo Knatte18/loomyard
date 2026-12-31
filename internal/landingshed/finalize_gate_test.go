@@ -552,37 +552,65 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 			rec.AcceptedHead = head
 			return rec
 		}
+		acceptedWithCarried := acceptedAt("f1")
+		acceptedWithCarried.Baseline, acceptedWithCarried.Carried = "m0", []CommitRange{{From: "t2", To: "f0"}}
 		tests := []struct {
-			name  string
-			rec   FixerAttempts
-			gates []verifytree.Result
+			name string
+			rec  FixerAttempts
+			// mergeHead is the merge commit the resume's merge of a moved parent leaves; empty when the parent has not moved.
+			mergeHead string
+			// dirtyAfterMerge halts a first call on a dirty tree once it has merged, and the next call lands.
+			dirtyAfterMerge bool
+			gates           []verifytree.Result
 			// reviews are the reports successive fix review sessions write.
 			reviews   []string
 			wantRoles []string
+			// wantLineChanges are the ranges the fixer's change is measured over.
+			wantLineChanges string
 		}{
-			{name: "approved at this HEAD", rec: FixerAttempts{Entry: 1, Spent: 1, Baseline: "t2", Reviewed: "f1"}, gates: []verifytree.Result{passing}},
+			{
+				name: "approved at this HEAD", rec: FixerAttempts{Entry: 1, Spent: 1, Baseline: "t2", Reviewed: "f1"}, gates: []verifytree.Result{passing},
+				wantLineChanges: "t2..f1",
+			},
 			{
 				name: "approved at an earlier HEAD", rec: FixerAttempts{Entry: 1, Spent: 1, Baseline: "t2", Reviewed: "e9"}, gates: []verifytree.Result{passing},
-				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole},
+				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..f1",
 			},
-			{name: "accepted at this HEAD", rec: acceptedAt("f1"), gates: []verifytree.Result{passing}},
+			{name: "accepted at this HEAD", rec: acceptedAt("f1"), gates: []verifytree.Result{passing}, wantLineChanges: "t2..f1"},
 			{
 				name: "accepted at an earlier HEAD", rec: acceptedAt("e9"), gates: []verifytree.Result{passing},
-				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole},
+				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..f1",
 			},
 			{
 				name: "accepted at this HEAD, with a fixer change made after it", rec: acceptedAt("f1"), gates: []verifytree.Result{failing, passing},
-				reviews: []string{approvedReview}, wantRoles: []string{fixerRole, fixReviewRole},
+				reviews: []string{approvedReview}, wantRoles: []string{fixerRole, fixReviewRole}, wantLineChanges: "t2..f2",
+			},
+			{name: "accepted at this HEAD, with the moved parent merged onto it", rec: acceptedAt("f1"), mergeHead: "m1", gates: []verifytree.Result{passing}},
+			{name: "accepted at this HEAD, with a halt right after the moved parent is merged", rec: acceptedAt("f1"), mergeHead: "m1", dirtyAfterMerge: true, gates: []verifytree.Result{passing}},
+			{
+				name: "accepted at an earlier HEAD, with the moved parent merged onto this one", rec: acceptedAt("e9"), mergeHead: "m1", gates: []verifytree.Result{passing},
+				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..m1",
+			},
+			{
+				name: "accepted at this HEAD with a carried range, with a fixer change made after the merge", rec: acceptedWithCarried, mergeHead: "m1", gates: []verifytree.Result{failing, passing},
+				reviews: []string{approvedReview}, wantRoles: []string{fixerRole, fixReviewRole}, wantLineChanges: "m1..f2",
 			},
 			{
 				name: "neither, with a rejection first", rec: capped, gates: []verifytree.Result{passing},
-				reviews: []string{rejectedReview, approvedReview}, wantRoles: []string{fixReviewRole, fixerRole, fixReviewRole},
+				reviews: []string{rejectedReview, approvedReview}, wantRoles: []string{fixReviewRole, fixerRole, fixReviewRole}, wantLineChanges: "t2..f1,t2..f2",
 			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fx := newFinalizeGateFixture(t)
 				fx.head = "f1"
+				fx.fz.resolver = &countingResolver{onMerge: func(call int) bool {
+					if call > 1 || tt.mergeHead == "" {
+						return true
+					}
+					fx.head = tt.mergeHead
+					return false
+				}}
 				fx.lineChange = overCap
 				fx.seed(t, tt.rec)
 				fx.scriptGate(tt.gates...)
@@ -590,12 +618,22 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 				if len(tt.reviews) > 0 {
 					fx.seats.reviewTurns = []func(){fx.reviewsInTurn(t, tt.reviews...)}
 				}
+				if tt.dirtyAfterMerge {
+					// The second clean-tree check is the one after the merge-in.
+					fx.gate.fake.dirtyAt(1, "stray.txt")
+					if outcome, ptr := fx.call(t); outcome != shedengine.Stuck || !strings.Contains(ptr.Reason, "after the merge-in") {
+						t.Fatalf("first Call() = %q, %+v; want Stuck after the merge-in", outcome, ptr)
+					}
+				}
 
 				outcome, ptr := fx.call(t)
 
 				fx.requireLanded(t, outcome, ptr)
 				if got, want := fx.sessionRoles(), strings.Join(tt.wantRoles, ","); got != want {
 					t.Errorf("sessions = %q; want %q", got, want)
+				}
+				if got := strings.Join(fx.lineChangeCalls, ","); got != tt.wantLineChanges {
+					t.Errorf("LineChange calls = %q; want %q", got, tt.wantLineChanges)
 				}
 			})
 		}

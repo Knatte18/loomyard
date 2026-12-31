@@ -188,6 +188,7 @@
 // A fixer change whose gate still fails when its turn ends for that merge is not judged then.
 // It is judged later with the change made since that merge, so the caps measure the fixer's commits alone.
 // A change over the caps lands only behind the fix review's approval or the operator's acceptance.
+// An acceptance stands over a merge of the parent onto the accepted head, and any other new commit voids it.
 // A move of the task branch's remote ref during a fixer session can halt the row.
 // It does so only when the new tip holds commits that the task head after the session lacks,
 // so the fixer's own commits, pushed by the task branch's pusher while the session runs, pass.
