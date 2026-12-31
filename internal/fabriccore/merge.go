@@ -294,6 +294,31 @@ func JudgeRecordedMergeGone(facts ConcludeSideFacts) (gone bool, ask MergeAsk) {
 	return *facts.TrackedDirty, MergeAskNone
 }
 
+// JudgeMergeDropped reports whether git has dropped the merge a side's record names and left nothing to commit,
+// so that a conclude can never succeed and only an abort ends the merge.
+// The side must not carry an unrecorded conclude commit of this merge.
+//
+// Only a staged or conflicted side with no recorded conclude commit is judged.
+// A squash side whose head has left its start is not reported, since an abort refuses it.
+// dropped holds only with no ask.
+func JudgeMergeDropped(facts ConcludeSideFacts) (dropped bool, ask MergeAsk) {
+	switch {
+	case facts.Committed != "", !awaitsConclude(facts.Outcome):
+		return false, MergeAskNone
+	case !facts.MergeHeadsRead:
+		return false, MergeAskMergeHeads
+	case len(facts.MergeHeads) > 0:
+		return false, MergeAskNone
+	case facts.Head == "":
+		return false, MergeAskHead
+	case facts.Squash && facts.Head != facts.Start:
+		return false, MergeAskNone
+	case facts.TrackedDirty == nil:
+		return false, MergeAskTrackedDirty
+	}
+	return !*facts.TrackedDirty, MergeAskNone
+}
+
 // JudgeConcludeAdoption reports whether a side's head is an unrecorded conclude commit of this merge.
 // It returns that commit for adoption.
 // The side must be staged or conflicted with no recorded conclude commit.

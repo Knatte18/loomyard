@@ -154,6 +154,7 @@
 // It is also required because `git add` cannot stage a path through a junction.
 // A `--continue` with conflicts remaining lists them in `unresolved`, separate from `conflicts`,
 // so a script tells a conflict result from a hard failure by the `conflicts` key alone.
+// It refuses a recorded merge that git has dropped, with nothing left to commit, and names `merge --abort`.
 // Only `merge-in` resolves conflicts in its own worktree;
 // `merge` self-aborts on a conflict with `fabricengine.ErrMergeInRequired` naming the source branch.
 // `merge --abort` resets the code to its pre-merge commit.

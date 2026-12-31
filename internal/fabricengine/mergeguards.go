@@ -1,5 +1,6 @@
 // mergeguards.go holds the shared merge precondition helpers: guard evaluation and merge-source resolution.
-// It also covers the attached-HEAD and upstream-sync checks, and the reads of the lost-recorded-merge check.
+// It also covers the attached-HEAD and upstream-sync checks,
+// and the reads of the checks for a lost or dropped recorded merge.
 // Helpers change no worktree, index, branch tip or fabric record, except remote-tracking state through a fetch.
 
 package fabricengine
@@ -180,7 +181,7 @@ func readSyncClass(repo *gitrepo.Repo, dir string, facts fabriccore.SyncFacts) (
 	}
 }
 
-// readRecordedMergeAnswer reads into facts the one answer that the lost-recorded-merge check asked for.
+// readRecordedMergeAnswer reads into facts the one answer that a check for a lost or dropped recorded merge asked for.
 func readRecordedMergeAnswer(reader *snapshotReader, checkoutPath string, ask fabriccore.MergeAsk, facts *fabriccore.ConcludeSideFacts) error {
 	repo := reader.repo(checkoutPath)
 	switch ask {

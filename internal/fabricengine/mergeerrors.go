@@ -1,9 +1,10 @@
 // mergeerrors.go declares the typed errors of the merge verbs.
-// Every error message is a fixed string: detail such as the offending branch sits in a typed error's fields.
+// A message holds only what the way out needs; other detail, such as the offending branch, sits in the error's fields.
 
 package fabricengine
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -91,19 +92,32 @@ func (e *ErrNoMergeInProgress) Error() string {
 }
 
 // ErrMergeIncomplete reports that the conclude phase did not land the commits of both sides.
-// Running `lym fabric merge --continue` again finishes the merge.
-type ErrMergeIncomplete struct{}
+// Running `lym fabric merge --continue` again finishes the merge once Cause, which is never nil, is cleared.
+type ErrMergeIncomplete struct{ Cause error }
 
-// Error implements the error interface with a fixed message.
+// Error implements the error interface with a message that includes Cause.
 func (e *ErrMergeIncomplete) Error() string {
-	return `fabricengine: merge conclude did not finish; run "lym fabric merge --continue" again`
+	return fmt.Sprintf(`fabricengine: merge conclude did not finish: %v; clear that cause, then run "lym fabric merge --continue" again`, e.Cause)
 }
 
-// ErrMergeInProgress reports that a fabric merge record exists on the pair.
-// Every other mutating verb returns it while the record exists.
-type ErrMergeInProgress struct{}
+// Unwrap returns Cause.
+func (e *ErrMergeIncomplete) Unwrap() error { return e.Cause }
+
+// ErrMergeDropped reports a recorded merge that git no longer holds, in a checkout with nothing to commit.
+// Only `lym fabric merge --abort` ends such a merge.
+type ErrMergeDropped struct{}
 
 // Error implements the error interface with a fixed message.
+func (e *ErrMergeDropped) Error() string {
+	return `fabricengine: git no longer holds the merge this pair has recorded, and the checkout has nothing to commit; run "lym fabric merge --abort" to drop the record`
+}
+
+// ErrMergeInProgress reports that a fabric merge record exists on the pair, or on another pair that merges its branch.
+// Every other mutating verb returns it while the pair's own record exists.
+// Holder names that other pair, and is empty for a record on the pair itself.
+type ErrMergeInProgress struct{ Holder string }
+
+// Error implements the error interface with a message that names Holder when it is set.
 func (e *ErrMergeInProgress) Error() string {
-	return `fabricengine: a merge is in progress; run "lym fabric merge --continue" or "lym fabric merge --abort" first`
+	return "fabricengine: " + fabriccore.MergeInProgressText(e.Holder)
 }

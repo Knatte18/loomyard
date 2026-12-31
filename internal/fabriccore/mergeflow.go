@@ -4,6 +4,7 @@
 package fabriccore
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -40,7 +41,7 @@ const (
 	FieldMergeBothConflicts Field = "merge_both_conflicts"
 	// FieldMergeRemaining is the still-conflicted paths as one list, empty when it cannot be built.
 	FieldMergeRemaining Field = "merge_remaining"
-	// FieldMergeRecorded is the next answer the check for a lost recorded merge needs.
+	// FieldMergeRecorded is the next answer the checks for a lost or dropped recorded merge need.
 	FieldMergeRecorded Field = "merge_recorded"
 	// FieldMergeLanded is the next answer of the code side that classing it for an abort needs.
 	FieldMergeLanded Field = "merge_landed"
@@ -143,7 +144,7 @@ type MergeFacts struct {
 	RemainingRead bool
 	Remaining     []string
 
-	// Recorded is what is read of the code side to judge whether it lost the recorded merge.
+	// Recorded is what is read of the code side to judge whether it lost the recorded merge or git dropped it.
 	Recorded ConcludeSideFacts
 	// Conclude is what is read of the code side to judge a conclude commit the record never learned about.
 	Conclude ConcludeSideFacts
@@ -172,6 +173,8 @@ const (
 	MergeStopNotConflicted MergeStop = "not_conflicted"
 	// MergeStopLaterCommits is an abort under a live git merge that would drop commits made since the merge started.
 	MergeStopLaterCommits MergeStop = "later_commits"
+	// MergeStopDropped is a continue of a recorded merge that git no longer holds, with nothing to commit.
+	MergeStopDropped MergeStop = "dropped"
 )
 
 // MergeOutcome is what a merge returns.
@@ -352,6 +355,7 @@ func finishAnswer(snapshot Snapshot) Answer {
 // MergeContinueRule returns the next answer of a continue, which concludes a merge whose conflicts are resolved.
 // Under the write lock it refuses while a conflict stands.
 // It also refuses when the attempt never reached both sides or the checkout lost the recorded merge.
+// A merge that git dropped with nothing left to commit is refused too.
 // Otherwise it concludes the code side, unless the record says that side needs no commit or already holds one.
 func MergeContinueRule(snapshot Snapshot) Answer {
 	if lastFailed(snapshot) {
@@ -383,6 +387,13 @@ func MergeContinueRule(snapshot Snapshot) Answer {
 
 	written := countRun(snapshot, func(a Action) bool { return a.Kind == ActionMergeRecordWrite })
 	if awaitsConclude(record.WarpOutcome) && record.WarpCommitted == "" && written == 0 {
+		dropped, ask := recordedMergeDropped(facts)
+		switch {
+		case ask != MergeAskNone:
+			return locked(FieldMergeRecorded)
+		case dropped:
+			return Answer{}
+		}
 		message := facts.Message
 		if message == "" {
 			message = record.Message
@@ -390,6 +401,18 @@ func MergeContinueRule(snapshot Snapshot) Answer {
 		return concludeAnswer(mergeConcluded(snapshot), record.CodeSide(facts.Conclude), record, message)
 	}
 	return finishAnswer(snapshot)
+}
+
+// recordedMergeDropped reports whether git dropped the recorded merge and left nothing to commit.
+// A side that carries an unrecorded conclude commit has not dropped the merge.
+// Until that is judged it reports false and asks for nothing.
+func recordedMergeDropped(facts MergeFacts) (dropped bool, ask MergeAsk) {
+	record := *facts.Locked.Record
+	_, adopt, unjudged := JudgeConcludeAdoption(record.CodeSide(facts.Conclude))
+	if adopt || unjudged != MergeAskNone {
+		return false, MergeAskNone
+	}
+	return JudgeMergeDropped(record.CodeSide(facts.Recorded))
 }
 
 // conflictStands reports whether either side still lists a conflicted path.
@@ -529,6 +552,16 @@ func placeStagedPaths(facts MergeFacts) (code, records []string, stray string, f
 // It names no side.
 func NotConflictedText(path string) string {
 	return path + " is not a conflicted path in this merge; pass paths exactly as the conflicts list reported them"
+}
+
+// MergeInProgressText says that a recorded merge is in progress, and how and where to end it.
+// holder names the pair that holds the merge, empty when that is the pair the refused verb acts on.
+func MergeInProgressText(holder string) string {
+	if holder == "" {
+		return `a merge is in progress; run "lym fabric merge --continue" or "lym fabric merge --abort" first`
+	}
+	return fmt.Sprintf(`a merge of this pair's branch is in progress in the pair %q; `+
+		`run "lym fabric merge --continue" or "lym fabric merge --abort" in that pair's worktree first`, holder)
 }
 
 // MergeStageTrackedRule returns the next answer of a staging call,
@@ -700,6 +733,9 @@ func lifecycleVerdict(snapshot Snapshot) MergeOutcome {
 	case MergeVerbContinue:
 		if reasons := continueReasons(facts); len(reasons) > 0 {
 			return MergeOutcome{Stop: MergeStopGuard, Reasons: MergeGuardReasons(reasons), Conflicts: facts.Remaining}
+		}
+		if dropped, _ := recordedMergeDropped(facts); dropped {
+			return MergeOutcome{Stop: MergeStopDropped}
 		}
 		return recordOutcome(snapshot, *pair.Record)
 	case MergeVerbAbort:

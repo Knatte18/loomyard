@@ -329,7 +329,7 @@ func (r *removeRun) readPair(reader *snapshotReader) error {
 	return err
 }
 
-// readMerge reads whether a merge blocks the removal and whether another pair is mid-merge on this pair's branches.
+// readMerge reads whether a merge blocks the removal and which other pair is mid-merge on this pair's branches.
 func (r *removeRun) readMerge(reader *snapshotReader) error {
 	l, slug := r.location, r.facts.Slug
 	r.facts.MergeRead = true
@@ -340,7 +340,7 @@ func (r *removeRun) readMerge(reader *snapshotReader) error {
 		return err
 	}
 	// Another pair mid-merge on this pair's branches would lose the weft branch its merge resolves against.
-	r.facts.MergeSourceInFlight, err = mergeSourceInFlight(l, r.facts.Pair.WarpBranch)
+	r.facts.MergeHolder, err = mergeSourceHolder(l, r.facts.Pair.WarpBranch)
 	return err
 }
 
@@ -616,7 +616,7 @@ func removeRefusalError(refusal *fabriccore.RemoveRefusal) error {
 	case fabriccore.RemoveRefusalNotFound:
 		return fmt.Errorf("%w: %s", ErrPairNotFound, refusal.Text)
 	case fabriccore.RemoveRefusalMerge:
-		return &ErrMergeInProgress{}
+		return &ErrMergeInProgress{Holder: refusal.MergeHolder}
 	case fabriccore.RemoveRefusalSiblingDirty, fabriccore.RemoveRefusalSiblingUnsavedWork:
 		return siblingDirtyRefusal{refusal.Text}
 	}

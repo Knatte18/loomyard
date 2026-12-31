@@ -225,6 +225,21 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 			t.Helper()
 			return gitkit.Git(t, pairDir, args...)
 		}
+		if _, err := traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeIn(primeBranch) }); err != nil {
+			t.Fatalf("MergeIn(%s) before git drops the merge error = %v", primeBranch, err)
+		}
+		pairGit("merge", "--abort")
+		_, err = traced(t, "MergeContinue", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeContinue("") })
+		if err == nil || !strings.Contains(err.Error(), "lym fabric merge --abort") || strings.Contains(err.Error(), "--continue") {
+			t.Errorf("MergeContinue() over a merge git dropped error = %v; want a refusal that names the abort alone", err)
+		}
+		if _, err := traced(t, "MergeAbort", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeAbort() }); err != nil {
+			t.Fatalf("MergeAbort() over a merge git dropped error = %v", err)
+		}
+		if inProgress, err := pairFabric.MergeInProgress(); err != nil || inProgress {
+			t.Errorf("MergeInProgress() after the abort of a dropped merge = %v, %v; want none", inProgress, err)
+		}
+
 		// stopEarly leaves the record of a merge whose process ended with outcome, and commits name after it.
 		stopEarly := func(outcome, name string) string {
 			t.Helper()
@@ -272,6 +287,17 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 			t.Fatalf("write the resolved clash.txt: %v", err)
 		}
 		pairGit("add", "clash.txt")
+		indexLock := filepath.Join(pairGit("rev-parse", "--absolute-git-dir"), "index.lock")
+		if err := os.WriteFile(indexLock, nil, 0o644); err != nil {
+			t.Fatalf("hold the index lock: %v", err)
+		}
+		_, err = traced(t, "MergeContinue", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeContinue("") })
+		if err == nil || !strings.Contains(err.Error(), "index.lock") {
+			t.Errorf("MergeContinue() under a held index lock error = %v; want git's own cause in it", err)
+		}
+		if err := os.Remove(indexLock); err != nil {
+			t.Fatalf("release the index lock: %v", err)
+		}
 		res, err = traced(t, "MergeContinue", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeContinue("resolve the clash") })
 		if err != nil || !res.Committed || len(res.Conflicts) != 0 {
 			t.Fatalf("MergeContinue() = %+v, %v; want the resolved merge committed", res, err)

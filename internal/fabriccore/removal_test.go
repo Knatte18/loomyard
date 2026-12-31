@@ -35,6 +35,7 @@ func TestRefuseRemoval(t *testing.T) {
 		readMerge     = "read pair_merge"
 		notFound      = `nothing of "pair" remains`
 		merge         = `a merge is in progress; run "lym fabric merge --continue" or "lym fabric merge --abort" first`
+		mergeInHolder = `a merge of this pair's branch is in progress in the pair "holder"; run "lym fabric merge --continue" or "lym fabric merge --abort" in that pair's worktree first`
 	)
 	tests := []struct {
 		name string
@@ -60,8 +61,8 @@ func TestRefuseRemoval(t *testing.T) {
 			want:      &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalOriginUnread, Text: "unreachable"}},
 		{name: "ABlockedPairIsRefusedUnderForce", hub: facts(func(f *fabriccore.RemoveFacts) { f.Force, f.MergeBlocked = true, true }), wantReads: []string{readPair, readMerge},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalMerge, Text: merge}},
-		{name: "AMergeConsumingThePairIsRefused", hub: facts(func(f *fabriccore.RemoveFacts) { f.MergeSourceInFlight, f.TaskDirty = true, true }), wantReads: []string{readPair, readMerge},
-			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalMerge, Text: merge}},
+		{name: "AMergeConsumingThePairIsRefusedNamingItsHolder", hub: facts(func(f *fabriccore.RemoveFacts) { f.MergeHolder, f.TaskDirty = "holder", true }), wantReads: []string{readPair, readMerge},
+			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalMerge, Text: mergeInHolder, MergeHolder: "holder"}},
 		{name: "ADirtyTaskWorktreeIsRefused", hub: facts(func(f *fabriccore.RemoveFacts) { f.TaskDirty, f.SiblingDirtyPaths = true, []string{"a"} }), wantReads: []string{readPair, readMerge, readDirt},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalTaskDirty, Text: "worktree has uncommitted changes; use --force"}},
 		{name: "ADirtySiblingNamesItsPaths", hub: facts(func(f *fabriccore.RemoveFacts) { f.SiblingDirtyPaths = []string{"a", "b"} }), wantReads: []string{readPair, readMerge, readDirt},
@@ -98,7 +99,7 @@ func TestRefuseRemoval(t *testing.T) {
 					case fabriccore.FieldPair:
 						got.PairRead, got.Pair, got.PrimeName = true, tt.hub.Pair, tt.hub.PrimeName
 					case fabriccore.FieldPairMerge:
-						got.MergeRead, got.MergeBlocked, got.MergeSourceInFlight = true, tt.hub.MergeBlocked, tt.hub.MergeSourceInFlight
+						got.MergeRead, got.MergeBlocked, got.MergeHolder = true, tt.hub.MergeBlocked, tt.hub.MergeHolder
 					case fabriccore.FieldPairOrigin, fabriccore.FieldPairOwnOrigin:
 						if tt.originErr != "" {
 							snapshot.ReadFailures = []fabriccore.ReadFailure{{Field: field, Detail: tt.originErr}}

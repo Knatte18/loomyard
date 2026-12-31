@@ -239,6 +239,34 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			},
 		},
 		{
+			name:       "ForcedRemoveOfAPairWhoseBranchAnotherPairMergesIsRefusedNamingThatPair",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug, holder = hubforge.TemplatePairSlug, "holder"
+				holderLoc, _ := addBroadPair(t, h, holder)
+				_, branch := pairLocationAndBranch(t, h, slug)
+				commitFile(t, h.PairCodeWorktree(slug), "clash.txt", "source side\n")
+				commitFile(t, h.PairCodeWorktree(holder), "clash.txt", "holder side\n")
+				f, err := fabricengine.Open(holderLoc)
+				if err != nil {
+					t.Fatalf("Open(%s) error = %v", holder, err)
+				}
+				if res, err := f.MergeIn(branch); err != nil || len(res.Conflicts) != 1 {
+					t.Fatalf("MergeIn(%s) = %+v, %v; want one conflict that parks the merge", branch, res, err)
+				}
+				_, err = traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+					return h.Topology.Remove(h.Location, slug, true, false, "")
+				})
+				return guardOutcome{target: h.PairCodeWorktree(slug), err: err, intact: func(t *testing.T) {
+					if err == nil || !strings.Contains(err.Error(), `in the pair "holder"`) {
+						t.Errorf("Remove(%s, force) error = %v; want it to name the pair %q that holds the merge", slug, err, holder)
+					}
+				}}
+			},
+		},
+		{
 			name:     "RemoveOverAnUntrackedFileGoesThroughWithForce",
 			withPair: true,
 			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {

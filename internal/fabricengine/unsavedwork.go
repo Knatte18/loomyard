@@ -299,23 +299,32 @@ func worktreeAdminDir(commonDir, target string) (string, error) {
 	}
 	for _, entry := range entries {
 		adminDir := filepath.Join(root, entry.Name())
-		content, err := os.ReadFile(filepath.Join(adminDir, "gitdir"))
+		worktree, err := registeredWorktree(adminDir)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("read the worktree registration %s: %w", adminDir, err)
+			return "", err
 		}
-		// The file names the worktree's .git file, relative to the registration when git wrote a relative path.
-		link := filepath.FromSlash(strings.TrimSpace(string(content)))
-		if !filepath.IsAbs(link) {
-			link = filepath.Join(adminDir, link)
-		}
-		if filepath.Dir(filepath.Clean(link)) == target {
+		if worktree == target {
 			return adminDir, nil
 		}
 	}
 	return "", nil
+}
+
+// registeredWorktree returns the path of the worktree that the registration directory adminDir names.
+func registeredWorktree(adminDir string) (string, error) {
+	content, err := os.ReadFile(filepath.Join(adminDir, "gitdir"))
+	if err != nil {
+		return "", fmt.Errorf("read the worktree registration %s: %w", adminDir, err)
+	}
+	// The file names the worktree's .git file, relative to the registration when git wrote a relative path.
+	link := filepath.FromSlash(strings.TrimSpace(string(content)))
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(adminDir, link)
+	}
+	return filepath.Dir(filepath.Clean(link)), nil
 }
 
 // submoduleCheckouts returns the slash paths, relative to dir, of the submodules checked out in the checkout at dir.

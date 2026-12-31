@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
 // mergeStateFileName is the merge-state record's fixed filename inside the weft worktree's gitdir.
@@ -120,33 +122,43 @@ func mergeBlocksMutation(reader *snapshotReader, warpPath, weftPath string) (boo
 	return f.mergeRecordExists()
 }
 
-// mergeSourceInFlight reports whether a merge record anywhere in the hub names warpBranch as its source.
-// Tearing that pair down would delete the branch the merge takes its commits from.
+// mergeSourceHolder returns the name of a pair in the hub whose merge record names warpBranch as its source,
+// and an empty name when there is none.
+// Tearing down the pair on warpBranch would delete the branch that merge takes its commits from.
 // Never read a record without its lock, since a raw read could observe it mid-write.
-// A hub whose weft repo root cannot be resolved reports false rather than blocking,
+// A hub whose weft repo root cannot be resolved reports none rather than blocking,
 // so a broken hub can still be torn down.
-func mergeSourceInFlight(l *lymcwd.Location, warpBranch string) (bool, error) {
+func mergeSourceHolder(l *lymcwd.Location, warpBranch string) (string, error) {
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
-		return false, nil
+		return "", nil
 	}
 
 	primeRecord := filepath.Join(weftRepoRoot, ".git", mergeStateFileName)
 	linkedRecords, err := filepath.Glob(filepath.Join(weftRepoRoot, ".git", "worktrees", "*", mergeStateFileName))
 	if err != nil {
-		return false, fmt.Errorf("fabricengine: scan merge records under %s: %w", weftRepoRoot, err)
+		return "", fmt.Errorf("fabricengine: scan merge records under %s: %w", weftRepoRoot, err)
 	}
 
 	for _, path := range append([]string{primeRecord}, linkedRecords...) {
 		st, found, err := state.ReadJSON[fabriccore.MergeRecord](path, path+".lock")
 		if err != nil {
-			return false, fmt.Errorf("fabricengine: read merge state %s: %w", path, err)
+			return "", fmt.Errorf("fabricengine: read merge state %s: %w", path, err)
 		}
-		if found && st.Source == warpBranch {
-			return true, nil
+		if !found || st.Source != warpBranch {
+			continue
 		}
+		weftWorktree := weftRepoRoot
+		if path != primeRecord {
+			registration := filepath.Dir(path)
+			if weftWorktree, err = registeredWorktree(registration); err != nil {
+				// The merge blocks the teardown even when its registration is broken, and git names one after its worktree.
+				weftWorktree = registration
+			}
+		}
+		return strings.TrimSuffix(filepath.Base(weftWorktree), weftname.Suffix), nil
 	}
-	return false, nil
+	return "", nil
 }
 
 // readForeignProbes returns each side's git-level merge state: whether MERGE_HEAD is present, and the conflicted files.

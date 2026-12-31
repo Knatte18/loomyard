@@ -67,9 +67,10 @@ type RemoveFacts struct {
 	OwnOnOrigin   string
 	// MergeRead reports that the two merge probes were read.
 	MergeRead bool
-	// MergeBlocked reports a merge in progress in the pair, and MergeSourceInFlight one elsewhere that consumes it.
-	MergeBlocked        bool
-	MergeSourceInFlight bool
+	// MergeBlocked reports a merge in progress in the pair.
+	MergeBlocked bool
+	// MergeHolder names another pair with a merge of this pair's branch in progress, empty for none.
+	MergeHolder string
 	// DirtinessRead reports that TaskDirty, TaskLocked, SiblingDirtyPaths, UnsavedWork and SiblingUnsavedWork were read.
 	DirtinessRead bool
 	TaskDirty     bool
@@ -157,6 +158,8 @@ const (
 type RemoveRefusal struct {
 	Kind RemoveRefusalKind
 	Text string
+	// MergeHolder names the other pair whose merge refuses the removal, empty for any other refusal.
+	MergeHolder string
 }
 
 // RefuseRemoval answers the next read a removal's refusals need, or the refusal.
@@ -190,8 +193,10 @@ func RefuseRemoval(snapshot Snapshot) (Answer, *RemoveRefusal) {
 		return Answer{Phase: PhaseOrigin, Read: []Field{FieldPairOwnOrigin}}, nil
 	case !facts.MergeRead:
 		return Answer{Phase: PhasePreLock, Read: []Field{FieldPairMerge}}, nil
-	case facts.MergeBlocked || facts.MergeSourceInFlight:
-		return refuse(RemoveRefusalMerge, `a merge is in progress; run "lym fabric merge --continue" or "lym fabric merge --abort" first`)
+	case facts.MergeBlocked:
+		return refuse(RemoveRefusalMerge, MergeInProgressText(""))
+	case facts.MergeHolder != "":
+		return Answer{}, &RemoveRefusal{Kind: RemoveRefusalMerge, Text: MergeInProgressText(facts.MergeHolder), MergeHolder: facts.MergeHolder}
 	case facts.Force:
 		return Answer{}, nil
 	case !facts.DirtinessRead:

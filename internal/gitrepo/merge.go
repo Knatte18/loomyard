@@ -115,13 +115,19 @@ func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, er
 // The `--no-edit` is mandatory: without it, `git commit` opens the configured editor.
 // A non-interactive caller would then hang forever.
 func (r *Repo) MergeConclude(msg string) error {
+	var stdout string
 	var err error
 	if msg != "" {
-		_, err = r.runChecked("commit", "-m", msg)
+		stdout, err = r.runChecked("commit", "-m", msg)
 	} else {
-		_, err = r.runChecked("commit", "--no-edit")
+		stdout, err = r.runChecked("commit", "--no-edit")
 	}
 	if err != nil {
+		// git commit writes some of its reasons, such as "nothing to commit", to stdout.
+		// Stderr may then hold only what a hook printed.
+		if reason := strings.TrimSpace(stdout); reason != "" {
+			return fmt.Errorf("gitrepo: merge conclude commit in %s: %w: %s", r.path, err, reason)
+		}
 		return fmt.Errorf("gitrepo: merge conclude commit in %s: %w", r.path, err)
 	}
 	return nil

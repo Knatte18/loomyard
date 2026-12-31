@@ -166,6 +166,8 @@ func (f *Fabric) stopError(verdict fabriccore.MergeOutcome, source string) error
 		return fmt.Errorf("fabricengine: %s", fabriccore.NotConflictedText(verdict.Path))
 	case fabriccore.MergeStopLaterCommits:
 		return f.laterCommitsError(verdict.Commits)
+	case fabriccore.MergeStopDropped:
+		return &ErrMergeDropped{}
 	}
 	return nil
 }
@@ -203,7 +205,7 @@ func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
 
 // reader returns the reader of the merge's fields.
 // A read of the pair's own state made before the wait for the write lock never decides what is mutated.
-// Each ask for a conclude or lost-merge probe reads the next answer a judgement needs.
+// Each ask for a conclude, lost-merge or dropped-merge probe reads the next answer a judgement needs.
 func (m *mergeRun) reader() *snapshotReader {
 	reader := newSnapshotReader()
 	pair := func() *fabriccore.MergePairFacts {
@@ -384,11 +386,14 @@ func (m *mergeRun) readBothConflicts() error {
 	return nil
 }
 
-// readRecorded reads into the facts the next answer that judging a lost recorded merge needs.
+// readRecorded reads into the facts the next answer that judging a lost or dropped recorded merge needs.
 // The merge record must have been read under the lock.
 func (m *mergeRun) readRecorded(reader *snapshotReader) error {
 	m.facts.Recorded = m.facts.Locked.Record.CodeSide(m.facts.Recorded)
 	_, ask := fabriccore.JudgeRecordedMergeGone(m.facts.Recorded)
+	if ask == fabriccore.MergeAskNone {
+		_, ask = fabriccore.JudgeMergeDropped(m.facts.Recorded)
+	}
 	return readRecordedMergeAnswer(reader, m.f.warpPath, ask, &m.facts.Recorded)
 }
 
@@ -510,12 +515,12 @@ func runMergeConclude(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	f := env.fabric
 	if err := f.code.MergeConclude(action.Message); err != nil {
 		logger.Warn("fabricengine: merge conclude failed", "side", "warp", "error", err)
-		return fabriccore.Produced{}, &ErrMergeIncomplete{}
+		return fabriccore.Produced{}, &ErrMergeIncomplete{Cause: err}
 	}
 	sha, err := f.code.CurrentSHA()
 	if err != nil {
 		logger.Warn("fabricengine: resolve warp HEAD after conclude failed", "error", err)
-		return fabriccore.Produced{}, &ErrMergeIncomplete{}
+		return fabriccore.Produced{}, &ErrMergeIncomplete{Cause: err}
 	}
 	return fabriccore.Produced{Commit: sha}, nil
 }

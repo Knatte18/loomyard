@@ -73,6 +73,15 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			f.Conclude = fabriccore.ConcludeSideFacts{Head: "landed", MergeHeadPresent: &no, HeadParentsRead: true, HeadParents: []string{"start", "src"}}
 		}
 		merged := func(f *fabriccore.MergeFacts) { f.CodeHead = "head" }
+		// dropped holds a merge given up with plain git, which left the checkout clean at the merge's start.
+		dropped := func(f *fabriccore.MergeFacts) {
+			unlanded(f)
+			f.Recorded = fabriccore.ConcludeSideFacts{MergeHeadsRead: true, Head: "start", SourceInHead: &no, TrackedDirty: &no}
+		}
+		squashed := func(f *fabriccore.MergeFacts) {
+			f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.Squash = true })
+		}
+		droppedStop := fabriccore.MergeOutcome{Stop: fabriccore.MergeStopDropped}
 		conclude := fabriccore.Answer{
 			Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude, Message: "recorded", Record: record(nil)}},
 			Reread:  []fabriccore.Field{fabriccore.FieldMergeConclude},
@@ -94,6 +103,20 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			{"TheAdoptionFactsAreReadBeforeTheConclude", snapshot(ready, nil), locked(fabriccore.FieldMergeConclude), goesOn},
 			{"AnUnlandedConcludeIsCommitted", snapshot(ready, unlanded), conclude, goesOn},
 			{"ALandedConcludeIsAdopted", snapshot(ready, landed), list(write("landed")), goesOn},
+			{"ALandedConcludeOverACleanCheckoutIsAdopted", snapshot(ready, func(f *fabriccore.MergeFacts) {
+				dropped(f)
+				landed(f)
+			}), list(write("landed")), goesOn},
+			{"ADroppedMergeIsRefused", snapshot(ready, dropped), done, droppedStop},
+			{"ASquashIsReadForADroppedMerge", snapshot(ready, func(f *fabriccore.MergeFacts) {
+				squashed(f)
+				unlanded(f)
+				f.Recorded = fabriccore.ConcludeSideFacts{}
+			}), locked(fabriccore.FieldMergeRecorded), goesOn},
+			{"ADroppedSquashIsRefused", snapshot(ready, func(f *fabriccore.MergeFacts) {
+				squashed(f)
+				dropped(f)
+			}), done, droppedStop},
 			{"TheCommitIsSaved", snapshot(ready, nil, fabriccore.Outcome{
 				Action: fabriccore.Action{Kind: fabriccore.ActionMergeConclude}, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Commit: "made"},
 			}), list(write("made")), goesOn},
