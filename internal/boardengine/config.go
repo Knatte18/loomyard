@@ -220,6 +220,7 @@ func ConfigSpec() configengine.Spec {
 
 // LoadConfig returns the configuration of the board module named module, from the hub-wide layer stack under dirs.
 // An absent `_lym/` under the hub's board dir is refused, as is an absent board.yaml under a present one.
+// Where dirs tell that the worktree is in no hub, that refusal is the text they tell.
 // Unless board.yaml lists them, the built-in sketch type label leads the types,
 // and the built-in dossier, user and chore ones end them, in that order.
 // A type label must begin with a letter, its notes' handle letter,
@@ -231,6 +232,9 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec.Name = module
 	configFile, _ := configengine.LayerFile(dirs, spec, configengine.BaseLayer(dirs, spec))
 	notInitialized := fmt.Errorf("board config %s not initialized; run \"lym fabric reconcile\"; a session lym refuses the verb from reports status: FAILED and the orch runs it", configFile)
+	if dirs.NoHub != "" {
+		notInitialized = errors.New(dirs.NoHub)
+	}
 	if _, err := os.Stat(configFile); errors.Is(err, fs.ErrNotExist) {
 		return Config{}, notInitialized
 	}

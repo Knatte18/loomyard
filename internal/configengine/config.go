@@ -70,9 +70,28 @@ func Decode[T any](module string, document []byte) (T, error) {
 // reconcileHint is the refusal of a verb run in a directory that is not initialized, with the command that mends it.
 const reconcileHint = `not initialized here; run "lym fabric reconcile"`
 
+// noHubError is the refusal of a load for a worktree in no hub, and matches ErrNotInitialized.
+type noHubError struct {
+	// text states that the worktree is in no hub, and the ways forward.
+	text string
+}
+
+// Error implements error.
+func (e noHubError) Error() string { return e.text }
+
+// Unwrap returns ErrNotInitialized, for errors.Is.
+func (e noHubError) Unwrap() error { return ErrNotInitialized }
+
+// needsReconcileHint reports whether err is an ErrNotInitialized that does not name its own ways forward.
+func needsReconcileHint(err error) bool {
+	var noHub noHubError
+	return errors.Is(err, ErrNotInitialized) && !errors.As(err, &noHub)
+}
+
 // WithReconcileHint returns err, but for an ErrNotInitialized the refusal that names the command to run.
+// The refusal of a worktree in no hub comes back unchanged.
 func WithReconcileHint(err error) error {
-	if errors.Is(err, ErrNotInitialized) {
+	if needsReconcileHint(err) {
 		return errors.New(reconcileHint)
 	}
 	return err
@@ -80,8 +99,9 @@ func WithReconcileHint(err error) error {
 
 // WithReconcileHintForSession returns err, but for an ErrNotInitialized the refusal for a session.
 // That refusal names the command to run and says what a session refused the command does.
+// The refusal of a worktree in no hub comes back unchanged.
 func WithReconcileHintForSession(err error) error {
-	if errors.Is(err, ErrNotInitialized) {
+	if needsReconcileHint(err) {
 		return errors.New(reconcileHint + boardDirWayForwardClause)
 	}
 	return err
@@ -230,7 +250,13 @@ func load(dirs Dirs, spec Spec, fallbackOnAbsent bool) ([]byte, error) {
 
 	degradeReason := ""
 	if _, err := FindBaseDir(baseDir); err != nil {
-		if !fallbackOnAbsent || !errors.Is(err, ErrNotInitialized) {
+		if !errors.Is(err, ErrNotInitialized) {
+			return nil, err
+		}
+		if !fallbackOnAbsent {
+			if dirs.NoHub != "" {
+				return nil, noHubError{text: dirs.NoHub}
+			}
 			return nil, err
 		}
 		degradeReason = "absent _lym/ directory"

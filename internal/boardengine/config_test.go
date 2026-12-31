@@ -68,9 +68,11 @@ func TestLoadConfig_NotInitialized(t *testing.T) {
 	tests := []struct {
 		name      string
 		createDir bool
+		noHub     string
 	}{
 		{name: "absent _lym", createDir: false},
 		{name: "absent board.yaml under present _lym/config", createDir: true},
+		{name: "a worktree in no hub", noHub: "/src/shop is no hub worktree"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,9 +83,20 @@ func TestLoadConfig_NotInitialized(t *testing.T) {
 				}
 			}
 
-			cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: tmpDir}, "board")
+			dirs := configengine.Dirs{Board: tmpDir}
+			if tt.noHub != "" {
+				dirs = configengine.Dirs{Anchor: tmpDir, NoHub: tt.noHub}
+			}
+
+			cfg, err := boardengine.LoadConfig(dirs, "board")
 			if err == nil {
 				t.Fatalf("expected error for not initialized, got nil; config: %+v", cfg)
+			}
+			if tt.noHub != "" {
+				if err.Error() != tt.noHub {
+					t.Errorf("LoadConfig() error = %q; want the told %q", err, tt.noHub)
+				}
+				return
 			}
 
 			errMsg := err.Error()

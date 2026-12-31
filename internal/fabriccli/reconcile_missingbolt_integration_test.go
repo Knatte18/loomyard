@@ -1,4 +1,4 @@
-// reconcile_missingbolt_integration_test.go drives a hub whose Bolt checkout is gone.
+// reconcile_missingbolt_integration_test.go drives a hub whose Bolt checkout is gone, and a checkout in no hub.
 // A clone killed after its records store and before its Bolt checkout leaves such a hub.
 // It shares the single TestMain in testmain_test.go.
 
@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestCommand_HubWithoutItsBoltNamesTheResetClone(t *testing.T) {
+func TestCommand_WithoutABoltNamesTheResetCloneOnlyInAHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -36,6 +36,23 @@ func TestCommand_HubWithoutItsBoltNamesTheResetClone(t *testing.T) {
 	}
 	recordsURL, codeURL := filepath.ToSlash(h.RecordsBare), filepath.ToSlash(h.CodeBare)
 	envelope.RequireErr(t, output, "`lym fabric clone "+recordsURL+" "+codeURL+" --into "+h.Container+" --reset`")
+
+	projects := filepath.Join(h.Container, "src")
+	checkout := filepath.Join(projects, "goshop")
+	if err := os.MkdirAll(checkout, 0o755); err != nil {
+		t.Fatalf("make the plain checkout: %v", err)
+	}
+	gitkit.Git(t, checkout, "init", "-q")
+	noHub := checkout + " is no hub worktree: the folder above it, " + projects + ", is no hub; " +
+		"way forward: run the command in <hub>/<project>, or make a hub with `lym fabric clone`"
+	for _, verb := range []string{"reconcile", "pairs"} {
+		code, output := runFabric(t, checkout, verb)
+		if code == 0 {
+			t.Errorf("Execute(%s) in a plain checkout = 0; want a refusal\noutput: %s", verb, output)
+			continue
+		}
+		envelope.RequireErr(t, output, noHub)
+	}
 
 	// Origin's history is rewritten under two archive tags the records store holds under other commits:
 	// one rewritten commit records the store's tree, the other an empty tree.

@@ -163,17 +163,39 @@ func hubReplacementClone(reader *snapshotReader, l *lymcwd.Location, discardsWor
 	return fmt.Sprintf("%s when origin holds the hub's board, or %s when it holds none", join, seed), layoutErr
 }
 
-// RefuseHubWithoutBolt refuses the hub of l when its Bolt checkout holds no repository.
+// noHubWayForward states that the worktree of l is no hub worktree, and the two ways forward.
+// It returns the empty string when the folder above the worktree is a hub, a broken one included:
+// that folder has the hub suffix, a Bolt checkout or the old layout's board directory.
+// A folder whose Bolt checkout cannot be looked for counts as a hub.
+func noHubWayForward(l *lymcwd.Location) string {
+	if strings.HasSuffix(l.HubPath, fabriclayout.HubSuffix) {
+		return ""
+	}
+	if _, err := os.Lstat(fabriclayout.BoltDir(l.HubPath)); !errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	if oldLayoutHub(l.HubPath) {
+		return ""
+	}
+	return fmt.Sprintf("%s is no hub worktree: the folder above it, %s, is no hub; "+
+		"way forward: run the command in <hub>/<project>, or make a hub with `lym fabric clone`", l.WorktreePath(), l.HubPath)
+}
+
+// RefuseHubWithoutBolt refuses the worktree of l when its hub's Bolt checkout holds no repository.
 // A killed clone leaves a hub so, and so does the old layout, whose board directory sits beside the pairs.
 // The refusal names which of the two it found and the --reset clone that replaces the hub.
 // It also names the work that clone would lose.
 // An unreadable URL is named by a placeholder.
+// For a worktree in no hub, the refusal says so and names the two ways forward instead.
 func RefuseHubWithoutBolt(l *lymcwd.Location) error {
 	boltDir := fabriclayout.BoltDir(l.HubPath)
 	if _, err := os.Lstat(filepath.Join(boltDir, ".git")); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("fabricengine: look for the repository of the %s checkout at %s: %w", fabriclayout.BoltDirName, boltDir, err)
+	}
+	if noHub := noHubWayForward(l); noHub != "" {
+		return errors.New(noHub)
 	}
 
 	reader := newSnapshotReader()

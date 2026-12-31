@@ -16,6 +16,7 @@
 // [Decode] turns the resolved document into the module's own type, and a failure there is an [ErrInvalid] error too.
 // A caller marks its own validation failures with [MarkInvalid].
 // For an absent `_lym/`, [WithReconcileHint] and [WithReconcileHintForSession] word the refusal with the way forward.
+// For a worktree in no hub, the refusal is the text the caller told in [Dirs] instead.
 //
 // [Set] writes dotted key=value pairs into a module's file with no editor.
 // It writes only the keys set.

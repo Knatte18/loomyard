@@ -30,6 +30,8 @@ import (
 // It is a pointer so that Dirs stays comparable.
 // NoBoard, when Board is empty, states why the hub holds no board dir and the way forward, as the caller found them.
 // A refusal over an absent base file then names it in place of the worktree reconcile.
+// NoHub, when the anchor's worktree is in no hub, states that and the ways forward, as the caller found them.
+// A strict load's refusal over an absent _lym/ is then that text.
 // Prime marks Anchor as the hub's prime worktree, whose tracked config is the board dir's file:
 // with Board set, the prime has no worktree layer and no write reaches one.
 // The caller sets each field, since none is derived.
@@ -39,6 +41,7 @@ type Dirs struct {
 	Records string
 	Local   *LocalDocuments
 	NoBoard string
+	NoHub   string
 	Prime   bool
 }
 

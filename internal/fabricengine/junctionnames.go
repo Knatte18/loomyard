@@ -49,6 +49,7 @@ func BoltLockPath(boltDir, name string) (string, error) {
 // A stat failure other than absence is treated as absence and logged.
 // For a hub of the old layout, which holds no Bolt checkout, the result gives that as the reason
 // for the absent board dir, and names the clone that replaces the hub.
+// For a worktree in no hub, the result says so and names the ways forward.
 // Beside a Bolt checkout, the hub's prime is marked as such, since its tracked config is the Bolt checkout's.
 func ConfigDirs(l *lymcwd.Location) configengine.Dirs {
 	dirs := configengine.Dirs{
@@ -58,6 +59,7 @@ func ConfigDirs(l *lymcwd.Location) configengine.Dirs {
 	}
 	if dirs.Board == "" {
 		dirs.NoBoard = oldLayoutWayForward(l)
+		dirs.NoHub = noHubWayForward(l)
 	} else {
 		dirs.Prime = isMainWorktree(l.WorktreePath())
 	}
