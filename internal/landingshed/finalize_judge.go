@@ -17,10 +17,13 @@ import (
 // It moves the record's Baseline to the merge commit when that merge brought parent commits onto one of three heads:
 // the head the fixer's change was last let through at, the head the operator accepted it at,
 // or the head an unjudged fixer change was left at for that merge.
+// It does so for any head on an entry halted at its fix review round cap, or with MergeFrom set or a range carried,
+// and the change up to a head that is none of the three is carried, so commits made since then are judged too.
 // This keeps the parent's commits from counting as the fixer's change,
 // and a fixer change after the merge is judged from that commit.
 // Judged and AcceptedHead each move with it only when the merge was made onto them.
-// A moved acceptance also sets Judged, and it settles the carried ranges, so none is carried any longer.
+// A moved acceptance also sets Judged.
+// A merge onto either leaves no range carried, since the change up to that head is settled.
 // Any other record, one that does not decode included, is left as it is.
 func (fz *Finalize) applyMergeToAttempts() error {
 	path := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
@@ -28,19 +31,26 @@ func (fz *Finalize) applyMergeToAttempts() error {
 	if err != nil || reason != "" {
 		return err
 	}
-	if rec.Judged == "" && rec.MergeFrom == "" && rec.AcceptedHead == "" {
+	waiting := rec.Halt == fixerHaltReviewCapped || rec.MergeFrom != "" || len(rec.Carried) > 0
+	if rec.Judged == "" && rec.AcceptedHead == "" && !waiting {
 		return nil
 	}
 	merge, found, err := ReadMergeRecord(fz.deps.MergeRecordPath)
 	if err != nil {
 		return fmt.Errorf("landingshed: %s: read the merge record: %w", finalizeName, err)
 	}
-	if !found || merge.UpToDate || !slices.Contains([]string{rec.Judged, rec.MergeFrom, rec.AcceptedHead}, merge.TaskHead) {
+	if !found || merge.UpToDate {
 		return nil
+	}
+	if !slices.Contains([]string{rec.Judged, rec.MergeFrom, rec.AcceptedHead}, merge.TaskHead) {
+		if !waiting {
+			return nil
+		}
+		rec.carryUpTo(merge.TaskHead)
 	}
 	head := merge.MergeCommit
 	if merge.TaskHead == rec.Judged {
-		rec.Judged = head
+		rec.Judged, rec.Carried = head, nil
 	}
 	if merge.TaskHead == rec.AcceptedHead {
 		rec.AcceptedHead, rec.Carried = head, nil
@@ -203,6 +213,27 @@ func (fz *Finalize) heldInlineTests(row langtable.Row, ranges []CommitRange, p s
 		}
 	}
 	return false, nil
+}
+
+// leaveReviewCapHalt clears the halt of an entry halted at its fix review round cap and returns the record it wrote.
+// Any other record comes back as it is.
+// An entry with no acceptance starts its fix reviews afresh.
+// The change up to the task head is carried,
+// so a merge of the parent onto that head after a later halt still keeps the parent's commits apart.
+func (fz *Finalize) leaveReviewCapHalt(rec FixerAttempts) (FixerAttempts, error) {
+	if rec.Halt != fixerHaltReviewCapped {
+		return rec, nil
+	}
+	head, err := fz.deps.TaskHead()
+	if err != nil {
+		return rec, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
+	}
+	rec.Halt = ""
+	if rec.AcceptedHead == "" {
+		rec.ReviewRounds, rec.FixReview, rec.Findings = 0, "", nil
+	}
+	rec.carryUpTo(head)
+	return rec, WriteFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName), rec)
 }
 
 // haltReviewCapped halts the entry for the operator when its fix reviews run out of rounds without an approval.

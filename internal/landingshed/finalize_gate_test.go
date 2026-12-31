@@ -576,7 +576,12 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 			mergeHead string
 			// dirtyAfterMerge halts a first call on a dirty tree once it has merged, and the next call lands.
 			dirtyAfterMerge bool
-			gates           []verifytree.Result
+			// dirtyAfterVerify halts a first call on a dirty tree once its gate passed;
+			// the parent moves after that halt, and the next call lands.
+			dirtyAfterVerify bool
+			// committedAfterHalt is the head a commit made after that halt leaves; empty when none is made.
+			committedAfterHalt string
+			gates              []verifytree.Result
 			// reviews are the reports successive fix review sessions write.
 			reviews   []string
 			wantRoles []string
@@ -604,7 +609,19 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 			{name: "accepted at this HEAD, with a halt right after the moved parent is merged", rec: acceptedAt("f1"), mergeHead: "m1", dirtyAfterMerge: true, gates: []verifytree.Result{passing}},
 			{
 				name: "accepted at an earlier HEAD, with the moved parent merged onto this one", rec: acceptedAt("e9"), mergeHead: "m1", gates: []verifytree.Result{passing},
-				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..m1",
+				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..f1",
+			},
+			{
+				name: "neither, with the moved parent merged onto the change", rec: capped, mergeHead: "m1", gates: []verifytree.Result{passing},
+				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..f1",
+			},
+			{
+				name: "neither, with another halt before the moved parent is merged", rec: capped, mergeHead: "m1", dirtyAfterVerify: true, gates: []verifytree.Result{passing},
+				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..f1",
+			},
+			{
+				name: "neither, with a commit after another halt before the moved parent is merged", rec: capped, mergeHead: "m1", dirtyAfterVerify: true, committedAfterHalt: "x1", gates: []verifytree.Result{passing},
+				reviews: []string{approvedReview}, wantRoles: []string{fixReviewRole}, wantLineChanges: "t2..x1",
 			},
 			{
 				name: "accepted at this HEAD with a carried range, with a fixer change made after the merge", rec: acceptedWithCarried, mergeHead: "m1", gates: []verifytree.Result{failing, passing},
@@ -619,11 +636,12 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				fx := newFinalizeGateFixture(t)
 				fx.head = "f1"
-				fx.fz.resolver = &countingResolver{onMerge: func(call int) bool {
-					if call > 1 || tt.mergeHead == "" {
+				parentMoved := tt.mergeHead != "" && !tt.dirtyAfterVerify
+				fx.fz.resolver = &countingResolver{onMerge: func(int) bool {
+					if !parentMoved {
 						return true
 					}
-					fx.head = tt.mergeHead
+					fx.head, parentMoved = tt.mergeHead, false
 					return false
 				}}
 				fx.lineChange = overCap
@@ -638,6 +656,21 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 					fx.gate.fake.dirtyAt(1, "stray.txt")
 					if outcome, ptr := fx.call(t); outcome != shedengine.Stuck || !strings.Contains(ptr.Reason, "after the merge-in") {
 						t.Fatalf("first Call() = %q, %+v; want Stuck after the merge-in", outcome, ptr)
+					}
+				}
+				if tt.dirtyAfterVerify {
+					scripted := fx.gate.fake.onVerify
+					fx.gate.fake.onVerify = func() {
+						scripted()
+						fx.gate.fake.dirtyAt(fx.gate.fake.dirtyCalls, "stray.txt")
+					}
+					if outcome, ptr := fx.call(t); outcome != shedengine.Stuck || !strings.Contains(ptr.Reason, "after the verify") {
+						t.Fatalf("first Call() = %q, %+v; want Stuck after the verify", outcome, ptr)
+					}
+					fx.gate.fake.onVerify = scripted
+					parentMoved = true
+					if tt.committedAfterHalt != "" {
+						fx.head = tt.committedAfterHalt
 					}
 				}
 

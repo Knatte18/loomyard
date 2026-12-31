@@ -795,7 +795,7 @@ func (fz *Finalize) recheckLock(ctx context.Context) *ending {
 // It says so only when no turn was charged after that change.
 // A resume after a halt at the fix review round cap lands the change when the operator accepted it.
 // The acceptance counts only at the HEAD it was given at, or at a merge of the parent onto that HEAD;
-// otherwise the resume runs the fix reviews afresh over the change as it then stands.
+// otherwise the resume runs the fix reviews afresh over the change as it then stands, without the parent's commits.
 // An escalate report halts with EscalateStopPrefix when Deps.EscalateJudgedFirst is set, else with LandingStopPrefix.
 // A failed spawn spends no attempt.
 // It returns nil when the tree passed and its change is settled, and the caller proceeds.
@@ -810,14 +810,8 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	if reason != "" {
 		return landingHalt(ctx, finalizeName, HaltAttemptRecord, reason)
 	}
-	if rec.Halt == fixerHaltReviewCapped {
-		rec.Halt = ""
-		if rec.AcceptedHead == "" {
-			rec.ReviewRounds, rec.FixReview, rec.Findings = 0, "", nil
-		}
-		if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
-			return fail(ctx, finalizeName, err)
-		}
+	if rec, err = fz.leaveReviewCapHalt(rec); err != nil {
+		return fail(ctx, finalizeName, err)
 	}
 
 	gateReason, halting, gateResult, end := fz.gateAlone(ctx, fz.narrowedGate())

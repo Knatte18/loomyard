@@ -50,9 +50,11 @@ type FixerAttempts struct {
 	// JudgedSpent is the Spent count when Judged was last set.
 	// A Spent above it means a fixer turn was charged after that change was let through.
 	JudgedSpent int `json:"judged_spent,omitempty"`
-	// Carried are the ranges of the fixer changes left unjudged for a merge of the parent, none of them let through yet.
+	// Carried are the ranges of the fixer changes not let through yet.
+	// Each is kept so it is still measured once a merge of the parent has moved Baseline.
+	// A range that starts at Baseline is part of the change from Baseline to HEAD.
 	Carried []CommitRange `json:"carried,omitempty"`
-	// MergeFrom is the HEAD the entry last left for a merge of the parent with its fixer change unjudged, empty when none.
+	// MergeFrom is the HEAD up to which the entry last carried a fixer change not let through, empty when none.
 	// A merge of the parent onto it moves Baseline past the parent's commits.
 	MergeFrom string `json:"merge_from,omitempty"`
 }
@@ -63,13 +65,17 @@ type CommitRange struct {
 	To   string `json:"to"`
 }
 
-// carryUpTo records that the fixer change from Baseline to head waits, unjudged, for a merge of the parent onto head.
+// carryUpTo keeps the fixer change from Baseline to head, not let through yet, for a merge of the parent onto head.
 // A later call with the same Baseline replaces that change's range.
+// A head equal to Baseline leaves no such range.
 func (r *FixerAttempts) carryUpTo(head string) {
 	r.MergeFrom = head
 	last := len(r.Carried) - 1
 	switch {
 	case head == r.Baseline:
+		if last >= 0 && r.Carried[last].From == r.Baseline {
+			r.Carried = r.Carried[:last]
+		}
 	case last >= 0 && r.Carried[last].From == r.Baseline:
 		r.Carried[last].To = head
 	default:
