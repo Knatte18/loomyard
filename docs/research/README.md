@@ -89,6 +89,8 @@ what is left of those was found and not filed.
   Outcome: open; unfiled faults stand, such as a run's seed and its decision record, which are checked and then written without a lock.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the code cuts of 2026-12-28 removed or merged.
   Outcome: open; a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
+- [data-races](bug-hunt-2027-01/data-races.md) — data races and tests that depend on order, from a run of every package under Go's race detector and two in shuffled order, with nine faults filed, two of them races in production code, and advice on a tier for race runs.
+  Outcome: open; nothing has yet acted on the study.
 - [no-way-forward](bug-hunt-2027-01/no-way-forward.md) — stopped states whose way forward is refused, changes nothing or reaches nobody, with twenty-one filed as bug notes, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [csharp-gate](bug-hunt-languages-2026-12/csharp-gate.md) — faults in how lym restores, builds and tests C# projects on this machine and on the farm, each shown by a run or a test and filed as a bug note, with what was tried without a fault and what was not tried.
