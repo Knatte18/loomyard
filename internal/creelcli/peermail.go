@@ -54,6 +54,7 @@ func peerClient(hubPath string) (*GoClient, error) {
 
 // Outbound returns the letters to orchs of peer from the pending machine mail of each live hub whose daemon runs.
 // A hub whose daemon gives no answer is left out, and does not fail the call.
+// So is every hub that shares its shortname with another, since its letters could not be settled.
 func (m PeerMail) Outbound(peer string) ([]farmwire.PeerMail, error) {
 	records, err := m.records()
 	if err != nil {
@@ -63,8 +64,16 @@ func (m PeerMail) Outbound(peer string) ([]farmwire.PeerMail, error) {
 	if err != nil {
 		return nil, err
 	}
+	hubsOf := map[string]int{}
+	for _, entry := range entries {
+		hubsOf[entry.Shortname]++
+	}
 	var letters []farmwire.PeerMail
 	for _, entry := range entries {
+		if hubsOf[entry.Shortname] > 1 {
+			logger.Debug("creel peer mail: a hub shares its shortname with another, so its mail is not handed out", "hub", entry.HubPath, "shortname", entry.Shortname)
+			continue
+		}
 		client, err := peerClient(entry.HubPath)
 		if err != nil {
 			logger.Debug("creel peer mail: a hub's daemon is not reached", "hub", entry.HubPath, "error", err)

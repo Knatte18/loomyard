@@ -38,7 +38,7 @@ func (s *Store) appendPostedLocked(sender Sender, rec record) (int64, error) {
 
 // deliverMailLocked answers receiver's mail waits with OutcomeMail and wakes the receiver.
 func (s *Store) deliverMailLocked(id int64, receiver string) error {
-	s.answerLocked(waitKey{kind: waitHolder, holder: receiver}, Outcome{Kind: OutcomeMail})
+	s.answerMailWaitsLocked(receiver)
 	s.mailSeq++
 	s.wakeLocked(receiver)
 	return nil
@@ -646,7 +646,7 @@ func (r *Reading) Ack() error {
 					for _, unjournaled := range r.ids[i:] {
 						delete(r.store.reserved, unjournaled)
 					}
-					r.store.answerLocked(waitKey{kind: waitHolder, holder: r.holder}, Outcome{Kind: OutcomeMail})
+					r.store.answerMailWaitsLocked(r.holder)
 					r.ids = nil
 				}
 				r.logOutcome(claimAckFailed, released, dropped, err)
@@ -740,7 +740,7 @@ func (r *Reading) Release() {
 			delete(r.store.reserved, id)
 		}
 		if len(r.ids) > 0 {
-			r.store.answerLocked(waitKey{kind: waitHolder, holder: r.holder}, Outcome{Kind: OutcomeMail})
+			r.store.answerMailWaitsLocked(r.holder)
 		}
 		if held {
 			r.logOutcome(claimReleased, nil, nil, nil)
@@ -788,14 +788,14 @@ func (s *Store) WaitInject(sender Sender, id int64) (*Waiter, error) {
 }
 
 // WaitMail registers a wait for unread mail for the caller, answered at once when the caller already holds some.
-func (s *Store) WaitMail(sender Sender) (*Waiter, error) {
+// A non-empty from narrows the wait to mail from that sender.
+func (s *Store) WaitMail(sender Sender, from string) (*Waiter, error) {
 	if sender.Kind == KindExternal {
 		return nil, errExternalHoldsNothing
 	}
 	var waiter *Waiter
-	err := s.do(func() error {
-		var err error
-		waiter, err = s.addWaiterLocked(waitKey{kind: waitHolder, holder: sender.Name})
+	err := s.do(func() (err error) {
+		waiter, err = s.addWaiterLocked(waitKey{kind: waitHolder, holder: sender.Name, from: from})
 		return err
 	})
 	return waiter, err

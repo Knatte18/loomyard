@@ -564,7 +564,7 @@ func TestScheduler_Reminders(t *testing.T) {
 			waiting := make(chan *creelengine.Waiter, 1)
 			e.del.SetSendFunc(func(string, string) error {
 				// Registered while the pane path holds the notice, so the wait is not answered until the busy send releases it.
-				waiter, err := e.store.WaitMail(strand(beta))
+				waiter, err := e.store.WaitMail(strand(beta), "")
 				if err != nil {
 					t.Errorf("WaitMail during the send: %v", err)
 				}
@@ -753,6 +753,25 @@ func TestScheduler_Injects(t *testing.T) {
 			want := []string{"/one", "/two", reminderFor(1, "", "#1 from \""+alpha+"\"")}
 			if got := e.typed(beta); !slices.Equal(got, want) {
 				t.Errorf("typed %q; want %q", got, want)
+			}
+		}},
+		{"AnInjectWithdrawnDuringTheIdleReadIsNotTyped", func(t *testing.T, e *env) {
+			id := inject(t, e, program(batten), alpha, "/clear", 0, false)
+			var once sync.Once
+			e.del.SetIdleHook(func(string) {
+				once.Do(func() {
+					if got, err := e.store.Withdraw(program(batten), alpha); err != nil || !slices.Equal(got.Injects, []int64{id}) {
+						t.Errorf("Withdraw = %+v, %v; want the queued inject #%d", got, err, id)
+					}
+				})
+			})
+			e.start(t)
+			e.probeWaits(1)
+			if got := e.typed(alpha); len(got) != 0 {
+				t.Errorf("typed %q after the withdraw; want nothing", got)
+			}
+			if got := eventsOf(e.store.Log(creelengine.LogFilter{ID: id})); !slices.Equal(got, []string{"posted", "expired"}) {
+				t.Errorf("events = %v; want the inject to end with the withdraw", got)
 			}
 		}},
 		{"TextIsTypedUnderItsSenderAndABareSlashCommandAsItIs", func(t *testing.T, e *env) {
@@ -1807,6 +1826,34 @@ func TestSweep_RemovedHolders(t *testing.T) {
 				t.Errorf("notices to the sender = %q; want one that the holder is gone", notices)
 			}
 		}},
+		{"AQuestionReturnedToItsAskerEndsItsWaitAndIsNeitherOpenNorChasedOnceRead", func(t *testing.T, e *env) {
+			id, waiter, err := e.store.PostWait(strand(beta), alpha, "which schema?")
+			if err != nil {
+				t.Fatalf("PostWait: %v", err)
+			}
+			without(e, alpha)
+			e.start(t)
+			e.sweepStep()
+			e.sweepStep()
+			e.awaitEvent(t, id, "returned")
+			if outcome := awaitOutcome(t, waiter); outcome.Kind != creelengine.OutcomeReturned || outcome.Message.EndedUnreadBy != alpha {
+				t.Errorf("wait answered %+v; want returned with the message marked as ended unread by %s", outcome, alpha)
+			}
+			wantBodies(t, e.readBodies(t, strand(beta), ""), "which schema?")
+			if awaits, err := e.store.AwaitsReply(beta); err != nil || awaits {
+				t.Errorf("AwaitsReply(%s) = %v, %v; want false, since the asker holds its own question", beta, awaits, err)
+			}
+			if waits := e.clock.AwaitWaitsWhere(0, isChaseWait); len(waits) != 0 {
+				t.Errorf("chase waits = %v; want none for a question back with its asker", waits)
+			}
+			resumed, err := e.store.WaitReply(strand(beta), id)
+			if err != nil {
+				t.Fatalf("WaitReply: %v", err)
+			}
+			if outcome := awaitOutcome(t, resumed); outcome.Kind != creelengine.OutcomeReturned {
+				t.Errorf("a wait registered after the return answered %v; want returned", outcome.Kind)
+			}
+		}},
 		{"HolderRemovedAfterReadingAMarkedMessageStillReturnsItsUnreadMailAlongItsPath", func(t *testing.T, e *env) {
 			id, waiter, err := e.store.PostWait(strand(beta), alpha, "which schema?")
 			if err != nil {
@@ -1993,6 +2040,24 @@ func TestScheduler_HookWake(t *testing.T) {
 			wantSilent(t, second)
 			settle(e, func() { e.post(t, strand(beta), alpha, "two") })
 			wantKind(t, second, creelengine.OutcomeRing)
+		}},
+		{"AnInjectThatADraftKeepsFromBeingTypedDoesNotHoldBackTheRing", func(t *testing.T, e *env) {
+			e.del.SetTurn(alpha, false, time.Time{})
+			e.del.SetStall(alpha, creelengine.StallDraft)
+			waiter := registerTaking(t, e, alpha)
+			queued, err := e.store.Inject(program(batten), alpha, "carry on", 0, false)
+			if err != nil {
+				t.Fatalf("Inject: %v", err)
+			}
+			e.post(t, strand(beta), alpha, "the schema changed")
+			settle(e, func() { e.start(t) })
+			ring := ringed(t, waiter)
+			if got := bodiesOf(ring); !slices.Equal(got, []string{"the schema changed"}) {
+				t.Errorf("the ring carried %q; want the mail", got)
+			}
+			if left := e.store.Queued(alpha); len(left) != 1 || left[0].ID != queued.ID || len(e.typed(alpha)) != 0 {
+				t.Errorf("queued %+v and typed %q; want the inject still queued and nothing typed", left, e.typed(alpha))
+			}
 		}},
 		{"AClaimableSetStandingBeforeTheWaiterRegistersRingsAtOnce", func(t *testing.T, e *env) {
 			e.start(t)

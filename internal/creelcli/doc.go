@@ -13,6 +13,8 @@
 //
 // `PeerMail` carries the machine mail of the peer service to this machine's live hubs.
 // It signs as each hub's `<shortname>:PEER` program, and it starts no daemon.
+// It takes no letter from a hub that shares its shortname with another hub of this machine.
+// Such a hub's orchs are refused a post to another machine.
 // Each letter it delivers carries whether this machine trusts the sending machine's orch.
 // It refuses only a letter that is itself at fault, and answers an error for every fault that may pass.
 // The daemon signals the peer service at each post to another machine, so an open link carries the letter at once.
@@ -34,6 +36,8 @@
 // It prints a `creel: warning: ` line when the receiver is known to take no mail.
 // When that hub answers after the post returned, a `CREEL` notice says so in the warning's place.
 // A message still unread there after ten minutes brings one `CREEL` notice if none told of the wait and no reply came.
+// A message that ends there undelivered or unanswered brings one `CREEL` notice, unless a reply came.
+// After seven days only a message that expects a reply still brings it.
 // `post --interrupt`, `inject` and `interrupt` do not accept such a name.
 // For such a name, use `lym creel post`.
 // `post --parent <text>` takes no receiver and posts to the caller's parent orch.

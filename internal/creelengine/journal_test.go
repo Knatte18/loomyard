@@ -1108,6 +1108,8 @@ func TestRetention_KeepsEveryFieldOfACarriedEntry(t *testing.T) {
 		fillFields(t, reflect.ValueOf(msg).Elem(), &number)
 		// The subject is no field of the journal: it is read off the body.
 		msg.Subject = msg.Body
+		// Only an ended message has this mark, and neither of these has ended.
+		msg.EndTold = false
 	}
 	// Only a read message has a read time and a chase clock, and the message read below keeps them.
 	unread.Status = StatusUnread
@@ -1118,9 +1120,26 @@ func TestRetention_KeepsEveryFieldOfACarriedEntry(t *testing.T) {
 
 	var sent outboundEntry
 	fillFields(t, reflect.ValueOf(&sent).Elem(), &number)
-	// Only a settled message has these four, and only a pending one is carried.
+	// Only a settled message has these five.
 	sent.State = outboundPending
-	sent.RemoteID, sent.Reason, sent.SlackTS, sent.WaitNoticed = 0, "", "", false
+	sent.RemoteID, sent.Reason, sent.SlackTS, sent.WaitNoticed, sent.RemoteEnd = 0, "", "", false, ""
+
+	// A delivered question to another hub is carried until a reply or an end comes.
+	var asked outboundEntry
+	fillFields(t, reflect.ValueOf(&asked).Elem(), &number)
+	asked.State = outboundDelivered
+	asked.ReceivingMachine, asked.HoldReason, asked.Reason, asked.SlackTS, asked.Replied, asked.RemoteEnd = "", "", "", "", false, ""
+
+	// An ended message from another hub is carried until that hub took the word.
+	var undelivered, unanswered Message
+	for _, msg := range []*Message{&undelivered, &unanswered} {
+		fillFields(t, reflect.ValueOf(msg).Elem(), &number)
+		msg.Subject = msg.Body
+		msg.EndTold, msg.Replied, msg.SendingMachine = false, false, ""
+	}
+	undelivered.Status, undelivered.Unanswered = StatusUndelivered, ""
+	undelivered.ReadAt, undelivered.ChaseConsumed, undelivered.ChaseMark, undelivered.Chases = time.Time{}, 0, 0, 0
+	unanswered.Status = StatusRead
 
 	var inject injectEntry
 	fillFields(t, reflect.ValueOf(&inject).Elem(), &number)
@@ -1128,9 +1147,12 @@ func TestRetention_KeepsEveryFieldOfACarriedEntry(t *testing.T) {
 	inject.Outcome = injectQueued
 
 	entriesFrom := func(day string) (map[int64]*Message, map[int64]*outboundEntry, map[int64]*injectEntry) {
-		unread, read, sent, inject := unread, read, sent, inject
-		unread.origin, read.origin, sent.origin, inject.origin = day, day, day, day
-		return map[int64]*Message{unread.ID: &unread, read.ID: &read}, map[int64]*outboundEntry{sent.ID: &sent}, map[int64]*injectEntry{inject.ID: &inject}
+		unread, read, undelivered, unanswered := unread, read, undelivered, unanswered
+		sent, asked, inject := sent, asked, inject
+		unread.origin, read.origin, undelivered.origin, unanswered.origin = day, day, day, day
+		sent.origin, asked.origin, inject.origin = day, day, day
+		return map[int64]*Message{unread.ID: &unread, read.ID: &read, undelivered.ID: &undelivered, unanswered.ID: &unanswered},
+			map[int64]*outboundEntry{sent.ID: &sent, asked.ID: &asked}, map[int64]*injectEntry{inject.ID: &inject}
 	}
 	state := newPool()
 	state.messages, state.outbound, state.injects = entriesFrom(oldDay)

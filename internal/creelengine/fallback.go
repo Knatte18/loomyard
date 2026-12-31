@@ -95,6 +95,7 @@ func (s *Store) fallBack(now time.Time) bool {
 // A candidate with no mark counts from its arrival.
 // The message goes unread to its fallback strand, with the program a step on its path.
 // The fallback strand is woken.
+// A move to the message's own sender ends the sender's wait on the reply as returned.
 // It reports whether it moved any message.
 // A journal failure is only logged, and the pass stops there.
 func (s *Store) fallBackLocked(now time.Time) bool {
@@ -124,6 +125,9 @@ func (s *Store) fallBackLocked(now time.Time) bool {
 			return moved
 		}
 		moved = true
+		if fallback == msg.From {
+			s.answerLocked(waitKey{kind: waitReply, id: id}, Outcome{Kind: OutcomeReturned, Message: *msg})
+		}
 		_ = s.deliverMailLocked(id, fallback)
 	}
 	return moved

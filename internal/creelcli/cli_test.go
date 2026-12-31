@@ -339,10 +339,11 @@ func readySlackBridge(t *testing.T, short string) *slackBridge {
 		t.Fatalf("WriteForwarding() = %v", err)
 	}
 	return &slackBridge{
-		geometry: func() (slackengine.Geometry, error) { return geom, nil },
-		beams:    func() ([]string, error) { return nil, nil },
-		names:    func() (string, []string, error) { return "neve", nil, nil },
-		peerDirs: func() (peerengine.Dirs, error) { return peerengine.UserDirs(dir), nil },
+		geometry:  func() (slackengine.Geometry, error) { return geom, nil },
+		beams:     func() ([]string, error) { return nil, nil },
+		names:     func() (string, []string, error) { return "neve", nil, nil },
+		peerDirs:  func() (peerengine.Dirs, error) { return peerengine.UserDirs(dir), nil },
+		hubPathOf: func(string) (string, error) { return dir, nil },
 	}
 }
 
@@ -1088,10 +1089,14 @@ func TestCreelCLI(t *testing.T) {
 
 	t.Run("post --wait-reply on a message its holder reads and never answers exits 1 unanswered after two chases, and the log shows their numbers", func(t *testing.T) {
 		r := newHubRig(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
-		alpha := r.asStrand(t, creelfake.HookStrand(r.name("alpha:driver")))
+		alpha := r.name("alpha:driver")
+		t.Setenv(agentname.StrandNameEnv, "")
+		r.delivery.SetStrands(creelfake.HookStrand(alpha))
 		r.startDaemon(t)
 		waiting := runAsync(r.cwd, "post", "--wait-reply", alpha, "question")
 		r.awaitLogged(t, "question")
+		// The question comes from outside alpha's pane; the read comes from inside it.
+		r.asStrand(t, creelfake.HookStrand(alpha))
 		if read := runCreel(r.cwd, "read"); read.code != 0 {
 			t.Fatalf("creel read = (%d, %q); want exit 0", read.code, read.raw)
 		}

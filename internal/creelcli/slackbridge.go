@@ -3,6 +3,7 @@
 package creelcli
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -33,15 +35,18 @@ type slackBridge struct {
 	names func() (string, []string, error)
 	// peerDirs returns the directories of this machine's peer link, whose meeting record says which links carry mail.
 	peerDirs func() (peerengine.Dirs, error)
+	// hubPathOf returns the path of the one hub on this machine that recorded a shortname.
+	hubPathOf func(shortname string) (string, error)
 }
 
 // newSlackBridge returns the bridge of the hub at hubPath.
 func newSlackBridge(hubPath string) *slackBridge {
 	return &slackBridge{
-		geometry: func() (slackengine.Geometry, error) { return hubgeom.SlackGeometry(hubPath) },
-		beams:    func() ([]string, error) { return hubBeamSlugs(hubPath) },
-		names:    machinename.Names,
-		peerDirs: netstate.PeerDirs,
+		geometry:  func() (slackengine.Geometry, error) { return hubgeom.SlackGeometry(hubPath) },
+		beams:     func() ([]string, error) { return hubBeamSlugs(hubPath) },
+		names:     machinename.Names,
+		peerDirs:  netstate.PeerDirs,
+		hubPathOf: HubPathOf,
 	}
 }
 
@@ -71,6 +76,7 @@ func (b *slackBridge) Names() (string, []string, error) {
 
 // SendReady returns nil when orch may post to an orch of machine, and an error otherwise.
 // Only the hub's own orch and the orches of its beams may post to another machine.
+// None may while another hub on this machine has the hub's shortname.
 // A peer link that carries mail to machine is enough without Slack.
 // Otherwise the orch's Slack button must be on, and Slack must be configured.
 func (b *slackBridge) SendReady(orch, machine string) error {
@@ -85,6 +91,11 @@ func (b *slackBridge) SendReady(orch, machine string) error {
 	if !hasButton {
 		return fmt.Errorf("creel: only the hub's orch or a beam's orch posts to another machine, and %s is neither; "+
 			"way forward: ask the hub's orch or a beam's orch to post it", orch)
+	}
+	// A letter names its hub by shortname alone, so the answer to one from a shared shortname finds no hub.
+	// Any other failed lookup says nothing about sharing, so it stops no post.
+	if _, err := b.hubPathOf(geom.Shortname); errors.Is(err, hubregistry.ErrSharedShortname) {
+		return err
 	}
 	meetings, readErr := b.meetings()
 	if peerservice.MailMachines(meetings)[machine] {

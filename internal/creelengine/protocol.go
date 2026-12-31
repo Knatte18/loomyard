@@ -134,14 +134,14 @@ type Request struct {
 	// TakesMail marks a hook-wait request's waiter as taking mail: its ring carries the claimed messages.
 	// The client acknowledges them.
 	TakesMail bool `json:"takes_mail,omitempty"`
-	// Mail is the message a deliver offers and the tuple a confirm asks about or an overdue names;
+	// Mail is the message a deliver offers and the tuple a confirm asks about or an overdue or an ended names;
 	// no other verb reads it.
 	Mail *HubMail `json:"mail,omitempty"`
 	// Machine is the mail a machine-deliver offers;
 	// no other verb reads it.
 	Machine *MachineMail `json:"machine,omitempty"`
 	// Reason is the hold reason a machine-report names and the return reason a machine-settle gives.
-	// For an overdue it is the WaitReason.
+	// For an overdue it is the WaitReason, and for an ended the RemoteEnd.
 	Reason string `json:"reason,omitempty"`
 	// Delivered makes a machine-settle a delivery, with SlackTS the Slack timestamp of the post.
 	// Absent, the settle returns the message.

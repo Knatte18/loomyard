@@ -264,8 +264,8 @@ func machineHoldWayForward(reason, machine string) string {
 	}
 	switch reason {
 	case MachineUnsettled:
-		return "ask the operator to check that this hub's slack relay runs and that a slack button of this hub is on" + holdsAgain +
-			"; " + peerLinkWayForward(machine)
+		return "ask the operator to check that this hub's slack relay runs, that a slack button of this hub is on " +
+			"and that no other hub of this machine has this hub's shortname" + holdsAgain + "; " + peerLinkWayForward(machine)
 	case holdPeerUnapproved:
 		approve := operatorcommand.Command{Verb: operatorcommand.Approve, Machine: machine}
 		return fmt.Sprintf("ask the operator to type `%s` in an orch channel of this machine%s", approve, holdsAgain)

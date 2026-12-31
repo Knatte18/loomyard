@@ -7,6 +7,7 @@ package creelengine_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,19 @@ func TestStore_AwaitsReply(t *testing.T) {
 			e.postRerouted(t, autonomyProgram)
 			e.readBodies(t, program(autonomyProgram), "")
 		}, true},
+		{"AReroutedQuestionAProgramReadIsStillAwaitedAfterRetentionAndARestart", func(t *testing.T, e *env) {
+			e.readBodies(t, program(autonomyProgram), "")
+			e.postRerouted(t, autonomyProgram)
+			e.readBodies(t, program(autonomyProgram), "")
+			e.clock.Advance(9 * 24 * time.Hour)
+			if err := e.store.RollDay(); err != nil {
+				t.Fatalf("RollDay: %v", err)
+			}
+			if awaits, err := e.store.AwaitsReply(alpha); err != nil || !awaits {
+				t.Errorf("AwaitsReply(%s) after the roll = %v, %v; want true", alpha, awaits, err)
+			}
+			e.reopen(t)
+		}, true},
 		{"AQuestionAProgramHoldsWithNoFallbackIsNotAwaited", func(t *testing.T, e *env) {
 			e.readBodies(t, program(autonomyProgram), "")
 			e.postMarked(t, strand(alpha), autonomyProgram, "which schema?")
@@ -103,6 +117,28 @@ func TestStore_AwaitsReply(t *testing.T) {
 				t.Fatalf("Reply: %v", err)
 			}
 			e.reopenForwarded(t, replyID, beta, alpha)
+		}, false},
+		{"AQuestionThatLostItsFallbackStrandTooIsNotAwaitedAndItsAskerIsTold", func(t *testing.T, e *env) {
+			e.store.SetFallbackAfter(5 * time.Minute)
+			e.readBodies(t, program(autonomyProgram), "")
+			id := e.postRerouted(t, autonomyProgram)
+			e.start(t)
+			for !e.movedToFallback(id) {
+				e.sweepStep()
+			}
+			e.del.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta))
+			e.sweepStep()
+			e.sweepLast()
+			e.awaitEvent(t, id, "undelivered")
+			var notices []string
+			for _, entry := range e.store.Log(creelengine.LogFilter{From: "ly:CREEL", To: alpha}) {
+				if entry.Event == "posted" {
+					notices = append(notices, entry.Subject)
+				}
+			}
+			if len(notices) != 1 || !strings.Contains(notices[0], fmt.Sprintf("Message #%d to %s ended undelivered", id, orch)) {
+				t.Errorf("notices to the asker = %q; want one that question #%d ended undelivered", notices, id)
+			}
 		}, false},
 		{"AQuestionItsRemovedAskerLeftIsNoLongerAwaited", func(t *testing.T, e *env) {
 			_, waiter, err := e.store.PostWait(strand(alpha), orch, "which schema?")

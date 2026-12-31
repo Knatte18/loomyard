@@ -1,5 +1,5 @@
 // `receive.go` implements the receiving half of mail across hubs: the deliver and confirm verbs.
-// It serves the overdue verb too.
+// It serves the overdue and ended verbs too.
 // It also asks the sending hub to confirm mail, stamps trust, and drops unconfirmed mail.
 
 package creelengine
@@ -27,7 +27,7 @@ const (
 	VerbConfirm = "confirm"
 )
 
-// The answers a deliver gives, and the words a confirm or an overdue answers with.
+// The answers a deliver gives, and the words a confirm, an overdue or an ended answers with.
 const (
 	deliveryAccepted = "accepted"
 	deliveryRefused  = "refused"
@@ -36,7 +36,7 @@ const (
 )
 
 const (
-	// confirmTimeout bounds one confirm or overdue call to the sending hub, on the store's clock.
+	// confirmTimeout bounds one confirm, overdue or ended call to the sending hub, on the store's clock.
 	confirmTimeout = 10 * time.Second
 	// dropWindowLength is how long a hub's drops share one window of notices.
 	dropWindowLength = time.Hour
@@ -46,7 +46,7 @@ const (
 	dropReason = "the sending hub's daemon did not confirm that its strand posted it"
 )
 
-// HubMail is the mail of one deliver, confirm or overdue request.
+// HubMail is the mail of one deliver, confirm, overdue or ended request.
 // Only a deliver carries the body, and the others only the body hash.
 type HubMail struct {
 	// SendingID is the id the sending hub gave the message.
@@ -93,7 +93,16 @@ type dropWindow struct {
 	undisclosed int
 }
 
-// serveHubCall answers a deliver, confirm or overdue before any sender is resolved.
+// isHubVerb reports whether verb is one that the daemons of two hubs call on each other.
+func isHubVerb(verb string) bool {
+	switch verb {
+	case VerbDeliver, VerbConfirm, VerbOverdue, VerbEnded:
+		return true
+	}
+	return false
+}
+
+// serveHubCall answers a verb between hubs before any sender is resolved.
 // A request with no mail, and a daemon told no HubDirectory, are refused.
 func (d *daemon) serveHubCall(conn net.Conn, req Request) error {
 	if req.Mail == nil {
@@ -109,14 +118,23 @@ func (d *daemon) serveHubCall(conn net.Conn, req Request) error {
 		}
 		return d.write(conn, Response{OK: true, Delivery: answer.Delivery, Reason: answer.Reason, ID: answer.ID, WaitReason: answer.WaitReason})
 	}
-	confirmed := false
-	if req.Verb == VerbConfirm {
+	var (
+		confirmed bool
+		err       error
+	)
+	switch req.Verb {
+	case VerbConfirm:
 		confirmed = d.store.Confirm(*req.Mail)
-	} else {
-		var err error
-		if confirmed, err = d.store.NoticeOverdue(*req.Mail, parseWaitReason(req.Reason)); err != nil {
-			return err
+	case VerbOverdue:
+		confirmed, err = d.store.NoticeOverdue(*req.Mail, parseWaitReason(req.Reason))
+	case VerbEnded:
+		var end RemoteEnd
+		if end, err = parseRemoteEnd(req.Reason); err == nil {
+			confirmed, err = d.store.NoticeEnded(*req.Mail, end)
 		}
+	}
+	if err != nil {
+		return err
 	}
 	answer := confirmedNo
 	if confirmed {

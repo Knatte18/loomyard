@@ -164,4 +164,19 @@ func TestMachineMail_TheStandInAnswersAsTheCarrierDoes(t *testing.T) {
 			t.Errorf("the %s's Outbound after both settles = (%+v, %v); want no letter", name, left, err)
 		}
 	}
+
+	// A letter is settled by its hub's shortname, so one from a shared shortname would be sent again at each round.
+	if _, err := poster.Post("alpha::"+orch, "posted before the shortname was shared"); err != nil {
+		t.Fatalf("Post() = %v", err)
+	}
+	if alone, err := carrier.Outbound("alpha"); err != nil || len(alone) != 1 {
+		t.Fatalf("the carrier's Outbound of the one hub = (%+v, %v); want its letter", alone, err)
+	}
+	twin := hubforge.NewHub(t, ".")
+	if err := records.Record(hubregistry.Entry{HubPath: twin.Path, Shortname: hubforge.TestShortname, RecordedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if shared, err := carrier.Outbound("alpha"); err != nil || len(shared) != 0 {
+		t.Errorf("the carrier's Outbound with two hubs of one shortname = (%+v, %v); want no letter", shared, err)
+	}
 }

@@ -21,7 +21,7 @@ type MachineBridge interface {
 	// Names answers this machine's current name and its former names.
 	Names() (current string, former []string, err error)
 	// SendReady answers nil when orch may post to an orch of machine.
-	// orch must be the hub's orch or a beam's orch.
+	// orch must be the hub's orch or a beam's orch, and no other hub of this machine may have the hub's shortname.
 	// A peer link that carries mail to machine suffices without Slack;
 	// otherwise orch's Slack button must be on, the machine must hold both tokens and the hub must have its setup.
 	SendReady(orch, machine string) error

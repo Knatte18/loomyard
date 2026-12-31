@@ -34,11 +34,13 @@ type sweeper struct {
 	lastError  string
 	// overdueErrors holds, per sending hub, the error of the last sweep that could not tell it of its waiting mail.
 	overdueErrors map[string]string
+	// endErrors holds the same for the last sweep that could not tell it how its mail ended.
+	endErrors map[string]string
 }
 
 // sweepLoop sweeps while a strand holds unread mail, a read message still awaiting a reply, a queued inject,
 // or a strand of this hub has sent a question still open.
-// It also sweeps while mail from another hub waits unread and its sending hub is not yet told.
+// It also sweeps while mail from another hub waits unread, or ended here, and its sending hub is not yet told.
 // Unread mail waiting for a hub orch's strand, from a program or another hub, does not count as a strand's unread mail.
 // The wait starts at sweepBackoffBase and doubles up to sweepBackoffCeiling while the strand-name set holds;
 // it returns to the base on a change of that set or a failed sweep.
@@ -96,6 +98,8 @@ func (s *Scheduler) sweepLoop() {
 			}
 		}
 		ok, changed, firstMiss := s.sweepOnce(state)
+		// After the sweep, so mail it ended is told of at once, also when the sweep could not list the strands.
+		state.endErrors = s.tellSendingHubs(s.store.untoldEnds(), s.store.tellOfEnd, "its end", state.endErrors)
 		switch {
 		case firstMiss:
 			wait, state.confirming = sweepConfirmInterval, true
@@ -123,7 +127,7 @@ func (s *Scheduler) sweepLoop() {
 // It also reports whether some holder was missed for the first time.
 func (s *Scheduler) sweepOnce(state *sweeper) (ok, changed, firstMiss bool) {
 	s.store.fallBack(s.clock.Now())
-	s.tellOverdue(state)
+	state.overdueErrors = s.tellSendingHubs(s.store.overdueInbound(s.clock.Now()), s.store.tellOfWait, "its wait", state.overdueErrors)
 	strands, err := s.delivery.Strands()
 	if err != nil {
 		if state.lastError != err.Error() {
@@ -187,9 +191,9 @@ func isStrandName(full string) bool {
 // sweepNeeded reports whether a strand holds unread mail, a read message still awaiting a reply, a queued inject,
 // or a strand of this hub has sent a question still open.
 // It also reports true while mail a program holds waits for its fallback move.
-// It does the same while mail from another hub waits unread with its sending hub not yet told.
+// It does the same while mail from another hub waits unread, or ended here, with its sending hub not yet told.
 func (s *Store) sweepNeeded() bool {
-	return len(s.sweepSubjects()) > 0 || s.fallbackPending() || s.overduePending()
+	return len(s.sweepSubjects()) > 0 || s.fallbackPending() || s.overduePending() || s.endsPending()
 }
 
 // waitsForHubOrch reports whether msg is unforwarded unread mail to an orch of this hub from a program or another hub.
@@ -241,7 +245,8 @@ func (s *Store) sweepSubjects() []string {
 // Each unread message goes one step back along its path, to the last forwarder or else the sender.
 // It is marked with the receiver that ended unread.
 // A message whose step is not a strand, or that another hub sent and no strand here forwarded, is recorded as undelivered.
-// A reply wait on it is answered as returned.
+// A reply wait on it is answered as returned, and so is one on a message that went back to its sender.
+// The sender of a question recorded as undelivered is also told in a notice.
 // Unread mail from a program or another hub to a hub orch that no strand forwarded is not returned;
 // it stays for the orch's strand.
 // Each message the strand read and left unanswered while it expected a reply is settled unanswered, with no chase sent.
@@ -268,10 +273,18 @@ func (s *Store) releaseGoneHolder(holder string) error {
 					return err
 				}
 				s.answerLocked(waitKey{kind: waitReply, id: id}, Outcome{Kind: OutcomeReturned, Message: *s.state.messages[id]})
+				if msg.ExpectReply && !msg.Replied && msg.Unanswered == "" {
+					if err := s.noticeEndLocked(msg, "ended undelivered: its holder is gone and never read it", listing); err != nil {
+						logger.Warn("creel sweep: could not post the notice of an undelivered question", "id", id, "sender", msg.From, "error", err)
+					}
+				}
 				continue
 			}
 			if err := s.writer.append(record{Event: eventReturned, ID: id, To: next, Receiver: holder}); err != nil {
 				return err
+			}
+			if next == msg.From {
+				s.answerLocked(waitKey{kind: waitReply, id: id}, Outcome{Kind: OutcomeReturned, Message: *msg})
 			}
 			if err := s.deliverMailLocked(id, next); err != nil {
 				return err

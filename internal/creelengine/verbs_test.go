@@ -150,6 +150,62 @@ func TestStore_Mail(t *testing.T) {
 				t.Errorf("a read after the failed ack handed out %q; want nothing", again)
 			}
 		}},
+		{"AWaitForOneSendersMailIsAnsweredByThatSendersMailAlone", func(t *testing.T, e *env) {
+			e.post(t, strand(orch), alpha, "unread before the wait")
+			waiter, err := e.store.WaitMail(strand(alpha), beta)
+			if err != nil {
+				t.Fatalf("WaitMail: %v", err)
+			}
+			e.post(t, strand(orch), alpha, "unread after the wait")
+			other, err := e.store.Read(strand(alpha), orch)
+			if err != nil {
+				t.Fatalf("Read: %v", err)
+			}
+			other.Release()
+			select {
+			case outcome := <-waiter.C:
+				t.Fatalf("the wait for %s's mail was answered %+v by mail from %s", beta, outcome, orch)
+			default:
+			}
+			e.post(t, strand(beta), alpha, "the awaited mail")
+			if outcome := awaitOutcome(t, waiter); outcome.Kind != creelengine.OutcomeMail {
+				t.Errorf("the wait answered %v; want mail", outcome.Kind)
+			}
+		}},
+		{"AReplyStoredForExternalBeforeAFailedWriteReachesTheNextWait", func(t *testing.T, e *env) {
+			id := e.postMarked(t, external(), orch, "which schema?")
+			e.store.FailJournalWrites(1)
+			if _, err := e.store.Reply(strand(orch), id, "v2"); err == nil {
+				t.Fatal("Reply = nil; want the injected write fault")
+			}
+			e.store.FailJournalWrites(-1)
+			waiter, err := e.store.WaitReply(external(), id)
+			if err != nil {
+				t.Fatalf("WaitReply: %v", err)
+			}
+			if outcome := awaitOutcome(t, waiter); outcome.Kind != creelengine.OutcomeReply || outcome.Message.Body != "v2" {
+				t.Errorf("the wait answered %+v; want the stored reply", outcome)
+			}
+		}},
+		{"AClockStepBackOverMidnightKeepsTheReadAcrossRestarts", func(t *testing.T, e *env) {
+			e.clock.Advance(12*time.Hour + 30*time.Second)
+			e.post(t, strand(alpha), beta, "read before the restart")
+			e.post(t, strand(alpha), beta, "read after the restart")
+			e.clock.Advance(-time.Minute)
+			first, err := e.store.Read(strand(beta), "")
+			if err != nil || len(first.Messages) != 2 {
+				t.Fatalf("Read = %+v, %v; want both messages", first, err)
+			}
+			// The write fault leaves the second message unread, so the restarted store has one to journal as read.
+			e.store.FailJournalWrites(1)
+			if err := first.Ack(); err == nil {
+				t.Fatal("Ack = nil; want the injected write fault")
+			}
+			e.reopen(t)
+			wantBodies(t, e.readBodies(t, strand(beta), ""), "read after the restart")
+			e.reopen(t)
+			wantBodies(t, e.readBodies(t, strand(beta), ""))
+		}},
 		{"Post_RefusesEmptyAndOversizedBody", func(t *testing.T, e *env) {
 			_, err := e.store.Post(strand(alpha), beta, "  ")
 			wantErr(t, err, "empty")

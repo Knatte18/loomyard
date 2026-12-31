@@ -349,7 +349,7 @@ lym creel post --reply <id> "<text>" answers message <id> and goes to its
 sender, so no receiver is given. Answer mail from EXTERNAL in your own reply
 text, since such a reply reaches only a waiting post --wait-reply.
 A --wait-reply call exits 5 if the message returns undelivered and 1 if creel
-recorded it unanswered after chasing its holder.
+recorded it unanswered.
 
 With --parent no receiver is given. The parent orch is, from a pair, its recorded
 parent's, and from a beam or the prime its own, even when down.
@@ -366,7 +366,8 @@ The relay takes a post only from an orch whose slack button is on.
 A receiver may be a strand of another hub, by its full name from lym creel
 hubs; --interrupt is refused. The daemon delivers such a post, so --wait-reply
 may wait up to an hour, and an undeliverable one returns with a CREEL notice.
-One that waits there unread gets a warning line or a CREEL notice, or both.
+One unread there brings a warning or a notice.
+A question that ends there unanswered ends its wait and brings a notice.
 
 A receiver may be an orch of another machine, as laptop::ly:orch; the hub's
 orch or a beam's orch posts to one, over a peer link that carries mail to that
@@ -458,7 +459,7 @@ Example:
 				}
 				if resp.Outcome == creelengine.OutcomeUnanswered {
 					fields["unanswered"] = messageFields(*resp.Message)
-					return result{fields: fields, done: done, code: 1, note: fmt.Sprintf("the message got no reply: creel chased its holder and recorded it unanswered; way forward: read lym creel log --id %d for its path, then ask again or decide without the answer", resp.Message.ID)}, nil
+					return result{fields: fields, done: done, code: 1, note: fmt.Sprintf("the message got no reply: creel recorded it unanswered; way forward: read lym creel log --id %d for its path, then ask again or decide without the answer", resp.Message.ID)}, nil
 				}
 				fields["reply"] = messageFields(*resp.Message)
 				return result{fields: fields, done: done}, nil

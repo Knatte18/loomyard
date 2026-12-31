@@ -6,12 +6,14 @@ package creelcli
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -113,7 +115,9 @@ func TestSlackBridge(t *testing.T) {
 		meeting *peerservice.Meeting
 		// unreadable is whether the row's meeting record cannot be read.
 		unreadable bool
-		wantErr    []string
+		// lookupErr is what the lookup of the hub's shortname fails with, nil when it finds the hub.
+		lookupErr error
+		wantErr   []string
 		// forbid is a phrase the refusal must not hold, none when empty.
 		forbid string
 	}{
@@ -166,6 +170,14 @@ func TestSlackBridge(t *testing.T) {
 			name: "AnUnreadableMeetingRecordIsRefusedNamingItsError", orch: "ly:orch", unreadable: true,
 			wantErr: []string{"press the button on its status bar", "the peer link's meeting record does not read: peerservice: read the meetings"},
 		},
+		{
+			name: "AHubThatSharesItsShortnameIsRefusedWithTheLookupsRefusal", orch: "ly:orch", slack: slackReady, meeting: linked,
+			lookupErr: fmt.Errorf("two hubs read ly: %w", hubregistry.ErrSharedShortname), wantErr: []string{"two hubs read ly"},
+		},
+		{
+			name: "ALookupThatFailsForAnotherCauseStopsNoPost", orch: "ly:orch", slack: slackReady,
+			lookupErr: errors.New("the record does not read"),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,10 +216,11 @@ func TestSlackBridge(t *testing.T) {
 				}
 			}
 			bridge := &slackBridge{
-				geometry: func() (slackengine.Geometry, error) { return geom, nil },
-				beams:    func() ([]string, error) { return tt.beams, nil },
-				names:    func() (string, []string, error) { return "neve", []string{"old"}, nil },
-				peerDirs: func() (peerengine.Dirs, error) { return peerDirs, nil },
+				geometry:  func() (slackengine.Geometry, error) { return geom, nil },
+				beams:     func() ([]string, error) { return tt.beams, nil },
+				names:     func() (string, []string, error) { return "neve", []string{"old"}, nil },
+				peerDirs:  func() (peerengine.Dirs, error) { return peerDirs, nil },
+				hubPathOf: func(string) (string, error) { return dir, tt.lookupErr },
 			}
 
 			err := bridge.SendReady(tt.orch, receiver)

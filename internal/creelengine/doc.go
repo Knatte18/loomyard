@@ -104,7 +104,11 @@
 // An inject whose last delivery event is sending is unconfirmed, so one in flight at a crash is never typed again.
 // One whose last delivery event is requeued is still queued, so a restart loses no inject that waits for a retry.
 // At a UTC day change files older than seven days are deleted, after what is still live in them is carried forward.
+// Between hubs, a delivered question stays live until a reply or word of its end comes,
+// and an ended message stays live until its sending hub took the word of the end.
 // A crash during that change loses no live entry and doubles none.
+// A load reads the files in day order, so a clock that steps back a day never opens an older file:
+// the newest one takes every record until the clock passes its day.
 //
 // # Mail
 //
@@ -131,15 +135,18 @@
 // so a client that dies before writing them leaves them unread.
 // An EXTERNAL caller holds no mail and is refused.
 // read --wait first waits until the caller holds unread mail, and a program's first read makes its mailbox known.
+// With --from it waits for mail from that sender, whatever other mail stands unread.
 // inbox counts the caller's unread messages per sender and marks nothing read.
 //
 // A reply (`post --reply <id>`) goes to the original message's sender, and only its holder may send one.
 // A reply to an EXTERNAL sender goes to the `post --wait-reply` that waits on the original.
 // It is journaled undelivered when none waits, or when the waiting client left before it was handed over,
 // and the next wait on the original then gets it.
+// That wait also gets a stored reply whose delivery was never journaled, as after a failed write or a crash.
 // `post --expect-reply` marks a message that expects a reply, and `post --wait-reply` implies it.
 // The holder's reply clears the mark.
 // While the message is unread, retention keeps the mark and whether the message was answered or settled unanswered.
+// A question that is still open outlives its day file, also once its holder read it.
 // awaits-reply answers whether a strand awaits the reply to a question it asked:
 // a strand holds its marked message, unanswered and not settled unanswered, or it holds an unread reply to one.
 // Only the Go client sends it, and it changes nothing.
@@ -190,6 +197,7 @@
 // the strand's claimable messages are non-empty and differ from those of its last ring;
 // a waiter is registered;
 // and the delivery reads no turn in progress, whatever the input box holds.
+// A queued inject that cannot be typed does not hold back the ring.
 // A waiter whose `hook-wait` request sets `takes_mail` is marked: only a strand registers one,
 // and it takes only its own strand's mail.
 // A ring to a marked waiter claims under the boundary rules, skipping only the Stop cap and the Stop count;
@@ -272,6 +280,7 @@
 // Store.Withdraw removes the caller's own queued injects and its unread, unreserved mail held by one receiver.
 // It finds the receiver by name whether or not creel still lists that strand.
 // An inject already `sending` and a message already read or being read are left alone.
+// A withdrawn inject is never typed, also when the withdraw comes while creel reads whether the pane is idle.
 //
 // interrupt sends the guarded interrupt at once, bypassing the queue, and reports whether it stopped a running turn.
 // No delivery reaches the receiver while the interrupt runs.
@@ -330,6 +339,9 @@
 // Each unread message of a gone holder goes one step back along its path.
 // It goes to the last forwarder or else the sender, marked with the receiver that ended without reading it.
 // When that step is no strand, the message is journaled undelivered and a waiting sender is told so.
+// A return to the sender ends the sender's wait on the reply as `returned`.
+// A question its own sender holds is neither open nor chased.
+// An undelivered question is not open either, and its sender gets a `CREEL` notice under the rule of an unanswered one.
 // Unread mail from a program or another hub waiting for a hub orch's strand is the exception:
 // it stays under the orch's name.
 // A read message that expects a reply and has none is settled unanswered with the reason `holder-gone`.
@@ -359,6 +371,7 @@
 // The strand then holds the message unread, and the program is a step on its path.
 // The strand is woken as for a new post.
 // A moved question is held by a strand, so creel chases it and the strand's reply goes to the asker.
+// A question moved to its own sender is not chased, and the move ends the sender's wait as `returned`.
 // A mark is no event of the log.
 //
 // # Orch strands
@@ -425,7 +438,7 @@
 // Each refusal carries its own way forward.
 // `inject`, `interrupt`, `hold`, `release` and `post --interrupt` refuse such a name, naming `lym creel post`.
 //
-// The daemons of two hubs call the verbs `deliver`, `confirm` and `overdue` on each other.
+// The daemons of two hubs call the verbs `deliver`, `confirm`, `overdue` and `ended` on each other.
 // They skip the sender resolution every other verb passes, so any process of the user may call them.
 // The bound is that a `deliver` stores nothing until the sending daemon's own journal confirms the whole tuple,
 // and a `confirm` answers only yes or no and never sends text.
@@ -461,6 +474,12 @@
 // and tries again at each sweep while that hub does not answer, as one of an older build does not.
 // A reason crosses as a code and never as text, so nothing of an input box or of another hub's text reaches the notice.
 //
+// A message from another hub can also end there: undelivered when its holder is gone, or settled unanswered.
+// The sweep tells its sending hub with `ended`, under the rules of `overdue`, and journals `end-told`.
+// The sending hub journals `remote-ended` once, unless a reply came, and posts the sender a `CREEL` notice.
+// It answers a wait on the reply, as `returned` for an undelivered message and as `unanswered` for the other.
+// A reply that comes later is still delivered.
+//
 // A reply (`post --reply`) to a message from another hub posts nothing here:
 // it is journaled as an outbound message to the sending strand and delivered like any outbound message.
 //
@@ -485,6 +504,8 @@
 // A delivery from another machine reads only this machine's names through it.
 // The hub's orch or a beam's orch sends over a link that carries mail to the machine, without Slack.
 // Otherwise it sends only with its slack button on and Slack set up.
+// A hub that shares its shortname with another hub of this machine sends nothing to another machine.
+// The answer to its message could not be settled.
 // A daemon with a nil MachineBridge refuses such a post.
 // Each refusal carries its own way forward and journals nothing.
 // `inject`, `interrupt`, `hold`, `release` and `post --interrupt` refuse such a name, naming `lym creel post`.

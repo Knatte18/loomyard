@@ -228,6 +228,7 @@ func (w *worker) report(kind string, err error) {
 // probe makes one delivery attempt for the receiver.
 // It types a queued inject into any live strand first.
 // With none due, it rings a hook strand's idle waiter, or types a notice or the reminder into a pane-mail strand.
+// A hook strand is also woken when its queued inject could not be typed.
 // Its first result reports whether it typed something or dropped an inject it can never type.
 // Its second reports whether the receiver still has deliveries pending.
 func (w *worker) probe() (delivered, pending bool) {
@@ -263,7 +264,11 @@ func (w *worker) probe() (delivered, pending bool) {
 	snap := store.snapshot(w.receiver)
 	switch step, inject, notice := deliveryAction(snap, strand.CreelHooks); step {
 	case deliveryTypeInject:
-		return w.typeInject(strand, inject), true
+		typed := w.typeInject(strand, inject)
+		if !typed && strand.CreelHooks {
+			return w.wakeHookStrand(strand, now), true
+		}
+		return typed, true
 	case deliveryWakeHook:
 		return w.wakeHookStrand(strand, now), true
 	case deliveryTypeNotice:
@@ -497,6 +502,7 @@ func (w *worker) idle(strand Strand) bool {
 
 // typeInject types the inject once the receiver is idle, journaling a sending event first and the outcome after.
 // A command inject outside the closed set is journaled expired at once, with nothing typed.
+// An inject that left the queue meanwhile, such as a withdrawn one, is not typed.
 // It reports whether the inject was typed or so dropped.
 func (w *worker) typeInject(strand Strand, inject QueuedInject) bool {
 	store := w.scheduler.store
@@ -512,11 +518,13 @@ func (w *worker) typeInject(strand Strand, inject QueuedInject) bool {
 	if !w.idle(strand) {
 		return false
 	}
-	if err := store.markSending(inject.ID); err != nil {
+	marked, err := store.markSending(inject.ID)
+	if err != nil {
 		w.report("journal", err)
+	}
+	if !marked {
 		return false
 	}
-	var err error
 	if inject.Command.IsZero() {
 		err = w.scheduler.delivery.Send(strand, injectLine(inject))
 	} else {
@@ -796,10 +804,19 @@ func (s *Store) persistAged(receiver string) error {
 }
 
 // markSending journals that the inject is about to be typed, before the send is attempted.
-func (s *Store) markSending(id int64) error {
-	return s.do(func() error {
-		return s.writer.append(record{Event: eventSending, ID: id})
+// It reports whether the inject may be typed, which it may not once it is no longer queued.
+func (s *Store) markSending(id int64) (bool, error) {
+	marked := false
+	err := s.do(func() error {
+		entry := s.state.injects[id]
+		if entry == nil || entry.Outcome != injectQueued {
+			return nil
+		}
+		err := s.writer.append(record{Event: eventSending, ID: id})
+		marked = err == nil
+		return err
 	})
+	return marked, err
 }
 
 // requeue puts an inject whose send is to be tried again back in its receiver's queue and journals that,
@@ -909,7 +926,7 @@ func (s *Store) releaseNotice(receiver string, id int64) {
 	_ = s.do(func() error {
 		if s.reserved[id] == paneReserver {
 			delete(s.reserved, id)
-			s.answerLocked(waitKey{kind: waitHolder, holder: receiver}, Outcome{Kind: OutcomeMail})
+			s.answerMailWaitsLocked(receiver)
 		}
 		return nil
 	})

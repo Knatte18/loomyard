@@ -162,12 +162,9 @@ func (s *Store) NoticeOverdue(mail HubMail, reason WaitReason) (bool, error) {
 	listing := s.listStrands()
 	known := false
 	err := s.do(func() error {
-		sent := s.state.outbound[mail.SendingID]
-		if sent == nil || !sent.matches(mail) || sent.State == outboundReturned {
-			return nil
-		}
-		if sent.State == outboundPending {
-			return errors.New("creel: the delivery of the message is not journaled here yet; way forward: tell of it again later")
+		sent, err := s.deliveredOutboundLocked(mail)
+		if sent == nil || err != nil {
+			return err
 		}
 		known = true
 		if sent.WaitNoticed || sent.Replied {
@@ -184,6 +181,20 @@ func (s *Store) NoticeOverdue(mail HubMail, reason WaitReason) (bool, error) {
 		return nil
 	})
 	return known, err
+}
+
+// deliveredOutboundLocked returns the message mail names when this hub's journal holds it as delivered to another hub.
+// It returns nil for a message the journal does not hold and for one that came back.
+// A message whose delivery is not journaled yet is an error.
+func (s *Store) deliveredOutboundLocked(mail HubMail) (*outboundEntry, error) {
+	sent := s.state.outbound[mail.SendingID]
+	if sent == nil || !sent.matches(mail) || sent.State == outboundReturned {
+		return nil, nil
+	}
+	if sent.State == outboundPending {
+		return nil, errors.New("creel: the delivery of the message is not journaled here yet; way forward: tell of it again later")
+	}
+	return sent, nil
 }
 
 // overdueInbound returns the messages from other hubs that have waited unread past the limit at now, oldest first.
@@ -217,9 +228,9 @@ func (s *Store) overduePending() bool {
 	return false
 }
 
-// tellSendingHub tells the hub that sent msg that msg waits past the limit, and journals that it was told.
-// It does nothing for a message read meanwhile, and starts no daemon.
-func (s *Store) tellSendingHub(msg Message) error {
+// tellOfWait tells the hub that sent msg that msg waits past the limit, and journals that it was told.
+// It does nothing for a message read meanwhile.
+func (s *Store) tellOfWait(msg Message) error {
 	reason, unread, readErr := s.waitReason(msg.ID)
 	if !unread {
 		return nil
@@ -230,6 +241,19 @@ func (s *Store) tellSendingHub(msg Message) error {
 	case reason == "":
 		reason = WaitUnread
 	}
+	return s.tellSendingHub(msg, hubWord{verb: VerbOverdue, toldEvent: eventOverdueTold}, string(reason))
+}
+
+// hubWord is one kind of word a receiving hub gives the hub that sent a message:
+// the verb that carries it, and the journal event that records it as taken.
+type hubWord struct {
+	verb      string
+	toldEvent string
+}
+
+// tellSendingHub gives the hub that sent msg the word about it, with reason as a code.
+// It journals the word's event once that hub took it, and starts no daemon.
+func (s *Store) tellSendingHub(msg Message, word hubWord, reason string) error {
 	geometry, err := s.hubDirectory().Geometry(msg.SendingHub)
 	if err != nil {
 		return fmt.Errorf("creel: cannot reach the sending hub: %w", err)
@@ -238,7 +262,7 @@ func (s *Store) tellSendingHub(msg Message) error {
 		SendingID: msg.SendingID, Sender: msg.From, Receiver: msg.DeliveredTo, ReplyTo: msg.ReplyTo,
 		ExpectReply: msg.ExpectReply, Posted: msg.RemotePosted, BodyHash: bodyHash(msg.Body),
 	}
-	resp, err := NewClient(geometry, Claim{}, nil, s.clock).Call(Request{Verb: VerbOverdue, Mail: &mail, Reason: string(reason)}, confirmTimeout, nil)
+	resp, err := NewClient(geometry, Claim{}, nil, s.clock).Call(Request{Verb: word.verb, Mail: &mail, Reason: reason}, confirmTimeout, nil)
 	if err != nil {
 		return err
 	}
@@ -246,34 +270,37 @@ func (s *Store) tellSendingHub(msg Message) error {
 		return fmt.Errorf("creel: the sending hub's daemon answered %q, neither yes nor no", resp.Confirmed)
 	}
 	return s.do(func() error {
-		return s.writer.append(record{Event: eventOverdueTold, ID: msg.ID, Reason: string(reason)})
+		return s.writer.append(record{Event: word.toldEvent, ID: msg.ID, Reason: reason})
 	})
 }
 
-// tellOverdue tells each sending hub of its messages that wait here past the limit.
-// A hub that takes no word is left until the next sweep, and its failure is logged once per change of the error.
-func (s *Scheduler) tellOverdue(state *sweeper) {
-	if s.store.hubDirectory() == nil {
-		return
-	}
+// tellSendingHubs gives tell each of messages, all from other hubs, and returns the last error per sending hub.
+// A hub that takes no word is left until the next sweep.
+// Its failure is logged with what the word is about, unless lastErrors holds the same error for that hub.
+// Without a directory of the other hubs it tells nothing.
+func (s *Scheduler) tellSendingHubs(messages []Message, tell func(Message) error, about string, lastErrors map[string]string) map[string]string {
 	failed := map[string]string{}
-	for _, msg := range s.store.overdueInbound(s.clock.Now()) {
+	if s.store.hubDirectory() == nil {
+		return failed
+	}
+	for _, msg := range messages {
 		select {
 		case <-s.stop:
-			return
+			return failed
 		default:
 		}
 		if failed[msg.SendingHub] != "" {
 			continue
 		}
-		if err := s.store.tellSendingHub(msg); err != nil {
+		if err := tell(msg); err != nil {
 			failed[msg.SendingHub] = err.Error()
-			if state.overdueErrors[msg.SendingHub] != err.Error() {
-				logger.Warn("creel sweep: could not tell a sending hub that its mail waits here, so it is told again later", "id", msg.ID, "hub", msg.SendingHub, "error", err)
+			if lastErrors[msg.SendingHub] != err.Error() {
+				logger.Warn("creel sweep: could not tell a sending hub about its mail here, so it is told again later",
+					"about", about, "id", msg.ID, "hub", msg.SendingHub, "error", err)
 			}
 		}
 	}
-	state.overdueErrors = failed
+	return failed
 }
 
 // awaitDelivery returns the warning about the message waiter awaits the delivery of, empty when there is none.

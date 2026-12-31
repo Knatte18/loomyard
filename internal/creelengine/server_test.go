@@ -652,9 +652,7 @@ func TestDaemon_Protocol(t *testing.T) {
 			}
 		}},
 		{"WaitingPostAnswersReceiverLiveOnItsPendingAndFinalResponsesAndWarnsOnlyOfAReceiverThatIsNotLive", false, func(t *testing.T, r *rig) {
-			liveAlpha := creelfake.LiveStrand(alpha)
-			liveAlpha.PanePID = os.Getpid()
-			r.del.SetStrands(liveAlpha, creelfake.DormantStrand(beta))
+			r.del.SetStrands(creelfake.LiveStrand(alpha), creelfake.DormantStrand(beta))
 			// Busy, so the EXTERNAL mail is not carried into the pane and marked read before alpha reads it.
 			r.del.SetIdle(alpha, false)
 			r.start()
@@ -670,6 +668,10 @@ func TestDaemon_Protocol(t *testing.T) {
 			if pending := toLive.next(); !pending.Pending || pending.ReceiverLive == nil || !*pending.ReceiverLive {
 				t.Errorf("pending response of a waiting post to a live strand = %+v; want receiver_live true", pending)
 			}
+			// Only now does alpha's pane hold the test process, so the posts above came from no strand.
+			liveAlpha := creelfake.LiveStrand(alpha)
+			liveAlpha.PanePID = os.Getpid()
+			r.del.SetStrands(liveAlpha, creelfake.DormantStrand(beta))
 			reader := r.client(strandClaim(alpha), nil, creelfake.NewClock(epoch))
 			mail := mustCall(t, reader, creelengine.Request{Verb: creelengine.VerbRead, Wait: true})
 			if len(mail.Messages) != 1 {

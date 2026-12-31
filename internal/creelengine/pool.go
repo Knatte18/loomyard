@@ -170,15 +170,10 @@ func (s *Store) Close() error {
 }
 
 // RollDay opens the journal's file for the clock's UTC day when that day has changed.
+// A clock that stepped back a day opens no older file.
 // The roll also carries live state out of the files past retention.
 func (s *Store) RollDay() error {
-	return s.do(func() error {
-		now := s.clock.Now().UTC()
-		if day := journalDay(now); day != s.writer.day {
-			return s.writer.rotate(now, day)
-		}
-		return nil
-	})
+	return s.do(func() error { return s.writer.rollTo(s.clock.Now().UTC()) })
 }
 
 // SetWakeHook sets the function called with a receiver name when that receiver has something to deliver.
@@ -320,7 +315,7 @@ const (
 	OutcomeInjected    OutcomeKind = "injected"
 	OutcomeUnconfirmed OutcomeKind = "unconfirmed"
 	OutcomeExpired     OutcomeKind = "expired"
-	// OutcomeUnanswered is a marked message its holder read and never answered, after its chases.
+	// OutcomeUnanswered is a marked message its holder read and never answered.
 	OutcomeUnanswered OutcomeKind = "unanswered"
 	// OutcomeMail means the waited-on holder now holds unread mail.
 	OutcomeMail OutcomeKind = "mail"
@@ -378,6 +373,8 @@ type waitKey struct {
 	kind   waitKind
 	id     int64
 	holder string
+	// from narrows a wait for mail to one sender, empty for every sender.
+	from string
 }
 
 // Waiter is one registered wait.
@@ -494,6 +491,15 @@ func (s *Store) answerLocked(key waitKey, outcome Outcome) int {
 	return len(list)
 }
 
+// answerMailWaitsLocked answers each wait for holder's mail that the mail holder now holds satisfies.
+func (s *Store) answerMailWaitsLocked(holder string) {
+	for key := range s.waiters {
+		if key.kind == waitHolder && key.holder == holder && len(s.unreadLocked(holder, key.from)) > 0 {
+			s.answerLocked(key, Outcome{Kind: OutcomeMail})
+		}
+	}
+}
+
 // oldestReplyLocked returns the first reply the pool holds to message id, or nil when it holds none.
 func (s *Store) oldestReplyLocked(id int64) *Message {
 	var oldest *Message
@@ -506,8 +512,9 @@ func (s *Store) oldestReplyLocked(id int64) *Message {
 }
 
 // settledOutcomeLocked reports an outcome that already stands in the pool for key.
-// A reply waiting undelivered for an EXTERNAL sender is handed over and marked delivered.
+// A reply to an EXTERNAL sender that is not marked delivered is handed over and marked delivered.
 // A reply to any other sender is handed over without being marked delivered.
+// A message its own sender holds counts as returned, since nobody else is left to answer it.
 func (s *Store) settledOutcomeLocked(key waitKey) (Outcome, bool, error) {
 	switch key.kind {
 	case waitReply:
@@ -518,12 +525,14 @@ func (s *Store) settledOutcomeLocked(key waitKey) (Outcome, bool, error) {
 				return Outcome{Kind: OutcomeReply, Message: *oldest}, true, nil
 			case sent.State == outboundReturned:
 				return Outcome{Kind: OutcomeReturned, Message: sent.message()}, true, nil
+			case sent.RemoteEnd != "":
+				return sent.remoteEndOutcome(), true, nil
 			}
 			return Outcome{}, false, nil
 		}
 		var replies []*Message
 		for _, msg := range s.state.messages {
-			if msg.Kind == kindReply && msg.ReplyTo == key.id && msg.Status == StatusUndelivered && isExternalName(msg.Holder) {
+			if msg.Kind == kindReply && msg.ReplyTo == key.id && msg.Status != StatusDelivered && isExternalName(msg.Holder) {
 				replies = append(replies, msg)
 			}
 		}
@@ -544,7 +553,7 @@ func (s *Store) settledOutcomeLocked(key waitKey) (Outcome, bool, error) {
 		if msg := s.state.messages[key.id]; msg != nil && msg.Unanswered != "" {
 			return Outcome{Kind: OutcomeUnanswered, Message: *msg}, true, nil
 		}
-		if msg := s.state.messages[key.id]; msg != nil && msg.Status == StatusUndelivered {
+		if msg := s.state.messages[key.id]; msg != nil && (msg.Status == StatusUndelivered || msg.Holder == msg.From) {
 			return Outcome{Kind: OutcomeReturned, Message: *msg}, true, nil
 		}
 	case waitInject:
@@ -559,7 +568,7 @@ func (s *Store) settledOutcomeLocked(key waitKey) (Outcome, bool, error) {
 			}
 		}
 	case waitHolder:
-		if len(s.unreadLocked(key.holder, "")) > 0 {
+		if len(s.unreadLocked(key.holder, key.from)) > 0 {
 			return Outcome{Kind: OutcomeMail}, true, nil
 		}
 	}

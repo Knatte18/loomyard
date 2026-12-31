@@ -84,6 +84,8 @@ type Message struct {
 	DeliveredTo string
 	// OverdueTold says that the sending hub was told that the message waits here undelivered.
 	OverdueTold bool
+	// EndTold says that the sending hub was told that the message ended here unread or unanswered.
+	EndTold bool
 	// SendingMachine is the machine that sent the message, empty for every message that is not machine-inbound.
 	SendingMachine string
 	// Topic, Run and Fallback are the tags the post carried, empty on untagged mail.
@@ -174,18 +176,20 @@ type outboundEntry struct {
 	Replied bool
 	// WaitNoticed says a notice told the sender that the message waits undelivered on the receiving hub.
 	WaitNoticed bool
+	// RemoteEnd is how the message ended on the receiving hub without a reply, empty while that hub told of no end.
+	RemoteEnd RemoteEnd
 
 	origin string
 }
 
-// message returns o as a Message whose Holder is the addressee and whose Status follows o's state.
+// message returns o as a Message whose Holder is the addressee and whose Status follows o's state and remote end.
 func (o *outboundEntry) message() Message {
 	status := StatusUnread
-	switch o.State {
-	case outboundDelivered:
-		status = StatusDelivered
-	case outboundReturned:
+	switch {
+	case o.State == outboundReturned || o.RemoteEnd == RemoteEndUndelivered:
 		status = StatusUndelivered
+	case o.State == outboundDelivered:
+		status = StatusDelivered
 	}
 	return Message{
 		ID: o.ID, From: o.From, Holder: o.To, Kind: o.Kind, Subject: firstLine(o.Body), Body: o.Body, ReplyTo: o.ReplyTo,
@@ -371,6 +375,14 @@ func (p *pool) apply(rec record, day string) {
 		if msg := p.messages[rec.ID]; msg != nil {
 			msg.OverdueTold = true
 		}
+	case eventEndTold:
+		if msg := p.messages[rec.ID]; msg != nil {
+			msg.EndTold = true
+		}
+	case eventRemoteEnded:
+		if entry := p.outbound[rec.ID]; entry != nil {
+			entry.RemoteEnd = RemoteEnd(rec.Reason)
+		}
 	case eventMachineOutbound:
 		p.addOutbound(outboundFromRecord(rec, rec.At, day))
 	case eventMachineHeld:
@@ -513,8 +525,11 @@ func messageFromRecord(rec record, posted time.Time, day string) *Message {
 func carryMessage(msg *Message, now time.Time) record {
 	// An inbound message is carried under its own name:
 	// an older binary would fold a carried posted line into unstamped mail.
+	// One that ended undelivered has another name still, which an older binary skips and so never delivers again.
 	of := eventPosted
 	switch {
+	case msg.SendingHub != "" && msg.Status == StatusUndelivered:
+		of = eventUndelivered
 	case msg.SendingHub != "":
 		of = eventInbound
 	case msg.SendingMachine != "":
@@ -545,6 +560,9 @@ func restoreMessage(rec record, day string) *Message {
 		msg.ChaseMark = time.Duration(rec.MarkSeconds) * time.Second
 		msg.Chases = rec.Chase
 	}
+	if rec.Of == eventUndelivered {
+		msg.Status = StatusUndelivered
+	}
 	return msg
 }
 
@@ -558,10 +576,14 @@ func outboundFromRecord(rec record, posted time.Time, day string) *outboundEntry
 	}
 }
 
-// carryOutbound returns the carried record of the pending outbound message entry.
+// carryOutbound returns the carried record of entry, an outbound message that is pending or delivered to another hub.
 func carryOutbound(entry *outboundEntry, now time.Time) record {
+	// A delivered one has its own name: an older binary would send a carried outbound line again.
 	of := eventOutbound
-	if entry.ReceivingMachine != "" {
+	switch {
+	case entry.State == outboundDelivered:
+		of = eventRemoteDelivered
+	case entry.ReceivingMachine != "":
 		of = eventMachineOutbound
 	}
 	return record{
@@ -569,13 +591,18 @@ func carryOutbound(entry *outboundEntry, now time.Time) record {
 		ReceivingHub: entry.ReceivingHub, ReceivingMachine: entry.ReceivingMachine,
 		Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
 		DeliveredTo: entry.DeliveredTo, Reason: entry.HoldReason, Replied: entry.Replied,
+		RemoteID: entry.RemoteID, OverdueTold: entry.WaitNoticed,
 	}
 }
 
-// restoreOutbound returns the pending outbound message a carried record snapshots.
+// restoreOutbound returns the outbound message a carried record snapshots.
 func restoreOutbound(rec record, day string) *outboundEntry {
 	entry := outboundFromRecord(rec, rec.OrigAt, day)
 	entry.HoldReason, entry.Replied = rec.Reason, rec.Replied
+	entry.RemoteID, entry.WaitNoticed = rec.RemoteID, rec.OverdueTold
+	if rec.Of == eventRemoteDelivered {
+		entry.State = outboundDelivered
+	}
 	return entry
 }
 
@@ -682,12 +709,12 @@ func (p *pool) applyCarried(rec record, day string) bool {
 		if p.injects[rec.ID] == nil {
 			p.injects[rec.ID] = restoreInject(rec, day)
 		}
-	case rec.Of == eventOutbound:
+	case rec.Of == eventOutbound || rec.Of == eventRemoteDelivered:
 		p.knowProgramMailbox(rec.From)
 		p.addOutbound(restoreOutbound(rec, day))
 	case rec.Of == eventMachineOutbound:
 		p.addOutbound(restoreOutbound(rec, day))
-	case rec.Of == eventPosted || rec.Of == eventInbound || rec.Of == eventMachineInbound:
+	case rec.Of == eventPosted || rec.Of == eventInbound || rec.Of == eventUndelivered || rec.Of == eventMachineInbound:
 		if rec.Of == eventPosted {
 			p.knowProgramMailbox(rec.From)
 		}
@@ -749,8 +776,8 @@ func (p *pool) logEntryFor(rec record, day string) LogEntry {
 			entry.To = inject.Receiver
 		}
 	}
-	carriedMessageEntry := rec.Event == eventCarried && (rec.Of == eventPosted || rec.Of == eventInbound || rec.Of == eventOutbound ||
-		rec.Of == eventMachineOutbound || rec.Of == eventMachineInbound)
+	carriedMessageEntry := rec.Event == eventCarried && (rec.Of == eventPosted || rec.Of == eventInbound || rec.Of == eventUndelivered ||
+		rec.Of == eventOutbound || rec.Of == eventRemoteDelivered || rec.Of == eventMachineOutbound || rec.Of == eventMachineInbound)
 	if rec.Event == eventCarried {
 		// A carried record's receiver field holds who a returned message ended unread for, which the entry does not show.
 		entry.Receiver = ""
@@ -777,14 +804,17 @@ func (p *pool) logEntryFor(rec record, day string) LogEntry {
 }
 
 // carriesMessage reports whether retention carries msg forward:
-// one from before cutoffDay that is unread or that the chase clock still runs on.
+// one from before cutoffDay that is unread, that the chase clock still runs on, that is an open question,
+// or that came from another hub and ended with that hub not yet told.
 func carriesMessage(msg *Message, cutoffDay string) bool {
-	return msg.origin < cutoffDay && (msg.Status == StatusUnread || isChaseable(msg))
+	return msg.origin < cutoffDay && (msg.Status == StatusUnread || isChaseable(msg) || isOpenQuestion(msg) || untoldEnd(msg))
 }
 
-// carriesOutbound reports whether retention carries entry forward: a pending one from before cutoffDay.
+// carriesOutbound reports whether retention carries entry forward: one from before cutoffDay that is pending,
+// or that is a question delivered to another hub with no reply and no end told yet.
 func carriesOutbound(entry *outboundEntry, cutoffDay string) bool {
-	return entry.origin < cutoffDay && entry.State == outboundPending
+	awaited := entry.ReceivingHub != "" && entry.State == outboundDelivered && entry.ExpectReply && !entry.Replied && entry.RemoteEnd == ""
+	return entry.origin < cutoffDay && (entry.State == outboundPending || awaited)
 }
 
 // carriesInject reports whether retention carries entry forward: a queued one from before cutoffDay.
@@ -802,8 +832,10 @@ func carriesReader(readDay, cutoffDay string) bool {
 	return readDay < cutoffDay
 }
 
-// carryRecords returns a carried record for every unread or chaseable message, pending outbound message,
-// queued inject, live hold, and read mark.
+// carryRecords returns a carried record for each entry that is still live:
+// every unread or chaseable message.
+// The other live entries are each open question, untold end and pending outbound message.
+// The rest are each awaited question to another hub, queued inject, live hold and read mark.
 // Only an entry recorded in a file older than cutoffDay is carried.
 func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 	var carried []record

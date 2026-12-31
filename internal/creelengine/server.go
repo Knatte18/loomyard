@@ -287,7 +287,7 @@ func (d *daemon) serve(conn *net.UnixConn) {
 		d.fail(conn, fmt.Errorf("creel: the request line is not valid JSON: %w", err))
 		return
 	}
-	if req.Verb == VerbDeliver || req.Verb == VerbConfirm || req.Verb == VerbOverdue {
+	if isHubVerb(req.Verb) {
 		if err := d.serveHubCall(conn, req); err != nil {
 			d.fail(conn, err)
 		}
@@ -320,10 +320,10 @@ func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
 	}
 	gone, err := peer.gone()
 	if err != nil {
-		return Sender{}, fmt.Errorf("creel: the calling process %d cannot be told alive (%w), so only %s, %s and %s are served to it; nothing was done", peer.pid, err, VerbDeliver, VerbConfirm, VerbOverdue)
+		return Sender{}, fmt.Errorf("creel: the calling process %d cannot be told alive (%w), so only %s, %s, %s and %s are served to it; nothing was done", peer.pid, err, VerbDeliver, VerbConfirm, VerbOverdue, VerbEnded)
 	}
 	if gone {
-		return Sender{}, fmt.Errorf("creel: the calling process %d exited before its %s was read, so only %s, %s and %s are served to it; nothing was done", peer.pid, req.Verb, VerbDeliver, VerbConfirm, VerbOverdue)
+		return Sender{}, fmt.Errorf("creel: the calling process %d exited before its %s was read, so only %s, %s, %s and %s are served to it; nothing was done", peer.pid, req.Verb, VerbDeliver, VerbConfirm, VerbOverdue, VerbEnded)
 	}
 	return sender, nil
 }
@@ -637,7 +637,7 @@ func progressResponse(id int64, note StallNote) Response {
 }
 
 // read answers a read: the caller's messages, reserved until the client acknowledges them on the same connection.
-// With Wait it first waits until the caller holds unread mail.
+// With Wait it first waits until the caller holds unread mail, from the sender the request names when it names one.
 func (d *daemon) read(conn *net.UnixConn, reader *bufio.Reader, sender Sender, req Request) error {
 	var reading *Reading
 	for {
@@ -649,7 +649,7 @@ func (d *daemon) read(conn *net.UnixConn, reader *bufio.Reader, sender Sender, r
 			break
 		}
 		reading.Release()
-		waiter, err := d.store.WaitMail(sender)
+		waiter, err := d.store.WaitMail(sender, req.From)
 		if err != nil {
 			return err
 		}

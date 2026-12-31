@@ -143,12 +143,15 @@ type record struct {
 	// ExpiresAt is a hold's expiry.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 	// Reason is the stall a stalled record names, and the WaitReason of a remote-delivered or overdue-told record.
+	// On an end-told or remote-ended record it is the RemoteEnd.
 	Reason string `json:"reason,omitempty"`
 	// Step is the reminder backoff step of a reminded record.
 	Step int `json:"step,omitempty"`
 	// Unread is the set of message ids a reminded record reminded about.
 	Unread []int64 `json:"unread,omitempty"`
 	// Of names the entry a carried record snapshots: posted for a message or inject, held for a hold.
+	// A question delivered to another hub has remote-delivered.
+	// A message from another hub that ended unread has undelivered.
 	Of string `json:"of,omitempty"`
 	// OrigAt is the time a carried entry was first recorded, and ReceiverAt the time its returned message ended unread.
 	OrigAt     time.Time `json:"orig_at,omitzero"`
@@ -179,6 +182,7 @@ type record struct {
 	// NoticeOf is the id of the outbound message whose wait on another hub a posted notice tells of.
 	NoticeOf int64 `json:"notice_of,omitempty"`
 	// OverdueTold says that the sending hub of a carried snapshot's message was told of its wait.
+	// On a snapshot of an outbound message it says that a notice told the sender of the wait.
 	OverdueTold bool `json:"overdue_told,omitempty"`
 	// Topic, Run and Fallback are the tags of a posted record, and of a carried snapshot of its message.
 	Topic    string `json:"topic,omitempty"`
@@ -228,8 +232,11 @@ type journalWriter struct {
 	dir   string
 	clock Clock
 	pool  *pool
-	day   string
-	file  *os.File
+	// day is the day of the open file, empty when the next write must open one.
+	day  string
+	file *os.File
+	// newest is the latest day that has a file, empty while there is none.
+	newest string
 	// appended counts the records append folded into the pool,
 	// so a comparison of it before and after a write shows whether that write reached the pool.
 	appended uint64
@@ -252,12 +259,15 @@ func openJournal(dir string, clock Clock, state *pool) (*journalWriter, error) {
 	if err != nil {
 		return nil, err
 	}
+	writer := &journalWriter{dir: dir, clock: clock, pool: state}
 	if len(names) > 0 {
-		if err := repairTail(filepath.Join(dir, names[len(names)-1])); err != nil {
+		last := names[len(names)-1]
+		if err := repairTail(filepath.Join(dir, last)); err != nil {
 			return nil, err
 		}
+		writer.newest = dayOf(last)
 	}
-	return &journalWriter{dir: dir, clock: clock, pool: state}, nil
+	return writer, nil
 }
 
 // repairTail leaves the file ending on a clean line.
@@ -316,10 +326,8 @@ func (w *journalWriter) append(rec record) error {
 	if rec.At.IsZero() {
 		rec.At = now
 	}
-	if day := journalDay(now); day != w.day {
-		if err := w.rotate(now, day); err != nil {
-			return err
-		}
+	if err := w.rollTo(now); err != nil {
+		return err
 	}
 	if err := w.writeLine(rec); err != nil {
 		return err
@@ -383,6 +391,17 @@ func (w *journalWriter) writeAndSync(line []byte) error {
 	return nil
 }
 
+// rollTo opens the day file that takes the records written at now, unless it is open already.
+// That is the file of now's UTC day, or the newest day file when the clock stands before its day:
+// a load reads the files in day order, so a record in an older file would come before the ones it follows.
+func (w *journalWriter) rollTo(now time.Time) error {
+	day := max(journalDay(now), w.newest)
+	if day == w.day {
+		return nil
+	}
+	return w.rotate(now, day)
+}
+
 // rotate switches the writer to day's file, creating it if needed.
 // An empty file opens with a high-water record, which carries the largest ID seen so far.
 // It also applies retention.
@@ -391,6 +410,7 @@ func (w *journalWriter) rotate(now time.Time, day string) error {
 	if w.failed != nil {
 		return w.failed
 	}
+	w.day = ""
 	if err := w.close(); err != nil {
 		return fmt.Errorf("creel journal: close the previous day file: %w", err)
 	}
@@ -404,7 +424,7 @@ func (w *journalWriter) rotate(now time.Time, day string) error {
 		_ = file.Close()
 		return fmt.Errorf("creel journal: stat %s: %w", path, err)
 	}
-	w.file, w.day = file, day
+	w.file, w.day, w.newest = file, day, day
 	if info.Size() == 0 {
 		if err := w.writeLine(record{Event: eventHighWater, At: now, ID: w.pool.maxID}); err != nil {
 			// Forgetting the day makes the next roll open it again, so the file still gets its high-water record.
@@ -416,7 +436,9 @@ func (w *journalWriter) rotate(now time.Time, day string) error {
 }
 
 // retain carries the live state of every day file past retention into the open day file, and deletes those files.
-// Each unread message, queued inject and live hold is carried.
+// Each unread message, open question, queued inject and live hold is carried.
+// So is a question delivered to another hub that still awaits its reply,
+// and an ended message from another hub whose sending hub is not yet told.
 // The carried records are synced before any deletion.
 // A crash in between leaves both copies, and a load counts each id once.
 // Each carried record is also applied in memory, so the log lists the carry at once.

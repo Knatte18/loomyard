@@ -49,10 +49,12 @@ const (
 // isOpenQuestion reports whether msg is a question its holder has yet to answer or settle:
 // it expects a reply, no reply, unanswered outcome or return to its sender is recorded,
 // and a strand holds it, or a program holds it and the question carries a Fallback.
+// A question its own sender holds is not open, since nobody else is left to answer it, and neither is an undelivered one.
 // The holder's answer, the chase clock, or the removal of the holder or the sender settles it;
 // a program holder may also settle it itself.
 func isOpenQuestion(msg *Message) bool {
-	if !msg.ExpectReply || msg.Replied || msg.Unanswered != "" || msg.EndedUnreadBy != "" {
+	if !msg.ExpectReply || msg.Replied || msg.Unanswered != "" || msg.EndedUnreadBy != "" ||
+		msg.Holder == msg.From || msg.Status == StatusUndelivered {
 		return false
 	}
 	return isStrandName(msg.Holder) || (msg.Fallback != "" && isProgramMailbox(msg.Holder))
@@ -69,9 +71,10 @@ func storedFallback(receiver, fallback string) string {
 
 // isChaseable reports whether the chase clock runs on msg:
 // it expects a reply, its strand holder read it and has not answered it, and no unanswered outcome is recorded.
-// A chase is never chaseable itself, and a message a program holds is never chased.
+// A chase is never chaseable itself, and a message a program or its own sender holds is never chased.
 func isChaseable(msg *Message) bool {
-	return msg.ExpectReply && msg.Status == StatusRead && !msg.Replied && msg.Unanswered == "" && isStrandName(msg.Holder)
+	return msg.ExpectReply && msg.Status == StatusRead && !msg.Replied && msg.Unanswered == "" &&
+		isStrandName(msg.Holder) && msg.Holder != msg.From
 }
 
 // chaseableLocked returns the chaseable messages holder holds, oldest first.
@@ -278,9 +281,22 @@ func (s *Store) settleUnansweredLocked(id int64, reason string, listing strandLi
 }
 
 // noticeUnansweredLocked posts msg's sender a notice that the message got no reply.
-// Only a strand the hub lists, or a program that has read, gets one;
-// every other sender gets none.
 func (s *Store) noticeUnansweredLocked(msg *Message, reason string, listing strandListing) error {
+	why := fmt.Sprintf("was read and chased %d times with no reply", msg.Chases)
+	switch reason {
+	case UnansweredHolderGone:
+		why = "got no reply: its holder is gone"
+	case UnansweredHolderSettled:
+		why = "was settled unanswered by its holder"
+	}
+	return s.noticeEndLocked(msg, why, listing)
+}
+
+// noticeEndLocked posts msg's sender a notice that the question msg ended with no answer.
+// why completes a sentence that opens with the message and its holder.
+// Only a strand the hub lists, or a program that has read, gets the notice;
+// every other sender gets none.
+func (s *Store) noticeEndLocked(msg *Message, why string, listing strandListing) error {
 	if isStrandName(msg.From) {
 		if listing.err != nil {
 			return listing.err
@@ -294,13 +310,6 @@ func (s *Store) noticeUnansweredLocked(msg *Message, reason string, listing stra
 	sender, err := s.chaserSender()
 	if err != nil {
 		return err
-	}
-	why := fmt.Sprintf("was read and chased %d times with no reply", msg.Chases)
-	switch reason {
-	case UnansweredHolderGone:
-		why = "got no reply: its holder is gone"
-	case UnansweredHolderSettled:
-		why = "was settled unanswered by its holder"
 	}
 	body := fmt.Sprintf("Message #%d to %s %s; way forward: lym creel log --id %d shows its path, then ask again or decide without the answer", msg.ID, msg.Holder, why, msg.ID)
 	id, err := s.appendPostedLocked(sender, record{To: msg.From, Kind: kindMail, Body: body})

@@ -144,6 +144,56 @@ func (p *hubPair) sweepPastTheLimit() {
 	}
 }
 
+// removeReceiver takes rcvAlpha out of the receiving hub and runs the two sweeps that count it as gone.
+// The receiving daemon must have taken one message and have made no sweep before.
+func (p *hubPair) removeReceiver() {
+	p.t.Helper()
+	p.receiving.del.SetStrands(creelfake.LiveStrand(rcvBeta), creelfake.LiveStrand(rcvOrch))
+	// The confirm call of the one delivery armed the first ten-second wait, and the first miss arms the second.
+	for _, step := range []struct {
+		wait  time.Duration
+		armed int
+	}{{30 * time.Second, 1}, {10 * time.Second, 2}} {
+		isStep := func(d time.Duration) bool { return d == step.wait }
+		if waits := p.receiving.clock.AwaitWaitsWhere(step.armed, isStep); len(waits) < step.armed {
+			p.t.Fatalf("the receiving daemon armed %d waits of %s; want %d", len(waits), step.wait, step.armed)
+		}
+		p.receiving.clock.Advance(step.wait)
+	}
+}
+
+// endsWithTheReceiver returns a row in which rcvAlpha is removed while a waiting post to it stands unanswered.
+// readFirst makes rcvAlpha read the message before it goes.
+// The post's wait must end as want, and its sender must get one notice holding phrase.
+func endsWithTheReceiver(readFirst bool, want creelengine.OutcomeKind, phrase string) func(t *testing.T, p *hubPair) {
+	return func(t *testing.T, p *hubPair) {
+		p.unpark()
+		p.startSending()
+		p.startReceiving()
+		waiting := callAsync(p.client(p.sending), creelengine.Request{Verb: creelengine.VerbPost, Receiver: rcvAlpha, Text: "do the work", Wait: true}, 0)
+		sent := p.awaitEvents(p.sending, "remote-delivered", 1)[0]
+		if readFirst {
+			if mail := mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbRead}).Messages; len(mail) != 1 {
+				t.Fatalf("the receiver read %+v; want the one message", mail)
+			}
+		}
+		p.removeReceiver()
+		if got := result(t, waiting); got.err != nil || got.resp.Outcome != want || got.resp.Message == nil || got.resp.Message.ID != sent.ID {
+			t.Fatalf("the waiting post ended with %+v, %v; want %s with message #%d", got.resp, got.err, want, sent.ID)
+		}
+		if lines := p.noticeLines(1); !strings.Contains(lines[0], rcvAlpha) || !strings.Contains(lines[0], phrase) {
+			t.Errorf("notice lines = %q; want one naming %s and holding %q", lines, rcvAlpha, phrase)
+		}
+		later := result(t, callAsync(p.client(p.sending), creelengine.Request{Verb: creelengine.VerbWaitReply, ID: sent.ID, Wait: true}, 0))
+		if later.err != nil || later.resp.Outcome != want {
+			t.Errorf("a wait after the end answered %+v, %v; want %s", later.resp, later.err, want)
+		}
+		if posted := p.noticesPosted(); posted != 1 {
+			t.Errorf("%d notices posted; want one", posted)
+		}
+	}
+}
+
 // hubAnswer is the script of a fake hub: the response, or a raw line written in its place.
 type hubAnswer = func(creelengine.Request) (creelengine.Response, string)
 
@@ -330,6 +380,10 @@ func TestScheduler_Outbound(t *testing.T) {
 				t.Errorf("the orch read %+v; want the stored order", mail)
 			}
 		}},
+		{"AMessageWhoseReceiverGoesBeforeReadingItEndsTheWaitAsReturnedAndIsNoticedOnce",
+			endsWithTheReceiver(false, creelengine.OutcomeReturned, "ended undelivered on that hub")},
+		{"AQuestionWhoseReceiverGoesAfterReadingItEndsTheWaitAsUnansweredAndIsNoticedOnce",
+			endsWithTheReceiver(true, creelengine.OutcomeUnanswered, "was read on that hub and got no reply")},
 		{"ARefusalToASenderNoLongerListedSendsNoNotice", func(t *testing.T, p *hubPair) {
 			p.startSending()
 			p.startReceiving()
