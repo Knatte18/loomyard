@@ -28,12 +28,13 @@ func TestStartGuard_Refuse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const slug = "some-slug"
 	markerAlive := &cancelMarkerReading{Present: true, WriterAlive: true, Intent: shedengine.CancelIntent{StartedAt: "2026-10-23T08:00:00Z"}}
 	markerGone := &cancelMarkerReading{Present: true, Intent: shedengine.CancelIntent{Machine: "other-machine"}}
 	tests := []struct {
 		name  string
 		verbs []string
+		// slug is the entry started; empty is some-slug.
+		slug string
 		// marker is what the Marker seam reads; nil reads absent.
 		marker *cancelMarkerReading
 		dirty  []string
@@ -57,6 +58,8 @@ func TestStartGuard_Refuse(t *testing.T) {
 		// project and beam feed the Project seam; marked and unreadable feed the PairMark seam.
 		project, beam, marked, unreadable bool
 		projectErr                        error
+		// claimed is what the Claimed seam reads: the board entry holds a run status.
+		claimed bool
 		// unreleased is the board status of a task no run starts; it is empty for a released entry.
 		unreleased    string
 		unreleasedErr error
@@ -108,6 +111,42 @@ func TestStartGuard_Refuse(t *testing.T) {
 			// A released task reads a nil status, so the Unreleased seam reads empty.
 			name:  "CleanStartPasses",
 			verbs: []string{"run", "step"},
+		},
+		{
+			name:       "ASlugNoAgentCanTakeRefusesAFreshStartNamingTheRename",
+			verbs:      []string{"run", "step"},
+			slug:       "404-x",
+			wantErrors: []string{"404-x", "[a-z][a-z0-9-]*", `lym board rename '{"slug":"404-x","to":"<new-slug>"}'`},
+		},
+		{
+			name:       "ASlugNoAgentCanTakeRefusesAResumeThatHasNoTaskWorktree",
+			verbs:      []string{"run", "step"},
+			slug:       "Old_Slug",
+			found:      true,
+			producer:   battenrecipe.NameWorktreeCreate,
+			wantErrors: []string{"Old_Slug", "lym batten cancel Old_Slug --remove", "lym board rename"},
+		},
+		{
+			name:       "ASlugNoAgentCanTakeOnAClaimedEntryNamesTheCancelBeforeTheRename",
+			verbs:      []string{"run", "step"},
+			slug:       "404-x",
+			claimed:    true,
+			wantErrors: []string{"lym batten cancel 404-x --remove", "lym board rename"},
+		},
+		{
+			name:       "ASlugNoAgentCanTakeOnABeamNamesANewProjectEntry",
+			verbs:      []string{"run", "step"},
+			slug:       "404-x",
+			project:    true,
+			beam:       true,
+			wantErrors: []string{"a beam takes no rename", `"labels":["<type-label>"]`, "lym beam create <new-slug>"},
+		},
+		{
+			name:     "ASlugNoAgentCanTakeLetsAStartedRunGoOn",
+			verbs:    []string{"run", "step"},
+			slug:     "404-x",
+			found:    true,
+			producer: battenrecipe.NameLand,
 		},
 		{
 			name:       "DirtySourcePassesABeamMembersStart",
@@ -443,6 +482,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 						},
 						Project:      func() (bool, bool, error) { return tt.project, tt.beam, tt.projectErr },
 						PairMark:     func() (bool, bool, error) { return tt.marked, !tt.unreadable, nil },
+						Claimed:      func() (bool, error) { return tt.claimed, nil },
 						Unreleased:   func() (string, error) { return tt.unreleased, tt.unreleasedErr },
 						GoalHold:     func() (*boardengine.GoalHoldError, error) { return tt.goalHold, nil },
 						Raddle:       tt.raddle,
@@ -450,7 +490,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 					}
 				}
 
-				err := guard.refuse(slug, verb, shedengine.Status{CurrentProducer: tt.producer}, tt.found, tt.taskPresent)
+				err := guard.refuse(cmp.Or(tt.slug, "some-slug"), verb, shedengine.Status{CurrentProducer: tt.producer}, tt.found, tt.taskPresent)
 
 				if tt.wantExact != "" {
 					want := strings.ReplaceAll(tt.wantExact, "{verb}", verb)

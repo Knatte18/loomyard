@@ -14,6 +14,7 @@
 // A payload command's `Use` line names its keys.
 // The verbs that address an entry take exactly one of `slug`, a numeric `id` or a `handle` such as `B4`.
 // A bare argument that is a handle reads as `{"handle":…}`, and any other bare slug as `{"slug":…}`.
+// A slug such as `404-x` reads so too, though no new entry takes it.
 //
 // Only lym sets `front`, `on_land` and `discussed`, so `upsert` takes them only as the entry's stored values.
 // They mark a front task, its land action and an approved Discussion.

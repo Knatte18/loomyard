@@ -39,7 +39,7 @@ func readYesStep(geometry Geometry) (yesStep, error) {
 	if err != nil {
 		return yesStep{}, err
 	}
-	slug := yesStepPrefix + strings.ToLower(machine)
+	slug := boardengine.BranchSlug(yesStepPrefix + strings.ToLower(machine))
 	slug = strings.TrimRight(slug[:min(len(slug), boardengine.MaxSlugLength)], "-")
 	note, found, err := board.GetTask(slug)
 	return yesStep{board: board, machine: machine, slug: slug, note: note, found: found}, err

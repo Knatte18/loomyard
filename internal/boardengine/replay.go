@@ -181,8 +181,8 @@ func (FabricReplay) CommitRuns(before, after []byte, paths []string) ([]string, 
 }
 
 // replayFields lists every entry field a replay merges, in the order a change reports them.
-// Id, handle, created, revised, filed_by and unknown keys are not merged as fields:
-// the id and handle are origin's, the dates follow the changes, filed_by is set once with the added note,
+// Id, handle, former_handles, created, revised, filed_by and unknown keys are not merged as fields:
+// the id and handles are origin's, the dates follow the changes, filed_by is set once with the added note,
 // and an unknown key stays as origin holds it.
 var replayFields = entrymerge.Table[Task]{
 	Key: func(t Task) string { return t.Slug },
@@ -356,8 +356,8 @@ type replayRun struct {
 	refusedAdds map[string]bool
 	// lostAdds holds the slugs of the added entries origin already held under a different entry, whose add was reported lost.
 	lostAdds map[string]bool
-	// removed holds the slugs of the entries the replay removed.
-	removed []string
+	// removals holds the entries the replay removed.
+	removals []replayRemoval
 	// ownWait reports whether the commit's change of a wait on a slug is one the board made itself.
 	ownWait func(slug string) bool
 	result  fabriclayout.ReplayResult
@@ -509,8 +509,10 @@ func (r *replayRun) changeRegistry() {
 // an add also meets the slug rule, and a removal or a change of a project's kind the project rule.
 // So is a later change that depends on an entry a refused change added.
 // The rest of the commit still lands.
-// An added entry takes a handle free on origin's board,
-// and a changed entry keeps origin's handle unless its letter changed.
+// An added entry keeps each handle and former handle that origin's board never gave out.
+// It takes a new handle in place of one origin gave out.
+// A changed entry keeps origin's handle unless its letter changed.
+// A removed entry's handles, as origin holds them, pass to the entry the commit merged it into or renamed it to.
 // The commit's holds and machine registry replay too.
 // A commit whose holds differ from its parent's is refused whole when origin gained a hold of another machine.
 // None of its board.json change is applied then.
@@ -639,6 +641,7 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 			}
 		}
 		run.settle(departures)
+		run.keepRemovedHandles()
 		run.dropRemovedReferences()
 
 		run.changePrimeOwner(basePrime, parentPrime, commitPrime)
@@ -704,7 +707,7 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 	if run.applied {
 		// The merge of two machines' changes can meet checks that neither side's write met.
 		startPolishRounds(run.origin, store.tasks, time.Now())
-		assignHandles(store.tasks, store.vocab)
+		store.assignHandles()
 		if err := store.Save(); err != nil {
 			return fabriclayout.ReplayResult{}, fmt.Errorf("save store: %w", err)
 		}
@@ -746,7 +749,8 @@ func (r *replayRun) refusedDependency(entry Task) (string, bool) {
 	return "", false
 }
 
-// addEntry appends commit's entry with a fresh id and no handle when origin holds no entry of its slug.
+// addEntry appends commit's entry with a fresh id when origin holds no entry of its slug.
+// The entry comes without its handle and former handles that origin's board may have given out.
 // An entry whose slug breaks the rules for a stored slug is reported refused.
 // Where origin holds one, each field commit's entry carries differently is reported lost.
 // The outsider mark is no loss, since it is sticky and the commit's entry sets it on origin's.
@@ -767,8 +771,10 @@ func (r *replayRun) addEntry(commit Task) {
 	}
 	incoming := cloneTasks([]Task{commit})[0]
 	incoming.ID = r.store.nextID()
-	// The local handle may already be origin's for another entry, so origin's board assigns a free one.
-	incoming.Handle = ""
+	if r.store.gaveOut(incoming.Handle) {
+		incoming.Handle = ""
+	}
+	incoming.FormerHandles = slices.DeleteFunc(incoming.FormerHandles, r.store.gaveOut)
 	incoming.Labels, incoming.Issues, incoming.DependsOn = orEmpty(incoming.Labels), orEmpty(incoming.Issues), orEmpty(incoming.DependsOn)
 	if dep, refused := r.refusedDependency(incoming); refused {
 		r.refusedAdds[incoming.Slug] = true
@@ -934,58 +940,4 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 	r.store.tasks[index] = incoming
 	r.applied = true
 	return "", nil
-}
-
-// removeEntry removes before's entry from origin's board when origin still holds it unchanged.
-// An entry origin changed is kept and reported lost.
-// A removal that a dependent entry, an open member of the removed project or the run lock refuses returns the reason.
-// So does the removal of a task whose landing an action holds.
-// A project removed before it landed leaves its dependents waiting on it.
-func (r *replayRun) removeEntry(before Task) error {
-	origin, index, held := r.originEntry(before.Slug)
-	if !held {
-		return nil
-	}
-	if !replayFields.Same(origin, before) {
-		r.lost(before.Slug, "", "origin changed the entry this commit removes", "")
-		return nil
-	}
-	unlanded := endsUnlanded(r.store.tasks, origin)
-	for _, task := range r.store.tasks {
-		if !unlanded && slices.Contains(task.DependsOn, before.Slug) {
-			return fmt.Errorf("dangling dependency: %q depends on the entry", task.Slug)
-		}
-		if slices.Contains(task.Holds, before.Slug) {
-			return fmt.Errorf("dangling hold: %q holds the entry's landing", task.Slug)
-		}
-	}
-	after := slices.Delete(cloneTasks(r.store.tasks), index, index+1)
-	if err := checkRemovedProject(before.Slug, after); err != nil {
-		return err
-	}
-	// The run lock judges the board without the references the removal drops.
-	dropReferences(after, []string{before.Slug})
-	if err := checkRunLocks(r.origin, after, *r.store.vocab, replayCorrectsBody, r.ownWait); err != nil {
-		return err
-	}
-	r.store.tasks = slices.Delete(r.store.tasks, index, index+1)
-	r.removed = append(r.removed, before.Slug)
-	r.applied = true
-	return nil
-}
-
-// dropRemovedReferences drops each removed slug from every remaining entry's ahead_of and order.
-// Call it only once every removal is settled,
-// so that an entry the commit also removes or changes still compares equal to the one the commit was made against.
-func (r *replayRun) dropRemovedReferences() {
-	dropReferences(r.store.tasks, r.removed)
-}
-
-// dropReferences drops each of slugs from the ahead_of and order of every entry in tasks.
-func dropReferences(tasks []Task, slugs []string) {
-	removed := func(slug string) bool { return slices.Contains(slugs, slug) }
-	for i := range tasks {
-		tasks[i].AheadOf = slices.DeleteFunc(tasks[i].AheadOf, removed)
-		tasks[i].Order = slices.DeleteFunc(tasks[i].Order, removed)
-	}
 }

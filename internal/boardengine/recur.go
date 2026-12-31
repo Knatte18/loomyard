@@ -3,6 +3,8 @@
 package boardengine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"slices"
@@ -39,6 +41,10 @@ const (
 	recurMonthlyKeyLayout = "200601"
 )
 
+// recurNoteHashDigits is the count of hex digits of a note slug's SHA-256 in the slug of a task it files.
+// Only a note slug that is no valid new slug is hashed.
+const recurNoteHashDigits = 6
+
 // recurPeriods lists every period a recurring note may name, in the order a refusal names them.
 var recurPeriods = []string{RecurDaily, RecurWeekly, RecurMonthly}
 
@@ -59,6 +65,21 @@ func recurPeriodKey(period string, at time.Time) string {
 		return at.Format(recurMonthlyKeyLayout)
 	}
 	return ""
+}
+
+// recurringTaskSlug returns the slug of the task the recurring note noteSlug files for the period key.
+// A note slug that is no valid new slug stands in it in a form that is one, followed by a hash of the note slug,
+// so that two such notes file two slugs.
+// The form is cut to leave room for what follows it.
+func recurringTaskSlug(noteSlug, key string) string {
+	head := BranchSlug(noteSlug)
+	tail := "-" + key
+	if head != noteSlug {
+		sum := sha256.Sum256([]byte(noteSlug))
+		tail = "-" + hex.EncodeToString(sum[:])[:recurNoteHashDigits] + tail
+	}
+	room := MaxSlugLength - len(tail)
+	return strings.TrimRight(head[:min(len(head), room)], "-") + tail
 }
 
 // recurGuardedFields names the board.json fields that decide how often a recurring note files a task and what it holds.
@@ -202,7 +223,7 @@ func (b *Board) FileRecurring(now time.Time) (filed []string, refused []RefusedF
 		slug, err := b.fileRecurringTask(note.Slug, now)
 		switch {
 		case err != nil:
-			refused = append(refused, RefusedFiling{Note: note.Slug, Task: note.Slug + "-" + key, Err: err})
+			refused = append(refused, RefusedFiling{Note: note.Slug, Task: recurringTaskSlug(note.Slug, key), Err: err})
 		case slug != "":
 			filed = append(filed, slug)
 		}
@@ -231,7 +252,7 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 			return noWrite{}, nil
 		}
 		store.tasks[index].RecurFiled = key
-		slug := note.Slug + "-" + key
+		slug := recurringTaskSlug(note.Slug, key)
 		if _, taken := store.GetTask(slug); taken {
 			return nil, nil
 		}

@@ -15,7 +15,7 @@ import (
 )
 
 // eventUnstampedKeys are the entry keys a write stamps as a consequence of its change, which an event leaves out.
-var eventUnstampedKeys = []string{"created", "revised", actionRunKey, actionMachineKey, actionSettledKey, actionSucceededKey, actionRunnerDeathsKey, followupKey, followupWrittenKey, followupStubKey, goalIdleKey}
+var eventUnstampedKeys = []string{"created", "revised", formerHandlesKey, actionRunKey, actionMachineKey, actionSettledKey, actionSucceededKey, actionRunnerDeathsKey, followupKey, followupWrittenKey, followupStubKey, goalIdleKey}
 
 // eventValuedKeys are the entry keys an event names with their values before and after, not by name alone.
 var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project", scriptKey, operatorReleaseKey, operatorReleaseCommitKey, actionCommitKey, actionFailureKey, budgetKey, endPullRequestKey, goalApprovedKey, goalLevelKey, goalNeedKey}

@@ -1476,6 +1476,9 @@ func TestLoad(t *testing.T) {
       "status": "done"
     }
   ],
+  "handle_marks": {
+    "T": 3
+  },
   "zz_top": {
     "k": [
       1,

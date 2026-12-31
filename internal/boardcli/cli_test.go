@@ -164,15 +164,15 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 		f.reset(t)
 		seedHubBoardConfig(t, filepath.Dir(f.cwd), "readme: Home.md\ndesign_prefix: proposal-\ntypes:\n  bug: Something broken\nlabels:\n  board: The task board\n")
 		mustUpsertBatch(t, append([]string{
-			`{"slug":"D","title":"D","kind":"task","labels":["bug"]}`,
-			`{"slug":"X","title":"X","kind":"task","labels":["bug","board"]}`,
-			`{"slug":"Y","title":"Y","kind":"task","labels":["bug","board"],"depends_on":["D"]}`,
+			`{"slug":"shared-dep","title":"shared-dep","kind":"task","labels":["bug"]}`,
+			`{"slug":"left-task","title":"left-task","kind":"task","labels":["bug","board"]}`,
+			`{"slug":"right-task","title":"right-task","kind":"task","labels":["bug","board"],"depends_on":["shared-dep"]}`,
 		}, extra...)...)
 	}
 	wantSibling := func(t *testing.T, result map[string]any) {
 		t.Helper()
 		notice, _ := result["notice"].(string)
-		for _, want := range []string{"X", "Y", "D", "board", "touches"} {
+		for _, want := range []string{"left-task", "right-task", "shared-dep", "board", "touches"} {
 			if !strings.Contains(notice, want) {
 				t.Errorf("notice = %q; want it to contain %q", notice, want)
 			}
@@ -181,62 +181,62 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 
 	t.Run("set-deps names the sibling and stores the dependency", func(t *testing.T) {
 		seed(t)
-		wantSibling(t, runJSON(t, 0, "set-deps", `{"slug":"X","depends_on":["D"]}`))
-		task, _ := runJSON(t, 0, "get", `{"slug":"X"}`)["task"].(map[string]any)
-		if deps, _ := task["depends_on"].([]any); len(deps) != 1 || deps[0] != "D" {
-			t.Errorf("stored depends_on = %v; want [D]", task["depends_on"])
+		wantSibling(t, runJSON(t, 0, "set-deps", `{"slug":"left-task","depends_on":["shared-dep"]}`))
+		task, _ := runJSON(t, 0, "get", `{"slug":"left-task"}`)["task"].(map[string]any)
+		if deps, _ := task["depends_on"].([]any); len(deps) != 1 || deps[0] != "shared-dep" {
+			t.Errorf("stored depends_on = %v; want [shared-dep]", task["depends_on"])
 		}
 	})
 	t.Run("upsert names the sibling", func(t *testing.T) {
 		seed(t)
-		wantSibling(t, runJSON(t, 0, "upsert", `{"slug":"X","depends_on":["D"]}`))
+		wantSibling(t, runJSON(t, 0, "upsert", `{"slug":"left-task","depends_on":["shared-dep"]}`))
 	})
 	t.Run("upsert-batch names the sibling", func(t *testing.T) {
 		seed(t)
-		wantSibling(t, runJSON(t, 0, "upsert-batch", `{"tasks":[{"slug":"X","depends_on":["D"]}]}`))
+		wantSibling(t, runJSON(t, 0, "upsert-batch", `{"tasks":[{"slug":"left-task","depends_on":["shared-dep"]}]}`))
 	})
 	t.Run("merge names the sibling", func(t *testing.T) {
 		seed(t)
-		wantSibling(t, runJSON(t, 0, "merge", `{"upsert":{"slug":"X","depends_on":["D"]}}`))
+		wantSibling(t, runJSON(t, 0, "merge", `{"upsert":{"slug":"left-task","depends_on":["shared-dep"]}}`))
 	})
 	t.Run("promote names the sibling", func(t *testing.T) {
-		seed(t, `{"slug":"N","title":"N","kind":"note","labels":["bug","board"]}`)
-		notice, _ := runJSON(t, 0, "promote", `{"slug":"N","depends_on":["D"]}`)["notice"].(string)
-		want := `"N" now waits on D, which "Y" also waits on, and the two share module labels board, but "N" and "Y" record no touches: set touches with "lym board upsert" and judge the pair by paths, rather than chain on the label alone`
+		seed(t, `{"slug":"idea-note","title":"Idea","kind":"note","labels":["bug","board"]}`)
+		notice, _ := runJSON(t, 0, "promote", `{"slug":"idea-note","depends_on":["shared-dep"]}`)["notice"].(string)
+		want := `"idea-note" now waits on shared-dep, which "right-task" also waits on, and the two share module labels board, but "idea-note" and "right-task" record no touches: set touches with "lym board upsert" and judge the pair by paths, rather than chain on the label alone`
 		if notice != want {
 			t.Errorf("notice = %q; want %q", notice, want)
 		}
 	})
 	t.Run("touches one under the other ask for a chain", func(t *testing.T) {
-		seed(t, `{"slug":"X","touches":["internal/board"]}`, `{"slug":"Y","touches":["internal/board/siblings.go"]}`)
-		notice, _ := runJSON(t, 0, "set-deps", `{"slug":"X","depends_on":["D"]}`)["notice"].(string)
-		want := `"X" now waits on D, which "Y" also waits on, and the two are expected to change internal/board/siblings.go: chain one after the other with "lym board set-deps"`
+		seed(t, `{"slug":"left-task","touches":["internal/board"]}`, `{"slug":"right-task","touches":["internal/board/siblings.go"]}`)
+		notice, _ := runJSON(t, 0, "set-deps", `{"slug":"left-task","depends_on":["shared-dep"]}`)["notice"].(string)
+		want := `"left-task" now waits on shared-dep, which "right-task" also waits on, and the two are expected to change internal/board/siblings.go: chain one after the other with "lym board set-deps"`
 		if notice != want {
 			t.Errorf("notice = %q; want %q", notice, want)
 		}
 	})
 	t.Run("deps audit lists a link whose tasks name no file in common", func(t *testing.T) {
-		seed(t, `{"slug":"D","touches":["internal/board"]}`, `{"slug":"X","touches":["cmd/lym"],"depends_on":["D"]}`, `{"slug":"Y","touches":["internal/board/a.go"]}`)
+		seed(t, `{"slug":"shared-dep","touches":["internal/board"]}`, `{"slug":"left-task","touches":["cmd/lym"],"depends_on":["shared-dep"]}`, `{"slug":"right-task","touches":["internal/board/a.go"]}`)
 		links, _ := runJSON(t, 0, "deps", "audit")["links"].([]any)
 		want := []any{
-			map[string]any{"task": "X", "dependency": "D", "task_paths": []any{"cmd/lym"}, "dependency_paths": []any{"internal/board"}},
-			map[string]any{"task": "Y", "dependency": "D", "task_paths": []any{"internal/board/a.go"}, "dependency_paths": []any{"internal/board"}, "by_directory": true},
+			map[string]any{"task": "left-task", "dependency": "shared-dep", "task_paths": []any{"cmd/lym"}, "dependency_paths": []any{"internal/board"}},
+			map[string]any{"task": "right-task", "dependency": "shared-dep", "task_paths": []any{"internal/board/a.go"}, "dependency_paths": []any{"internal/board"}, "by_directory": true},
 		}
 		if !reflect.DeepEqual(links, want) {
 			t.Errorf("deps audit links = %v; want %v", links, want)
 		}
 	})
 	t.Run("two siblings are two lines", func(t *testing.T) {
-		seed(t, `{"slug":"Y2","title":"Y2","kind":"task","labels":["bug","board"],"depends_on":["D"]}`)
-		notice, _ := runJSON(t, 0, "set-deps", `{"slug":"X","depends_on":["D"]}`)["notice"].(string)
+		seed(t, `{"slug":"third-task","title":"third-task","kind":"task","labels":["bug","board"],"depends_on":["shared-dep"]}`)
+		notice, _ := runJSON(t, 0, "set-deps", `{"slug":"left-task","depends_on":["shared-dep"]}`)["notice"].(string)
 		lines := strings.Split(notice, "\n")
-		if len(lines) != 2 || !strings.Contains(lines[0], `"Y"`) || !strings.Contains(lines[1], `"Y2"`) {
-			t.Errorf("notice = %q; want one line naming Y and one naming Y2", notice)
+		if len(lines) != 2 || !strings.Contains(lines[0], `"right-task"`) || !strings.Contains(lines[1], `"third-task"`) {
+			t.Errorf("notice = %q; want one line naming right-task and one naming third-task", notice)
 		}
 	})
 	t.Run("no sibling prints no notice", func(t *testing.T) {
 		seed(t)
-		result := runJSON(t, 0, "set-deps", `{"slug":"X","depends_on":[]}`)
+		result := runJSON(t, 0, "set-deps", `{"slug":"left-task","depends_on":[]}`)
 		if _, has := result["notice"]; has {
 			t.Errorf("envelope = %v; want no notice key", result)
 		}
@@ -245,15 +245,15 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 		seed(t, `{"slug":"rs","title":"RS","kind":"task","labels":["bug"],"status":"running · Discussion-Write"}`)
 		// Only the two files under the directory count, not the qualified name, the URL or the file elsewhere.
 		result := runJSON(t, 0, "upsert-batch", `{"tasks":[{"slug":"rs","run_settings":{"loom":{"review":{"max_bounces":4}}}},`+
-			`{"slug":"X","depends_on":["D"],"touches":["internal/board","docs/a.md"],"body":"internal/board/sub.Open fails in `+
+			`{"slug":"left-task","depends_on":["shared-dep"],"touches":["internal/board","docs/a.md"],"body":"internal/board/sub.Open fails in `+
 			"`internal/board/open.go:12`"+` and (internal/board/sub/read_test.go). See https://x.io/internal/board/web.html and internal/cli/run.go."}]}`)
 		notice, _ := result["notice"].(string)
-		broad := `"X" lists the directory internal/board in touches, and its body names files inside it: internal/board/open.go, internal/board/sub/read_test.go. `
-		if !strings.Contains(notice, "--layer local") || !strings.Contains(notice, `"X" now waits on D`) || !strings.Contains(notice, broad) {
+		broad := `"left-task" lists the directory internal/board in touches, and its body names files inside it: internal/board/open.go, internal/board/sub/read_test.go. `
+		if !strings.Contains(notice, "--layer local") || !strings.Contains(notice, `"left-task" now waits on shared-dep`) || !strings.Contains(notice, broad) {
 			t.Errorf("notice = %q; want the run-settings line, the sibling line and %q", notice, broad)
 		}
 		// A later write that changes neither the body nor the touches says nothing more of them.
-		if again, _ := runJSON(t, 0, "upsert", `{"slug":"X","brief":"b"}`)["notice"].(string); strings.Contains(again, "lists the directory") {
+		if again, _ := runJSON(t, 0, "upsert", `{"slug":"left-task","brief":"b"}`)["notice"].(string); strings.Contains(again, "lists the directory") {
 			t.Errorf("notice of an unrelated write = %q; want no line on the directory", again)
 		}
 	})
@@ -263,9 +263,9 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 // The verb exits 0 and carries the render warning, naming `lym board rerender`, under the envelope's "warning".
 func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
 	mustUpsertBatch(t,
-		`{"slug":"D","title":"D","kind":"task","labels":["bug"]}`,
-		`{"slug":"X","title":"X","kind":"task","labels":["bug"]}`,
-		`{"slug":"N","title":"N","kind":"note","labels":["bug"]}`)
+		`{"slug":"shared-dep","title":"shared-dep","kind":"task","labels":["bug"]}`,
+		`{"slug":"left-task","title":"left-task","kind":"task","labels":["bug"]}`,
+		`{"slug":"idea-note","title":"Idea","kind":"note","labels":["bug"]}`)
 	// A directory where the README goes fails the render's file write after the save.
 	readme := filepath.Join(fabriclayout.BoardDir(filepath.Dir(f.cwd)), "Home.md")
 	if err := os.Remove(readme); err != nil {
@@ -281,13 +281,13 @@ func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
 		args    []string
 		wantKey string
 	}{
-		{"upsert", []string{"upsert", `{"slug":"X","title":"Retitled"}`}, "task"},
-		{"upsert-batch", []string{"upsert-batch", `{"tasks":[{"slug":"X","title":"Retitled"}]}`}, "count"},
-		{"merge", []string{"merge", `{"upsert":{"slug":"X","title":"Retitled"}}`}, "task"},
-		{"set-deps", []string{"set-deps", `{"slug":"X","depends_on":["D"]}`}, ""},
-		{"promote", []string{"promote", `{"slug":"N"}`}, "task"},
-		{"set-status", []string{"set-status", `{"slug":"X","status":null}`}, ""},
-		{"rename", []string{"rename", `{"slug":"X","to":"renamed"}`}, "task"},
+		{"upsert", []string{"upsert", `{"slug":"left-task","title":"Retitled"}`}, "task"},
+		{"upsert-batch", []string{"upsert-batch", `{"tasks":[{"slug":"left-task","title":"Retitled"}]}`}, "count"},
+		{"merge", []string{"merge", `{"upsert":{"slug":"left-task","title":"Retitled"}}`}, "task"},
+		{"set-deps", []string{"set-deps", `{"slug":"left-task","depends_on":["shared-dep"]}`}, ""},
+		{"promote", []string{"promote", `{"slug":"idea-note"}`}, "task"},
+		{"set-status", []string{"set-status", `{"slug":"left-task","status":null}`}, ""},
+		{"rename", []string{"rename", `{"slug":"left-task","to":"renamed"}`}, "task"},
 		{"remove", []string{"remove", `{"slug":"renamed"}`}, ""},
 		{"prune", []string{"prune", "--apply"}, "removed"},
 	}
@@ -530,7 +530,7 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 		{name: "get_by_bare_slug", payload: `halt-escalation-messages`, wantSlug: "halt-escalation-messages", wantHandle: "T2"},
 		{name: "get_neither_key_errors", payload: `{}`, wantError: "one of slug, id or handle is required"},
 		{name: "get_both_keys_errors", payload: `{"slug":"x","handle":"T1"}`, wantError: "only one of slug, id or handle may be given"},
-		{name: "get_bare_payload_with_leading_digit_is_invalid_json", payload: `1abc`, wantError: "invalid json:"},
+		{name: "get_bare_number_is_invalid_json", payload: `404`, wantError: "invalid json:"},
 		{name: "get_bare_payload_with_space_is_invalid_json", payload: `my task`, wantError: "invalid json:"},
 		{name: "get_malformed_handle_errors", payload: `{"handle":"T01"}`, wantError: `handle "T01" is not a letter followed by a number`},
 		// 1.5 must error, not silently truncate to id 1, which is note-b.
@@ -567,6 +567,37 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 					t.Errorf("get = %v; want kind task, labels [bug] and recipe tapestry", entry)
 				}
 			},
+		},
+		{
+			name:  "get_by_the_handle_a_promoted_note_had",
+			given: [][]string{noteA, {"promote", `B1`}},
+			args:  []string{"get", `b1`},
+			check: func(t *testing.T, result map[string]any) {
+				entry, _ := result["task"].(map[string]any)
+				notice, _ := result["notice"].(string)
+				if entry["slug"] != "task-a" || entry["handle"] != "T1" || !strings.Contains(notice, "T1") {
+					t.Errorf("get b1 = %v; want the promoted task-a on T1 and a notice naming T1", result)
+				}
+			},
+		},
+		{
+			name: "get_reads_a_bare_argument_with_a_leading_digit_as_a_slug",
+			args: []string{"get", `404-x`},
+			check: func(t *testing.T, result map[string]any) {
+				if result["ok"] != true || result["task"] != nil {
+					t.Errorf("get 404-x = %v; want ok true and no task", result)
+				}
+			},
+		},
+		{
+			name:      "promote_reads_a_bare_argument_with_a_leading_digit_as_a_slug",
+			args:      []string{"promote", `404-x`},
+			wantError: "task not found: 404-x",
+		},
+		{
+			name:      "remove_reads_a_bare_argument_with_a_leading_digit_as_a_slug",
+			args:      []string{"remove", `404-x`},
+			wantError: "task not found: 404-x",
 		},
 		{
 			name:      "set_status_bare_handle_lacks_status",

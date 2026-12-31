@@ -17,7 +17,7 @@ const (
 
 // UpsertPayloadKeys returns the keys a task payload carries on every upsert path:
 // the required keys and the optional ones.
-// "id" and "handle" are assigned by the board and never accepted; "phase" and "group" are retired.
+// "id", "handle" and "former_handles" are written by the board and never accepted; "phase" and "group" are retired.
 // "owner_machine" is accepted only as the entry's effective owner, a no-op, and "beam" only as the entry's stored flag.
 // "front", "on_land" and "discussed" are accepted only as the entry's stored values, as "beam" is.
 // "beam_color" and "root_driven" are output only, for the owner setter: naming either is refused as an unknown field.

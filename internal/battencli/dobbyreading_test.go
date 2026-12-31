@@ -112,6 +112,7 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 		`{"id":13,"slug":"step-now","title":"N","kind":"note","labels":["user"],"project":"stepped","depends_on":["ten:landed"]}`,
 		`{"id":14,"slug":"step-later","title":"A","kind":"note","labels":["user"],"project":"stepped","depends_on":["ten:open"]}`,
 		`{"id":15,"slug":"behind-step","title":"I","kind":"task","labels":["bug"],"project":"stepped","depends_on":["ten:landed","ten:open"]}`,
+		`{"id":16,"slug":"404-x","title":"X","kind":"task","labels":["bug"]}`,
 	}, ",")
 	holds := `[{"kind":"adopt","machine":"oslo","at":"2026-11-17T09:00:00Z","subjects":[]}]`
 	foreignWaits := `{"ten:landed":{"handle":"T3","state":"done"},"ten:open":{"handle":"T4","state":"open"}}`
@@ -120,7 +121,7 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 		t.Fatalf("write board.json: %v", err)
 	}
 	parents := NewDobbyParents(prime)
-	parents.known["behind-step"] = ""
+	parents.known["behind-step"], parents.known["404-x"] = "", ""
 	parents.known["released"] = "beam-a"
 	parents.known["spent"], parents.known["spent-front"], parents.known["left"] = "beam-dep", "beam-dep", "beam-dep"
 
@@ -139,6 +140,9 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	if !strings.Contains(released.StartRefusal, "removed-dep") || strings.Contains(released.StartRefusal, "open-dep") || bySlug["spent"].StartRefusal != "" {
 		t.Errorf("DobbyTasks() StartRefusal of released and spent = %q, %q; want the removed project named for the first and none for the second",
 			released.StartRefusal, bySlug["spent"].StartRefusal)
+	}
+	if refusal := bySlug["404-x"].StartRefusal; !strings.Contains(refusal, "lym board rename") {
+		t.Errorf("DobbyTasks() StartRefusal of 404-x = %q; want the rename named for a slug no run can start on", refusal)
 	}
 	if released.Parked != "waits for a kernel" {
 		t.Errorf("DobbyTasks() released Parked = %q; want the board entry's park", released.Parked)

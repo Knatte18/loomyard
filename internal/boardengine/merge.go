@@ -1,5 +1,5 @@
 // merge.go — what a merge carries from the entries it removes onto the entry it upserts:
-// the outsider mark, the issues, the dossiers, the creation date and the project.
+// the outsider mark, the issues, the dossiers, the handles, the creation date and the project.
 // A merge also carries each wait, hold and order naming a removed slug.
 // It also holds the refusal of a merge that removes a project a surviving entry still names.
 // It holds the refusal of a merge that would end an action's hold on open work too.
@@ -59,6 +59,21 @@ func (s *Store) carriedDossiers(into string, own, removeSlugs []string) []string
 				carried = append(carried, dossier)
 			}
 		}
+	}
+	return carried
+}
+
+// carriedHandles returns the former handles a merge that removes removeSlugs adds to the entry into.
+// They are the handle and the former handles of each removed entry, in removeSlugs order.
+// The handle of into itself is left out.
+func (s *Store) carriedHandles(into string, removeSlugs []string) []string {
+	var carried []string
+	for _, slug := range removeSlugs {
+		removed, _ := s.GetTask(slug)
+		if removed.Handle != "" && slug != into {
+			carried = append(carried, removed.Handle)
+		}
+		carried = append(carried, removed.FormerHandles...)
 	}
 	return carried
 }

@@ -231,7 +231,7 @@ func TestMoveInQueue(t *testing.T) {
 		{name: "AFrontAnchorIsRefused", selector: "a", place: boardengine.QueuePlace{Anchor: "front"}, wantErr: "does not stand in the release queue"},
 		{name: "ADraftAnchorIsRefused", selector: "a", place: boardengine.QueuePlace{Anchor: "e"}, wantErr: "does not stand in the release queue"},
 		{name: "TheTaskAsItsOwnAnchorIsRefused", selector: "a", place: boardengine.QueuePlace{Anchor: "a"}, wantErr: "next to itself"},
-		{name: "AnAbsentEntryIsRefused", selector: "gone", place: boardengine.QueuePlace{}, wantErr: "no entry gone"},
+		{name: "AnAbsentEntryIsRefused", selector: "gone", place: boardengine.QueuePlace{}, wantErr: "task not found: gone"},
 		{name: "ARunAgentSessionIsRefused", strandName: "ly:task-a:loom", selector: "d", place: boardengine.QueuePlace{}, wantErr: "ly:task-a:loom"},
 		{name: "APrimeAgentSessionIsRefused", strandName: "ly:board-tidy", selector: "d", place: boardengine.QueuePlace{}, wantErr: "ly:board-tidy"},
 		{name: "AnOrchSessionMoves", strandName: "ly:orch", selector: "d", place: boardengine.QueuePlace{},

@@ -8,6 +8,7 @@ package beamcli
 import (
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -127,7 +128,7 @@ func refuseCreateHere(deps createDeps, acting, slug string) error {
 	return fmt.Errorf("%s: %s is created from its parent's worktree, %s, and not from %s; way forward: run `%s %s` in %s", verb, slug, deps.WorktreePath(want), acting, verb, slug, deps.WorktreePath(want))
 }
 
-// judgeCreateEntry refuses the entry slug unless it is an open project.
+// judgeCreateEntry refuses the entry slug unless it is an open project whose slug its agents can take in their names.
 // Its beam must not be another machine's, and its parent must not be owned by another machine.
 func judgeCreateEntry(deps createDeps, owners boardengine.Owners, here, slug string) error {
 	verb := deps.Verb
@@ -139,6 +140,9 @@ func judgeCreateEntry(deps createDeps, owners boardengine.Owners, here, slug str
 		return fmt.Errorf("%s: %q is a task, and a beam is made from a project entry; way forward: make a project entry with `lym board upsert` under a slug of its own, then run `%s <that slug>`", verb, slug, verb)
 	case entry.Done:
 		return fmt.Errorf("%s: the project %q is done and already landed; way forward: make a new project entry with `lym board upsert` under a slug of its own, then run `%s` on it", verb, slug, verb)
+	// A beam takes no rename, so the slug is judged before the project becomes one.
+	case !entry.Beam && agentname.ValidateSlug(slug) != nil:
+		return fmt.Errorf("%s: the slug %q does not match %s, and a beam names its agents by the slug; way forward: rename the project with `lym board rename '{\"slug\":\"%s\",\"to\":\"<new-slug>\"}'` to a slug of %s, then run `%s <new-slug>`", verb, slug, agentname.SlugGrammar, slug, agentname.SlugRule, verb)
 	}
 	identity, err := identityOrName(deps.Identity, here)
 	if err != nil {

@@ -301,7 +301,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	stampDates(loaded, store.tasks, now, promotedSlug)
 	stampRecurSet(loaded, store.tasks, now)
 	stampFiledBy(b.strandName, b.hubShortname, loaded, store.tasks)
-	assignHandles(store.tasks, store.vocab)
+	store.assignHandles()
 	importedIssue := 0
 	if r, ok := result.(ImportResult); ok {
 		importedIssue = r.issue
@@ -737,6 +737,7 @@ func (b *Board) View() (BoardView, error) {
 }
 
 // GetTask returns the task identified by idOrSlug and reports whether one was found.
+// A Handle no entry holds finds the entry that held it before it got its present one.
 // A missing board directory yields no task and no error.
 func (b *Board) GetTask(idOrSlug any) (Task, bool, error) {
 	if _, err := os.Stat(b.boardPath); os.IsNotExist(err) {
@@ -749,6 +750,9 @@ func (b *Board) GetTask(idOrSlug any) (Task, bool, error) {
 	}
 
 	task, found := store.GetTask(idOrSlug)
+	if !found {
+		task, found = store.formerHolder(idOrSlug)
+	}
 	return task, found, nil
 }
 

@@ -21,12 +21,15 @@ func withRecordsSuffix(base string) string {
 	return fabriclayout.RecordsBranchName(base)
 }
 
-// refusingSlugRule refuses a slug ending in the records suffix, and the reserved Bolt directory name.
+// reservedSlug is the slug refusingSlugRule reserves.
+const reservedSlug = "prime"
+
+// refusingSlugRule refuses a slug ending in the records suffix, and reservedSlug.
 func refusingSlugRule(slug string) error {
 	if _, suffixed := fabriclayout.WeftWarpSlug(slug); suffixed {
 		return fmt.Errorf("slug %q ends in the records suffix", slug)
 	}
-	if slug == fabriclayout.BoltDirName {
+	if slug == reservedSlug {
 		return fmt.Errorf("slug %q is reserved", slug)
 	}
 	return nil
@@ -67,18 +70,18 @@ func TestSlugRule(t *testing.T) {
 			_, err := b.Promote(withRecordsSuffix("n"))
 			return err
 		}, []string{"ends in the records suffix", "lym board rename", `"n"`}, false},
-		{"PromoteOfAStoredNoteWhoseSlugNamesNoBranch", func(b *boardengine.Board) error {
+		{"PromoteOfAStoredNoteWhoseSlugNamesNoRun", func(b *boardengine.Board) error {
 			_, err := b.Promote("Old Note")
 			return err
-		}, []string{`"Old Note"`, "letters, digits and dashes", "lym board rename"}, true},
+		}, []string{`"Old Note"`, "[a-z][a-z0-9-]*", "lym board rename"}, true},
 		{"RenameToSuchASlug", func(b *boardengine.Board) error {
 			_, err := b.Rename("renamable", withRecordsSuffix("r"))
 			return err
 		}, []string{"ends in the records suffix", `use the slug "r"`}, false},
 		{"ReservedName", func(b *boardengine.Board) error {
-			_, err := b.UpsertTask(map[string]any{"slug": fabriclayout.BoltDirName, "kind": "task", "labels": bugLabels})
+			_, err := b.UpsertTask(map[string]any{"slug": reservedSlug, "kind": "task", "labels": bugLabels})
 			return err
-		}, []string{"is reserved", `use the slug "` + fabriclayout.BoltDirName + `-task"`}, false},
+		}, []string{"is reserved", `use the slug "` + reservedSlug + `-task"`}, false},
 		{"SuggestionNamingAnExistingEntry", func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": withRecordsSuffix("taken"), "kind": "task", "labels": bugLabels})
 			return err
@@ -119,7 +122,7 @@ func TestSlugRule(t *testing.T) {
 			_, err := b.UpsertTask(map[string]any{"slug": withRecordsSuffix("idea"), "kind": "note", "labels": bugLabels})
 			return err
 		}},
-		{"EditAndRenameOfAStoredNoteWhoseSlugNamesNoBranch", func(b *boardengine.Board) error {
+		{"EditAndRenameOfAStoredNoteWhoseSlugNamesNoRun", func(b *boardengine.Board) error {
 			if _, err := b.UpsertTask(map[string]any{"slug": "Old Note", "body": "edited"}); err != nil {
 				return fmt.Errorf("edit: %w", err)
 			}
@@ -145,7 +148,7 @@ func TestSlugRule(t *testing.T) {
 // old, with the records suffix as its slug, which a stored board can hold;
 // renamable, a task a write may rename;
 // taken, which a suggestion can collide with;
-// and the note "Old Note", whose slug a stored board can hold though it names no branch.
+// and the note "Old Note", whose slug a stored board can hold though no run can take its name.
 func newSlugRuleBoard(t *testing.T) *boardengine.Board {
 	t.Helper()
 	b, _ := newSlugRuleBoardWith(t, refusingSlugRule)

@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/runprofile"
 )
@@ -93,7 +92,7 @@ func (b *Board) settleFollowups(loaded []Task, store *Store, now time.Time) erro
 	store.dropFollowups(loaded)
 	store.fileFollowups(before, now)
 	store.markStubsCanWait()
-	assignHandles(store.tasks, store.vocab)
+	store.assignHandles()
 	return nil
 }
 
@@ -254,18 +253,16 @@ func followupStubBody(task Task) string {
 		"When no finding asks for one, the text says so and gives the conclusion.\n", task.Slug, strings.TrimRight(task.Title, "."))
 }
 
-// followupNoteSlug returns slug followed by suffix when that fits the board's slug length.
-// Otherwise it is slug cut at a rune boundary, with no trailing hyphen, then a hash of the whole slug and the suffix.
+// followupNoteSlug returns a form of slug that a new slug can open with, followed by suffix.
+// The form is cut, with no trailing hyphen, when the result would pass the board's slug length.
+// A cut result carries a hash of the whole slug before the suffix.
 // Two task slugs sharing their cut therefore name two notes.
 func followupNoteSlug(slug, suffix string) string {
-	if len(slug)+len(suffix) <= MaxSlugLength {
-		return slug + suffix
+	head := BranchSlug(slug)
+	if len(head)+len(suffix) <= MaxSlugLength {
+		return head + suffix
 	}
 	sum := sha256.Sum256([]byte(slug))
 	tail := "-" + hex.EncodeToString(sum[:])[:followupNoteHashDigits] + suffix
-	room := MaxSlugLength - len(tail)
-	for room > 0 && !utf8.RuneStart(slug[room]) {
-		room--
-	}
-	return strings.TrimRight(slug[:room], "-") + tail
+	return strings.TrimRight(head[:MaxSlugLength-len(tail)], "-") + tail
 }

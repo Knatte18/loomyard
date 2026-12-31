@@ -452,6 +452,9 @@ func TestFixSlug(t *testing.T) {
 		if got := fixSlugPrefix("blåbær"); got != "adopt-fix-bl-b-r" {
 			t.Errorf("fixSlugPrefix(blåbær) = %q; want adopt-fix-bl-b-r", got)
 		}
+		if got := fixSlugPrefix("404_X"); got != "adopt-fix-entry-404-x" {
+			t.Errorf("fixSlugPrefix(404_X) = %q; want adopt-fix-entry-404-x", got)
+		}
 		// The longest subject that still fits with the -t999 suffix.
 		fits := strings.Repeat("a", boardengine.MaxSlugLength-len("adopt-fix-")-len("-t999"))
 		if got := fixSlugPrefix(fits); got != "adopt-fix-"+fits {

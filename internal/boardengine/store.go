@@ -49,6 +49,7 @@ const (
 // Machines is the machine registry and Holds the adopt holds, each omitted while empty.
 // ForeignWaits records the other hubs' entries this board's entries wait on, as the reads of those boards found them.
 // It is keyed by depends_on value and omitted while empty.
+// HandleMarks is the highest handle number ever given out, by letter, so a removed entry's number stays retired.
 // Unknown holds the top-level keys this binary does not know, written back after the known ones in key order.
 type storeFile struct {
 	Version      int                        `json:"version"`
@@ -57,6 +58,7 @@ type storeFile struct {
 	Machines     Registry                   `json:"machines,omitempty"`
 	Holds        []Hold                     `json:"holds,omitempty"`
 	ForeignWaits map[string]ForeignEntry    `json:"foreign_waits,omitempty"`
+	HandleMarks  map[string]int             `json:"handle_marks,omitempty"`
 	Unknown      map[string]json.RawMessage `json:"-"`
 }
 
@@ -110,6 +112,8 @@ type Store struct {
 	machines Registry
 	// holds is the board.json adopt holds, kept and written back unchanged.
 	holds []Hold
+	// handleMarks is the highest handle number ever given out, by upper-case letter.
+	handleMarks map[string]int
 	// unknown is the top-level keys of board.json this binary does not know, kept raw and written back by Save.
 	unknown  map[string]json.RawMessage
 	boardDir string
@@ -150,6 +154,7 @@ func (s *Store) Load() error {
 	s.primeOwner = ""
 	s.machines = nil
 	s.holds = nil
+	s.handleMarks = nil
 	s.foreign = ForeignRecord{}
 	s.unknown = nil
 	s.bodyGiven = nil
@@ -181,6 +186,7 @@ func (s *Store) Load() error {
 			entries, unknown = file.Entries, file.Unknown
 			primeOwner = file.PrimeOwner
 			machines, holds = file.Machines, file.Holds
+			s.handleMarks = file.HandleMarks
 			s.foreign = ForeignRecord{Entries: file.ForeignWaits}
 		}
 	}
@@ -200,8 +206,8 @@ func (s *Store) Load() error {
 		}
 		s.settleChore(&entries[i])
 	}
-	assignHandles(entries, s.vocab)
 	s.tasks = entries
+	s.assignHandles()
 	s.primeOwner = primeOwner
 	s.machines = machines
 	s.holds = holds
@@ -272,6 +278,7 @@ func (s *Store) Save() error {
 		Machines:     s.machines,
 		Holds:        s.holds,
 		ForeignWaits: s.foreign.stored(),
+		HandleMarks:  s.handleMarks,
 		Unknown:      s.unknown,
 	})
 }
@@ -514,7 +521,7 @@ func (s *Store) RemoveTask(selector any) error {
 func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	i, found := s.index(selector)
 	if !found {
-		return fmt.Errorf("task not found: %v", selector)
+		return s.notFoundError(selector)
 	}
 	slug, unlanded := s.tasks[i].Slug, endsUnlanded(s.tasks, s.tasks[i])
 	s.tasks = append(s.tasks[:i], s.tasks[i+1:]...)
@@ -528,7 +535,7 @@ func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	return nil
 }
 
-// ErrTaskNotFound is wrapped by a status write that names an entry the board does not hold, such as one a sync pruned.
+// ErrTaskNotFound is wrapped by a write that names an entry the board does not hold, such as one a sync pruned.
 var ErrTaskNotFound = errors.New("task not found")
 
 // SetStatus sets or clears the status field of the entry that selector identifies.
@@ -539,7 +546,7 @@ var ErrTaskNotFound = errors.New("task not found")
 func (s *Store) SetStatus(selector any, status *string) error {
 	i, found := s.index(selector)
 	if !found {
-		return fmt.Errorf("%w: %v", ErrTaskNotFound, selector)
+		return s.notFoundError(selector)
 	}
 	incoming := s.tasks[i]
 	incoming.Status = status
@@ -565,7 +572,7 @@ func (s *Store) SetStatus(selector any, status *string) error {
 func (s *Store) SetAheadOf(selector any, aheadOf []string) (changed bool, err error) {
 	i, found := s.index(selector)
 	if !found {
-		return false, fmt.Errorf("task not found: %v", selector)
+		return false, s.notFoundError(selector)
 	}
 	list := slices.Compact(slices.Sorted(slices.Values(aheadOf)))
 	if slices.Equal(s.tasks[i].AheadOf, list) {
@@ -585,7 +592,7 @@ func (s *Store) SetAheadOf(selector any, aheadOf []string) (changed bool, err er
 func (s *Store) SetDeps(selector any, dependsOn []string) error {
 	i, found := s.index(selector)
 	if !found {
-		return fmt.Errorf("task not found: %v", selector)
+		return s.notFoundError(selector)
 	}
 
 	incoming := s.tasks[i]
@@ -614,7 +621,7 @@ func (s *Store) SetDeps(selector any, dependsOn []string) error {
 func (s *Store) promoteTo(idOrSlug any, recipe, account string, dependsOn []string, recordStored func(slug string) bool) (task Task, changed bool, err error) {
 	current, ok := s.GetTask(idOrSlug)
 	if !ok {
-		return Task{}, false, fmt.Errorf("task not found: %v", idOrSlug)
+		return Task{}, false, s.notFoundError(idOrSlug)
 	}
 	if err := refusePromotion(current); err != nil {
 		return Task{}, false, err
@@ -786,7 +793,8 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 // The holds of every action not done name the upserted slug in place of each removed open task, a running action's too.
 // A moved wait or hold must close no cycle.
 // A merge may remove a project only when no surviving entry names it in project.
-// A removed entry the merge upserts again keeps its park unless the upsert names parked.
+// A removed entry the merge upserts again keeps its handle, and its park unless the upsert names parked.
+// The upserted entry takes the handles and former handles of the removed entries as former handles.
 // A nil setStatus skips the status update.
 // If setStatus targets a missing task, MergeTasks returns an error after it has changed the store in memory,
 // so the caller must not save the store.
@@ -887,6 +895,7 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 		upsert[parkedKey] = removedEntry.Parked
 	}
 
+	carriedHandles := s.carriedHandles(slugStr, removeSlugs)
 	moveWaits(s.tasks, s.tasks, removeSlugs, slugStr)
 	moveHolds(s.tasks, s.tasks, removeSlugs, slugStr)
 	for _, slug := range removeSlugs {
@@ -921,6 +930,13 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 		i, _ := s.index(upserted.Slug)
 		s.tasks[i].Released = released
 		upserted.Released = released
+		s.tasks[i].Handle = removedEntry.Handle
+		upserted.Handle = removedEntry.Handle
+	}
+	if len(carriedHandles) > 0 {
+		i, _ := s.index(upserted.Slug)
+		upserted.FormerHandles = slices.Concat(upserted.FormerHandles, carriedHandles)
+		s.tasks[i].FormerHandles = upserted.FormerHandles
 	}
 	s.mergeOrders(removeSlugs, upserted.Slug)
 

@@ -86,24 +86,22 @@ func TestNewTask(t *testing.T) {
 		}
 	})
 
-	t.Run("slug that would name a file outside the board directory or no branch is rejected", func(t *testing.T) {
-		const pathRule, characterRule, branchRule = "path separator", "pick a slug of letters, digits and dashes", "git takes no such branch name"
+	t.Run("slug that would name a file outside the board directory or no run is rejected", func(t *testing.T) {
+		const pathRule, runRule = "path separator", "[a-z][a-z0-9-]*"
 		for _, tt := range []struct{ slug, want string }{
 			{"a/b", pathRule},
 			{`a\b`, pathRule},
 			{"a/../../README", pathRule},
 			{"..", pathRule},
 			{"a..b", pathRule},
-			{"Fix Login", characterRule},
-			{"fix~login", characterRule},
-			{"fix\nlogin", characterRule},
-			{"login\n", characterRule},
-			{"blåbær", characterRule},
-			{"-login", branchRule},
-			{".login", branchRule},
-			{"login.", branchRule},
-			{"login.lock", branchRule},
-			{"HEAD", branchRule},
+			{"404-x", runRule},
+			{"Login", runRule},
+			{"fix_login", runRule},
+			{"fix.login", runRule},
+			{"fix login", runRule},
+			{"login\n", runRule},
+			{"blåbær", runRule},
+			{"-login", runRule},
 		} {
 			_, err := boardengine.NewTask(map[string]any{"slug": tt.slug, "kind": boardengine.KindNote}, 1)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -113,7 +111,7 @@ func TestNewTask(t *testing.T) {
 	})
 
 	t.Run("slug at MaxSlugLength with every kind of character is accepted", func(t *testing.T) {
-		slug := "Fix_login.v2-" + strings.Repeat("a", 19)
+		slug := "fix-login2-" + strings.Repeat("a", 21)
 		task, err := boardengine.NewTask(map[string]any{"slug": slug}, 1)
 		if err != nil {
 			t.Fatalf("unexpected error for 32-character slug: %v", err)

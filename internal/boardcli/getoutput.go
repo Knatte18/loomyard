@@ -4,11 +4,12 @@
 package boardcli
 
 import (
+	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/output"
 )
 
 // outputGetTask writes the `get` envelope to out, with task as its `task` value.
@@ -21,7 +22,8 @@ import (
 // It writes `recur_next`, the time of its next filing in RFC 3339, when it will file one.
 // A non-nil `members` is written under the `members` key.
 // A nil one writes no `members` key.
-func outputGetTask(out io.Writer, board *boardengine.Board, task *boardengine.Task, parentBeam string, members *projectMembers) int {
+// A non-empty notice is written under the `notice` key.
+func outputGetTask(out io.Writer, board *boardengine.Board, task *boardengine.Task, parentBeam string, members *projectMembers, notice string) int {
 	envelope := map[string]any{"task": task}
 	if task != nil {
 		if parentBeam == "" {
@@ -45,7 +47,17 @@ func outputGetTask(out io.Writer, board *boardengine.Board, task *boardengine.Ta
 	if members != nil {
 		envelope["members"] = members
 	}
-	return output.Ok(out, envelope)
+	return outputOkWithNoticeAndWarning(out, envelope, notice, "")
+}
+
+// movedHandleNotice returns the notice that selector is a handle task held before its present one.
+// It is empty for a slug, an id and the present handle.
+func movedHandleNotice(selector any, task boardengine.Task) string {
+	handle, isHandle := selector.(boardengine.Handle)
+	if !isHandle || strings.EqualFold(string(handle), task.Handle) {
+		return ""
+	}
+	return fmt.Sprintf("the entry %s named is now %s, slug %s: use the new handle or the slug", handle, task.Handle, task.Slug)
 }
 
 // projectMember is one member of a project as `get` prints it.

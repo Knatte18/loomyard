@@ -60,7 +60,7 @@ func (b *Board) Rename(selector any, to string) (RenameResult, error) {
 func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 	current, found := s.GetTask(selector)
 	if !found {
-		return RenameResult{}, fmt.Errorf("task not found: %v: check the slug, id or handle with lym board list", selector)
+		return RenameResult{}, s.notFoundErrorWithListHint(selector)
 	}
 	if IsRunStatus(current.Status) {
 		return RenameResult{}, &RunLockedError{Slug: current.Slug, Status: *current.Status}

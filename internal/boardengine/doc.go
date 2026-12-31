@@ -175,8 +175,8 @@
 // The letter is T for a task, P for a project, A for an action, and for a note the upper-cased first of its type label.
 // LoadConfig refuses type labels that do not begin with a letter, whose letter is T, P or A, or that share a first one.
 // The board alone assigns handles, and an upsert payload carrying one is refused.
-// An entry keeps its stored handle while it lives, and a removed entry's number is given out again.
-// A promote or a type change moves the entry to the lowest free number of its new letter.
+// A number is given out once: handle_marks holds each letter's highest, and a promote or a type change takes the next.
+// The handles a promote, type change or merge replaces stay in the entry's former_handles, and Board.GetTask reads them.
 // A handle is not scope: the run lock and the revised date ignore it.
 // Every Board and Store method that takes a selector takes a Handle beside a slug and a numeric id.
 //
@@ -238,13 +238,13 @@
 //
 // # Slug rule
 //
-// ValidateEntrySlug is the length limit, file-name rule, root reservation and branch rule every new slug passes.
+// ValidateEntrySlug is the length limit, file-name rule, root reservation and run rule every new slug passes.
 // A note's slug and a rename target are new slugs too.
 // The file-name rule refuses a path separator, a colon or "..", since the board joins slugs into the names of its files.
-// The branch rule takes only ASCII letters, digits, dashes, dots and underscores, in a form git takes as a branch name.
-// A run names its branch and folder by the slug.
-// An entry stored under a slug the branch rule refuses still reads, takes writes and can be renamed.
-// ValidateStoredSlug leaves the branch rule out, for a slug that names an entry already on a board:
+// The run rule is agentname.ValidateSlug: lower-case ASCII letters, digits and dashes, starting with a letter.
+// A run names its branch, folder and agents by the slug.
+// An entry stored under a slug the run rule refuses reads, takes writes and can be renamed, but starts no run.
+// ValidateStoredSlug leaves the run rule out, for a slug that names an entry already on a board:
 // a dossier, an entry of another hub, or an entry a replayed commit adds.
 // A note stored under such a slug is refused its promotion until it is renamed.
 // A board storing a slug from before the file-name rule takes a rename or removal of its entry.
@@ -575,7 +575,7 @@
 // recur_set is when recur or recur_at last changed, and a time before it files nothing.
 // A period files one task at most, so a change of recur or recur_at waits for the next period without one.
 //
-// The task's slug is the note's with the period's key appended, such as `-20261214`, `-2026w51` or `-202612`.
+// The task's slug is the note's, a hashed fitting form of an unfit one, with a period's key such as `-2026w51` appended.
 // It takes the note's title, brief, body, recipe, motif_reason and outsider mark.
 // Its labels are the note's with recur_type in place of the chore type, and its chore field names the note.
 // It takes the note's run_settings, profile, account, dossiers, followup_off and project too, bar a project that is done.
@@ -602,8 +602,8 @@
 // A done task that is released again gets a note for its new run.
 // A research task that already stood released when this rule came gets its note at the next write of the board.
 //
-// The note's slug is the task's slug then `-decisions`.
-// Where that passes MaxSlugLength, the task's slug is cut short, and a hash of the full slug goes before `-decisions`.
+// The note's slug is the task's slug, in a form a new slug can open with, then `-decisions`.
+// Where that passes MaxSlugLength, the task's part is cut short, and a hash of the full slug goes before `-decisions`.
 // A number follows when another entry holds the slug.
 // The note joins the task's project, and it takes the task's outsider mark, since it carries the task's title.
 // A note that still holds the body lym filed is marked as one that can wait once it stands under an approved goal.
@@ -980,13 +980,13 @@
 // A removal or a change of a project's kind is refused while an open entry names the project as its project.
 // A change to an entry that a check refuses is tried again after the commit's other adds and changes.
 // Removals and those kind changes apply after the other entry changes, so their order in the commit decides nothing.
-// A removal that lands drops the removed slug from every ahead_of and order.
+// A removal that lands drops the removed slug from every ahead_of and order, and hands its handles to its successor.
 // A dossier the commit closes stays open when none of the work that names it landed.
 // The removal of a report is lost while an entry on origin names its dossier.
 // A link the replay adds to a dossier whose report origin no longer stores is dropped and reported lost.
 // The promotion, park, task-creation, dossier link and raddle store rules run only on a direct write.
 // The one exception is the release of a raddle-filed draft whose park the replay leaves lifted.
-// An added entry takes the next id of origin's board.json and a handle free there, never its local one.
+// An added entry takes the next id of origin's board.json, and keeps only the local handles origin never gave out.
 // A decision record the commit writes for an entry origin does not hold is reported lost and not written.
 // A path of any other shape is refused.
 // The commit's `store.json` may record as filed an entry whose add the replay refused or lost.

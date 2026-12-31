@@ -31,7 +31,8 @@ Every entry has a `kind`:
 The board gives every entry a handle: `T4` for a task, `P1` for a project,
 and for a note the first letter of its type label, such as `B2` for a `bug`.
 The operator names entries by handle.
-An entry keeps its handle until a promote or a change of its type gives it a new one.
+An entry keeps its handle until a promote or a change of its type gives it a new one;
+`get` still finds it by the old one, and no other entry ever gets that handle.
 `get`, `promote`, `set-status`, `set-deps`, `rename`, `remove` and `queue` take a `handle` in place of the `slug`,
 and `get`, `promote` and `remove` also take either one bare as the whole argument.
 `upsert`, and `merge`'s `upsert` and `remove_slugs`, name an entry by slug.

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -21,8 +22,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// slugUnfit matches each run of characters a slug made from a branch name does not take.
-var slugUnfit = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+// slugUnfit matches each run of characters a slug made from a lower-cased branch name does not take.
+var slugUnfit = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// slugLead opens a slug made from a branch name that would otherwise open with no letter.
+const slugLead = "review-"
 
 // Request is the review to file.
 type Request struct {
@@ -149,7 +153,7 @@ func reviewableHead(ctx context.Context, number int, heads func() (HeadReader, e
 // refuseUnfilable refuses a review whose slug the board cannot take or whose branch no pair could be made over.
 func refuseUnfilable(filed Filed, deps Deps) error {
 	if err := boardengine.ValidateEntrySlug(filed.Slug); err != nil || filed.Slug == "" || shedrun.IsReserved(filed.Slug) {
-		return fmt.Errorf("the slug %q cannot name the review of %s; pass one with --slug", filed.Slug, filed.Branch)
+		return fmt.Errorf("the slug %q cannot name the review of %s; pass one with --slug, in %s", filed.Slug, filed.Branch, agentname.SlugRule)
 	}
 	_, taken, err := deps.Board.GetTask(filed.Slug)
 	if err != nil {
@@ -177,11 +181,15 @@ func refuseUnfilable(filed Filed, deps Deps) error {
 }
 
 // DefaultSlug returns the slug a review of branch takes when none is given:
-// the branch name's last segment, with each character a slug does not take made a dash and cut to a slug's length.
+// the branch name's last segment in lower case, with each run of characters a slug does not take made a dash.
+// One that opens with a digit gets "review-" in front, and each is cut to a slug's length.
 // It is empty for a segment with nothing a slug takes.
 func DefaultSlug(branch string) string {
 	segment := branch[strings.LastIndex(branch, "/")+1:]
-	slug := strings.Trim(slugUnfit.ReplaceAllString(segment, "-"), "-")
+	slug := strings.Trim(slugUnfit.ReplaceAllString(strings.ToLower(segment), "-"), "-")
+	if slug != "" && agentname.ValidateSlug(slug) != nil {
+		slug = slugLead + slug
+	}
 	return strings.TrimRight(slug[:min(len(slug), boardengine.MaxSlugLength)], "-")
 }
 

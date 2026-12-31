@@ -31,7 +31,7 @@ func (b *Board) SetStatusReleasingProject(idOrSlug any, status *string) ([]strin
 func (s *Store) setStatusReleasingProject(selector any, status *string) ([]string, error) {
 	current, found := s.GetTask(selector)
 	if !found {
-		return nil, fmt.Errorf("task not found: %v", selector)
+		return nil, s.notFoundError(selector)
 	}
 	if status != nil || current.Kind != KindProject {
 		return nil, s.SetStatus(selector, status)

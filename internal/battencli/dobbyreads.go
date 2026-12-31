@@ -922,6 +922,13 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 			if err != nil {
 				logger.Warn("battencli: a released task's run status is unreadable and holds no start", "slug", task.Slug, "error", err)
 			}
+			bar := renameFree
+			if died[task.Slug] {
+				bar = renameBarredByClaim
+			}
+			if refusal := slugStartRefusal(task.Slug, bar); refusal != nil && err == nil && !found {
+				view.StartRefusal = refusal.Error()
+			}
 			if err == nil && found && status.State == shedengine.StateCancelled {
 				view.StartRefusal = cancelledRunRefusal(task.Slug).Error()
 			}

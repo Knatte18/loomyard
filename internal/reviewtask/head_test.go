@@ -75,7 +75,8 @@ func TestDefaultSlug(t *testing.T) {
 	for branch, want := range map[string]string{
 		"login":                  "login",
 		"hanf/login-form":        "login-form",
-		"team/hanf/fix.v2+retry": "fix-v2-retry",
+		"team/hanf/Fix_v2+retry": "fix-v2-retry",
+		"hanf/404-page":          "review-404-page",
 		"hanf/a-branch-name-that-runs-past-the-limit": "a-branch-name-that-runs-past-the",
 		"hanf/...": "",
 	} {

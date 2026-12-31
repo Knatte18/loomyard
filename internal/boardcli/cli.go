@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -179,7 +179,7 @@ requiring a git repo.
 		Long: `Can be used to move an idea or observation on the board into work that a run can take on.
 
 A task is returned unchanged, and nothing is written.
-The promoted entry drops the note's priority and handle, and takes the lowest free T handle.
+The promoted entry drops the note's priority and takes a new T handle; "lym board get" still finds it by the old one.
 --account is judged as an upsert's "account" is; without it the task keeps the note's own.
 The task keeps the note's own depends_on, and a "depends_on" in the payload replaces it.
 A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe
@@ -255,7 +255,7 @@ Examples:
 The write is atomic: the entry keeps its id and every other field, no revised date changes,
 and every other entry's depends_on names the new slug.
 Refused, with nothing written, for an absent entry, an entry held by a run, and a target that is
-empty, too long, already an entry's slug or one that can name no git branch.
+empty, too long, already an entry's slug or one no run can start on.
 Body and brief text is never rewritten: "mentions" lists the entries whose body or brief still name
 the old slug as a whole word, the renamed entry included, to fix by hand, and is [] when none does.
 A discussed entry's decision record file moves with it, and a rename that cannot copy the record is
@@ -271,7 +271,7 @@ Output:
   {"ok":true,"task":{...},"mentions":["other-entry"]}
 
 Example:
-  lym board rename '{"slug":"old-name","to":"new-name"}'` + slugLimitNote() + "\nA new slug holds only ASCII letters, digits, dashes, dots and underscores.",
+  lym board rename '{"slug":"old-name","to":"new-name"}'` + slugLimitNote() + "\nA new slug holds only " + agentname.SlugRule + ".",
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -555,7 +555,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 A "notice" names siblings to chain, touches to set, a "warning" operator or orch steps.
 
 Fields:
-  "slug"       string — required; new: A-Za-z0-9._-
+  "slug"       string — required; new: ` + agentname.SlugGrammar + `
   "title", "brief", "body", "status" string — brief is one line, body markdown
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
   "touches", "dossiers" array — paths changed, dossiers it came from; [] clears
@@ -759,7 +759,7 @@ Examples:
 		Short:       "remove a task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to drop an entry filed by mistake or no longer wanted.
-Errors if the task is not found, and its handle's number is freed. The "notice" lists the open entries whose body names it.
+Errors if the task is not found. No other entry ever gets its handle. The "notice" lists the open entries whose body names it.
 Removing a project is refused while a member not done names it, naming each; upsert kind changes are judged alike.
 A project removed before it landed stays in its waiters' depends_on, and they start only once set-deps takes it out.
 
@@ -797,7 +797,7 @@ Examples:
 		Short:       "fetch a single task, or its body or decision record alone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to read an entry in full before acting on it, or to take its body out to edit as a file.
-The result is the envelope {"task": {...}}, and {"task":null} if not found (not an error).
+The result is the envelope {"task": {...}}, and {"task":null} if not found (not an error). A handle the entry held before finds it too, and a "notice" names its present one.
 A task's "owner_machine" is the machine that owns it: the owner it reads as through its beam, or through root.
 A chore also has "recur_text", its line, and "recur_next", its next filing (RFC 3339), if it will file one.
 A project's envelope also carries "members", the entries whose project is this one, in README order:
@@ -881,9 +881,9 @@ Examples:
 						}
 						members = splitMembers(listed)
 					}
-					return outputGetTask(out, board(), &task, parentBeam, members)
+					return outputGetTask(out, board(), &task, parentBeam, members, movedHandleNotice(selector, task))
 				}
-				return outputGetTask(out, board(), nil, "", nil)
+				return outputGetTask(out, board(), nil, "", nil, "")
 			})(cmd, args)
 		},
 	}
@@ -1198,98 +1198,6 @@ func writeListing(out io.Writer, tasks []boardengine.BriefTask, text bool) int {
 		return outputError(out, err.Error())
 	}
 	return 0
-}
-
-// resolveLookup decodes a payload that addresses one entry by slug, id or handle.
-// It validates the payload against keys and returns the selector and the decoded map.
-// keys declares the slug|id|handle group and any further keys;
-// each of its required keys must be present, and a null value counts as present.
-// A raw payload that is a bare handle, such as B4, reads as {"handle":"B4"}.
-// Any other bare slug, such as my-task, reads as {"slug":"my-task"}.
-func resolveLookup(raw []byte, keys payloadKeys) (any, map[string]any, error) {
-	var m map[string]any
-	if _, _, ok := boardengine.ParseHandle(string(raw)); ok {
-		m = map[string]any{"handle": string(raw)}
-	} else if isBareSlug(string(raw)) {
-		m = map[string]any{"slug": string(raw)}
-	} else if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, nil, fmt.Errorf("invalid json: %v", err)
-	}
-	if err := refuseUnknownKey(keys, m); err != nil {
-		return nil, nil, err
-	}
-	selector, err := lookupSelector(m)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, key := range keys.required {
-		if _, ok := m[key]; !ok {
-			return nil, nil, fmt.Errorf("missing required field: %s", key)
-		}
-	}
-	return selector, m, nil
-}
-
-// isBareSlug reports whether raw has the shape of a slug standing alone:
-// a letter first, then only letters, digits, hyphens, underscores and dots.
-// No JSON object has that shape, so the reading never shadows a payload.
-func isBareSlug(raw string) bool {
-	for i, r := range raw {
-		if unicode.IsLetter(r) {
-			continue
-		}
-		if i == 0 || !(unicode.IsDigit(r) || r == '-' || r == '_' || r == '.') {
-			return false
-		}
-	}
-	return raw != ""
-}
-
-// lookupSelector returns the selector that m addresses.
-// The selector is the slug string, the integral float64 id, or the boardengine.Handle.
-// m must hold exactly one of slug, id or handle.
-func lookupSelector(m map[string]any) (any, error) {
-	given := 0
-	for _, key := range entrySelector {
-		if _, ok := m[key]; ok {
-			given++
-		}
-	}
-	if given == 0 {
-		return nil, fmt.Errorf("one of slug, id or handle is required")
-	}
-	if given > 1 {
-		return nil, fmt.Errorf("only one of slug, id or handle may be given")
-	}
-
-	if handleVal, hasHandle := m["handle"]; hasHandle {
-		handle, ok := handleVal.(string)
-		if !ok {
-			return nil, fmt.Errorf("handle must be a string")
-		}
-		if _, _, ok := boardengine.ParseHandle(handle); !ok {
-			return nil, fmt.Errorf("handle %q is not a letter followed by a number, such as T4: check it with lym board list --text", handle)
-		}
-		return boardengine.Handle(handle), nil
-	}
-
-	if _, hasSlug := m["slug"]; hasSlug {
-		slugStr, ok := m["slug"].(string)
-		if !ok || slugStr == "" {
-			return nil, fmt.Errorf("slug must be a non-empty string")
-		}
-		return slugStr, nil
-	}
-
-	switch v := m["id"].(type) {
-	case float64:
-		if v != math.Trunc(v) {
-			return nil, fmt.Errorf("id must be an integer")
-		}
-		return v, nil
-	default:
-		return nil, fmt.Errorf("id must be a number")
-	}
 }
 
 // outputError writes {"ok":false,"error":"..."} and returns exit code 1.

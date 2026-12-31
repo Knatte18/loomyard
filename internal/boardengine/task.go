@@ -4,7 +4,6 @@
 package boardengine
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -27,8 +27,11 @@ type Task struct {
 	// Handle is the entry's short name, a letter and a number such as T4 or B2.
 	// It stays empty until a load or write of the board assigns it.
 	Handle string `json:"handle,omitempty"`
-	Slug   string `json:"slug"`
-	Title  string `json:"title"`
+	// FormerHandles are the handles that led to the entry before a promote, a type change or a merge, oldest first.
+	// Only the board writes them, and a payload naming the key is refused as an unknown field.
+	FormerHandles []string `json:"former_handles,omitempty"`
+	Slug          string   `json:"slug"`
+	Title         string   `json:"title"`
 	// Kind is KindTask, KindNote, KindProject or KindAction.
 	Kind string `json:"kind"`
 	// Labels holds type and plain labels, each from the board's vocabulary.
@@ -605,46 +608,45 @@ func validateSlugIsFileName(slug string) error {
 	return nil
 }
 
-// slugCharacters matches a non-empty run of the characters a new slug may hold.
-var slugCharacters = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-
-// validateSlugNamesBranch returns an error when slug can name no git branch.
-// Such a slug is HEAD, or holds something other than ASCII letters, digits, dashes, dots and underscores.
-// So is one with a start or an end git refuses in a branch name.
-func validateSlugNamesBranch(slug string) error {
-	if slug == "HEAD" {
-		return fmt.Errorf("slug %q is a name git keeps for itself, and git takes no such branch name: pick a slug of letters, digits and dashes", slug)
+// validateSlugNamesRun returns an error when slug does not fit the grammar of the names a run takes from it.
+func validateSlugNamesRun(slug string) error {
+	if agentname.ValidateSlug(slug) == nil {
+		return nil
 	}
-	if !slugCharacters.MatchString(slug) {
-		return fmt.Errorf("slug %q holds something other than ASCII letters, digits, dashes, dots and underscores, and a slug names a git branch and a folder: pick a slug of letters, digits and dashes", slug)
-	}
-	if strings.HasPrefix(slug, "-") || strings.HasPrefix(slug, ".") || strings.HasSuffix(slug, ".") || strings.HasSuffix(slug, ".lock") {
-		return fmt.Errorf("slug %q starts with a dash or a dot, or ends in a dot or \".lock\", and git takes no such branch name: pick a slug of letters, digits and dashes that starts with a letter or digit", slug)
-	}
-	return nil
+	return fmt.Errorf("slug %q does not match %s, and a run names its branch, folder and agents by the slug: pick a slug of %s",
+		slug, agentname.SlugGrammar, agentname.SlugRule)
 }
 
 // ValidateEntrySlug applies the rules every write applies to a new slug, whatever the entry's kind.
-// They are the length limit, the root reservation, the file-name rule and that the slug can name a git branch.
+// They are the length limit, the root reservation, the file-name rule and that the slug can name a run.
 func ValidateEntrySlug(slug string) error {
 	if err := ValidateStoredSlug(slug); err != nil {
 		return err
 	}
-	return validateSlugNamesBranch(slug)
+	return validateSlugNamesRun(slug)
 }
 
-// nonBranchSlugRun matches a run of the characters BranchSlug replaces with one dash.
-var nonBranchSlugRun = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+// unfitSlugRun matches a run of the characters BranchSlug replaces with one dash.
+var unfitSlugRun = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// slugStandIn is what BranchSlug opens a form with that would otherwise open with no letter.
+const slugStandIn = "entry"
 
 // BranchSlug returns slug unchanged when it is a valid new slug.
-// Otherwise it returns a form of slug that a longer new slug can open with.
-// The form holds only ASCII letters, digits, dashes and underscores.
-// It is "entry" when slug holds no letter, digit or underscore.
+// Otherwise it returns a form of slug that a longer new slug can open with, which can be longer than slug.
+// The form starts with a lower-case letter and holds only lower-case ASCII letters, digits and dashes.
 func BranchSlug(slug string) string {
 	if ValidateEntrySlug(slug) == nil {
 		return slug
 	}
-	return cmp.Or(strings.Trim(nonBranchSlugRun.ReplaceAllString(slug, "-"), "-"), "entry")
+	form := strings.Trim(unfitSlugRun.ReplaceAllString(strings.ToLower(slug), "-"), "-")
+	switch {
+	case form == "":
+		return slugStandIn
+	case agentname.ValidateSlug(form) != nil:
+		return slugStandIn + "-" + form
+	}
+	return form
 }
 
 // ValidateStoredSlug applies the length limit, root reservation and file-name rule to the slug of a stored entry.

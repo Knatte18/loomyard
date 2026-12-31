@@ -53,7 +53,7 @@ type createWorld struct {
 }
 
 // newCreateWorld returns a hub owned by here with a grouping project, a beam project owned by there,
-// a task, a note and a done project, acted on from the prime.
+// a task, a note, a done project and a project whose slug names no agent, acted on from the prime.
 func newCreateWorld() *createWorld {
 	return &createWorld{
 		owners: boardengine.Owners{Prime: here, Entries: map[string]boardengine.OwnerEntry{
@@ -63,6 +63,7 @@ func newCreateWorld() *createWorld {
 			"task1":  {IsTask: true},
 			"note1":  {},
 			"old":    {IsProject: true, Done: true},
+			"404-x":  {IsProject: true},
 		}},
 		beams:     map[string]string{},
 		parents:   map[string]string{},
@@ -203,6 +204,7 @@ func TestCreate(t *testing.T) {
 		{name: "NoteRefused", slug: "note1", wantErr: []string{"lym board upsert", "project"}},
 		{name: "TaskRefused", slug: "task1", wantErr: []string{"is a task", "lym board upsert", "lym beam create <that slug>"}},
 		{name: "DoneProjectRefused", slug: "old", wantErr: []string{"done", "new project entry"}},
+		{name: "SlugNoAgentCanTakeRefusedNamingTheRename", slug: "404-x", wantErr: []string{"[a-z][a-z0-9-]*", "lym board rename"}},
 		{name: "BeamOwnedElsewhereRefused", slug: "theirs", wantErr: []string{there, "lym beam create theirs", "lym adopt theirs"}},
 		{
 			name:    "RootOwnedElsewhereRefusedNamingAdoptRoot",

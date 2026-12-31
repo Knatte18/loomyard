@@ -124,7 +124,10 @@ func ValidateShortname(shortname string) error {
 	return nil
 }
 
-// validateDashed checks the slug and role grammar [a-z][a-z0-9-]*;
+// SlugGrammar is the slug grammar, which is the role grammar too, as a pattern a message can print.
+const SlugGrammar = "[a-z][a-z0-9-]*"
+
+// validateDashed checks the slug and role grammar SlugGrammar;
 // kind says which of the two v is, "slug" or "role".
 func validateDashed(kind, v string) error {
 	ok := v != "" && isLower(v[0])
@@ -132,7 +135,7 @@ func validateDashed(kind, v string) error {
 		ok = isLower(v[i]) || isDigit(v[i]) || v[i] == '-'
 	}
 	if !ok {
-		return fmt.Errorf("agent name %s %q is invalid: must match [a-z][a-z0-9-]*", kind, v)
+		return fmt.Errorf("agent name %s %q is invalid: must match %s", kind, v, SlugGrammar)
 	}
 	return nil
 }
@@ -146,6 +149,9 @@ func ValidateRole(role string) error { return validateDashed("role", role) }
 
 // RoleRule states the role grammar in words, for a message that asks a person for a role or refuses one.
 const RoleRule = "lowercase letters, digits and dashes, starting with a letter"
+
+// SlugRule states the slug grammar in words, for a message that refuses a slug.
+const SlugRule = RoleRule
 
 // RoleFromText turns a role a person typed into the role grammar's shape where the text allows it:
 // it lowercases the text and joins its words with a dash, so "My Agent" becomes "my-agent".

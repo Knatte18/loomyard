@@ -34,9 +34,9 @@ func TestWriteSiblings(t *testing.T) {
 	t.Parallel()
 
 	board := []string{"board"}
-	waitsOnD := map[string]any{"depends_on": []string{"D"}}
+	waitsOnD := map[string]any{"depends_on": []string{"d"}}
 	running := "running · Weave"
-	pair := onLabels("X", "Y", []string{"D"}, board)
+	pair := onLabels("x", "y", []string{"d"}, board)
 	touching := func(extra map[string]any, paths ...string) map[string]any {
 		fields := map[string]any{"touches": paths}
 		maps.Copy(fields, extra)
@@ -84,202 +84,202 @@ func TestWriteSiblings(t *testing.T) {
 	}{
 		{
 			name: "set-deps adding a dependency an open sibling waits on",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X", "D"), want: []boardengine.Sibling{pair}, stored: map[string][]string{"X": {"D"}},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x", "d"), want: []boardengine.Sibling{pair}, stored: map[string][]string{"x": {"d"}},
 		},
 		{
 			name: "upsert adding a dependency an open sibling waits on",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  upsert(map[string]any{"slug": "X", "depends_on": []string{"D"}}), want: []boardengine.Sibling{pair},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  upsert(map[string]any{"slug": "x", "depends_on": []string{"d"}}), want: []boardengine.Sibling{pair},
 		},
 		{
 			name: "merge upserting a dependency an open sibling waits on",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  merge(nil, map[string]any{"slug": "X", "depends_on": []string{"D"}}, nil), want: []boardengine.Sibling{pair},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  merge(nil, map[string]any{"slug": "x", "depends_on": []string{"d"}}, nil), want: []boardengine.Sibling{pair},
 		},
 		{
 			name: "promote of a note giving a dependency an open sibling waits on",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, map[string]any{"kind": "note"}), siblingEntry("Y", board, waitsOnD)},
-			act:  promote("X", "D"), want: []boardengine.Sibling{pair}, stored: map[string][]string{"X": {"D"}},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, map[string]any{"kind": "note"}), siblingEntry("y", board, waitsOnD)},
+			act:  promote("x", "d"), want: []boardengine.Sibling{pair}, stored: map[string][]string{"x": {"d"}},
 		},
 		{
 			name: "promote of a note keeping a dependency an open sibling waits on",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, map[string]any{"kind": "note", "depends_on": []string{"D"}}), siblingEntry("Y", board, waitsOnD)},
-			act:  promote("X"), want: []boardengine.Sibling{pair}, stored: map[string][]string{"X": {"D"}},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, map[string]any{"kind": "note", "depends_on": []string{"d"}}), siblingEntry("y", board, waitsOnD)},
+			act:  promote("x"), want: []boardengine.Sibling{pair}, stored: map[string][]string{"x": {"d"}},
 		},
 		{
 			name: "a note waiting on the dependency is no sibling",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"kind": "note", "depends_on": []string{"D"}})},
-			act:  setDeps("X", "D"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"kind": "note", "depends_on": []string{"d"}})},
+			act:  setDeps("x", "d"),
 		},
 		{
 			name: "two siblings come in board order",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y1", board, waitsOnD), siblingEntry("Y2", board, waitsOnD)},
-			act:  setDeps("X", "D"),
-			want: []boardengine.Sibling{onLabels("X", "Y1", []string{"D"}, board), onLabels("X", "Y2", []string{"D"}, board)},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y1", board, waitsOnD), siblingEntry("y2", board, waitsOnD)},
+			act:  setDeps("x", "d"),
+			want: []boardengine.Sibling{onLabels("x", "y1", []string{"d"}, board), onLabels("x", "y2", []string{"d"}, board)},
 		},
 		{
 			name: "touches one under the other make siblings on the narrower path whatever the labels",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", nil, touching(nil, "internal/board")), siblingEntry("Y", []string{"cli"}, touching(waitsOnD, "docs", "internal/board/siblings.go"))},
-			act:  setDeps("X", "D"),
-			want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"D"}, Paths: []string{"internal/board/siblings.go"}}},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", nil, touching(nil, "internal/board")), siblingEntry("y", []string{"cli"}, touching(waitsOnD, "docs", "internal/board/siblings.go"))},
+			act:  setDeps("x", "d"),
+			want: []boardengine.Sibling{{Task: "x", Sibling: "y", Deps: []string{"d"}, Paths: []string{"internal/board/siblings.go"}}},
 		},
 		{
 			name: "touches apart make no sibling though a module label is shared",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")), siblingEntry("Y", board, touching(waitsOnD, "internal/boardcli"))},
-			act:  setDeps("X", "D"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, touching(nil, "internal/board")), siblingEntry("y", board, touching(waitsOnD, "internal/boardcli"))},
+			act:  setDeps("x", "d"),
 		},
 		{
 			name: "one side without touches falls back to the shared module label",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X", "D"),
-			want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"D"}, Labels: board, Unpathed: []string{"Y"}}},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, touching(nil, "internal/board")), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x", "d"),
+			want: []boardengine.Sibling{{Task: "x", Sibling: "y", Deps: []string{"d"}, Labels: board, Unpathed: []string{"y"}}},
 		},
 		{
 			name: "a started run's paths stand over its touches",
 			seed: []map[string]any{
-				siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")),
-				siblingEntry("Y", board, touching(map[string]any{"depends_on": []string{"D"}, "status": running}, "internal/board")),
+				siblingEntry("d", nil, nil), siblingEntry("x", board, touching(nil, "internal/board")),
+				siblingEntry("y", board, touching(map[string]any{"depends_on": []string{"d"}, "status": running}, "internal/board")),
 			},
-			runPaths: map[string][]string{"Y": {"internal/boardcli/cli.go"}},
-			act:      setDeps("X", "D"),
+			runPaths: map[string][]string{"y": {"internal/boardcli/cli.go"}},
+			act:      setDeps("x", "d"),
 		},
 		{
 			name: "a started run that reads no paths keeps its touches",
 			seed: []map[string]any{
-				siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")),
-				siblingEntry("Y", board, touching(map[string]any{"depends_on": []string{"D"}, "status": running}, "internal/board")),
+				siblingEntry("d", nil, nil), siblingEntry("x", board, touching(nil, "internal/board")),
+				siblingEntry("y", board, touching(map[string]any{"depends_on": []string{"d"}, "status": running}, "internal/board")),
 			},
-			act:  setDeps("X", "D"),
-			want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"D"}, Paths: []string{"internal/board"}}},
+			act:  setDeps("x", "d"),
+			want: []boardengine.Sibling{{Task: "x", Sibling: "y", Deps: []string{"d"}, Paths: []string{"internal/board"}}},
 		},
 		{
 			name: "only the type label shared",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", nil, nil), siblingEntry("Y", nil, waitsOnD)},
-			act:  setDeps("X", "D"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", nil, nil), siblingEntry("y", nil, waitsOnD)},
+			act:  setDeps("x", "d"),
 		},
 		{
 			name: "sibling done",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"D"}, "status": "done"})},
-			act:  setDeps("X", "D"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"depends_on": []string{"d"}, "status": "done"})},
+			act:  setDeps("x", "d"),
 		},
 		{
 			name: "sibling abandoned",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"D"}, "status": "abandoned"})},
-			act:  setDeps("X", "D"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"depends_on": []string{"d"}, "status": "abandoned"})},
+			act:  setDeps("x", "d"),
 		},
 		{
 			name: "sibling running",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"D"}, "status": running})},
-			act:  setDeps("X", "D"), want: []boardengine.Sibling{pair},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"depends_on": []string{"d"}, "status": running})},
+			act:  setDeps("x", "d"), want: []boardengine.Sibling{pair},
 		},
 		{
 			name: "written task done",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  upsert(map[string]any{"slug": "X", "depends_on": []string{"D"}, "status": "done"}),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  upsert(map[string]any{"slug": "x", "depends_on": []string{"d"}, "status": "done"}),
 		},
 		{
 			name: "dependency done",
-			seed: []map[string]any{siblingEntry("D", nil, map[string]any{"status": "done"}), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X", "D"),
+			seed: []map[string]any{siblingEntry("d", nil, map[string]any{"status": "done"}), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x", "d"),
 		},
 		{
 			name: "no other task waits on the dependency",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil)},
-			act:  setDeps("X", "D"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil)},
+			act:  setDeps("x", "d"),
 		},
 		{
 			name: "dependency already held and a new one nobody else waits on",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("E", nil, nil), siblingEntry("X", board, waitsOnD), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X", "D", "E"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("e", nil, nil), siblingEntry("x", board, waitsOnD), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x", "d", "e"),
 		},
 		{
 			name: "only the newly added dependency is reported",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("E", nil, nil), siblingEntry("X", board, waitsOnD), siblingEntry("Y", board, map[string]any{"depends_on": []string{"D", "E"}})},
-			act:  setDeps("X", "D", "E"), want: []boardengine.Sibling{onLabels("X", "Y", []string{"E"}, board)},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("e", nil, nil), siblingEntry("x", board, waitsOnD), siblingEntry("y", board, map[string]any{"depends_on": []string{"d", "e"}})},
+			act:  setDeps("x", "d", "e"), want: []boardengine.Sibling{onLabels("x", "y", []string{"e"}, board)},
 		},
 		{
 			name: "upsert without depends_on adding the shared label",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", nil, waitsOnD), siblingEntry("Y", board, waitsOnD)},
-			act:  upsert(map[string]any{"slug": "X", "labels": []string{"bug", "board"}}),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", nil, waitsOnD), siblingEntry("y", board, waitsOnD)},
+			act:  upsert(map[string]any{"slug": "x", "labels": []string{"bug", "board"}}),
 		},
 		{
 			name: "cleared dependency list",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, waitsOnD), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X"),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, waitsOnD), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x"),
 		},
 		{
 			name: "labels as the write left them",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", []string{"cli"}, waitsOnD)},
-			act:  upsert(map[string]any{"slug": "X", "depends_on": []string{"D"}, "labels": []string{"bug", "cli"}}),
-			want: []boardengine.Sibling{onLabels("X", "Y", []string{"D"}, []string{"cli"})},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", []string{"cli"}, waitsOnD)},
+			act:  upsert(map[string]any{"slug": "x", "depends_on": []string{"d"}, "labels": []string{"bug", "cli"}}),
+			want: []boardengine.Sibling{onLabels("x", "y", []string{"d"}, []string{"cli"})},
 		},
 		{
 			name: "batch reports a pair once with both sides' dependencies",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("E", nil, nil), siblingEntry("X", board, nil), siblingEntry("Z", board, map[string]any{"depends_on": []string{"E"}})},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("e", nil, nil), siblingEntry("x", board, nil), siblingEntry("z", board, map[string]any{"depends_on": []string{"e"}})},
 			act: func(b *boardengine.Board) ([]boardengine.Sibling, error) {
 				report, err := b.UpsertTasksBatch([]map[string]any{
-					{"slug": "X", "depends_on": []string{"D", "E"}},
-					{"slug": "Z", "depends_on": []string{"E", "D"}},
+					{"slug": "x", "depends_on": []string{"d", "e"}},
+					{"slug": "z", "depends_on": []string{"e", "d"}},
 				})
 				return report.Siblings, err
 			},
-			want: []boardengine.Sibling{onLabels("X", "Z", []string{"D", "E"}, board)},
+			want: []boardengine.Sibling{onLabels("x", "z", []string{"d", "e"}, board)},
 		},
 		{
 			name: "merge whose set_status marks the written task done",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  merge(nil, map[string]any{"slug": "X", "depends_on": []string{"D"}}, &boardengine.MergeStatusUpdate{Selector: "X", Status: strPtr("done")}),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  merge(nil, map[string]any{"slug": "x", "depends_on": []string{"d"}}, &boardengine.MergeStatusUpdate{Selector: "x", Status: strPtr("done")}),
 		},
 		{
 			name: "merge removing the sibling",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  merge([]string{"Y"}, map[string]any{"slug": "X", "depends_on": []string{"D"}}, nil),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  merge([]string{"y"}, map[string]any{"slug": "x", "depends_on": []string{"d"}}, nil),
 		},
 		{
 			name: "merge folding an entry that already waited on the dependency",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("A", board, waitsOnD), siblingEntry("C", board, waitsOnD)},
-			act:  merge([]string{"A"}, siblingEntry("B", board, waitsOnD), nil),
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("a", board, waitsOnD), siblingEntry("c", board, waitsOnD)},
+			act:  merge([]string{"a"}, siblingEntry("b", board, waitsOnD), nil),
 		},
 		{
 			name: "dependency listed twice",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X", "D", "D"), want: []boardengine.Sibling{pair},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x", "d", "d"), want: []boardengine.Sibling{pair},
 		},
 		{
 			name: "a dependency on a project whose member an open sibling waits on",
-			seed: []map[string]any{siblingEntry("P", nil, map[string]any{"kind": "project"}), siblingEntry("M", nil, map[string]any{"project": "P"}), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"M"}})},
-			act:  setDeps("X", "P"), want: []boardengine.Sibling{onLabels("X", "Y", []string{"P"}, board)},
+			seed: []map[string]any{siblingEntry("p", nil, map[string]any{"kind": "project"}), siblingEntry("m", nil, map[string]any{"project": "p"}), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"depends_on": []string{"m"}})},
+			act:  setDeps("x", "p"), want: []boardengine.Sibling{onLabels("x", "y", []string{"p"}, board)},
 		},
 		{
 			name: "a dependency on a member of a project an open sibling waits on",
-			seed: []map[string]any{siblingEntry("P", nil, map[string]any{"kind": "project"}), siblingEntry("M", nil, map[string]any{"project": "P"}), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"P"}})},
-			act:  setDeps("X", "M"), want: []boardengine.Sibling{onLabels("X", "Y", []string{"M"}, board)},
+			seed: []map[string]any{siblingEntry("p", nil, map[string]any{"kind": "project"}), siblingEntry("m", nil, map[string]any{"project": "p"}), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"depends_on": []string{"p"}})},
+			act:  setDeps("x", "m"), want: []boardengine.Sibling{onLabels("x", "y", []string{"m"}, board)},
 		},
 		{
 			name: "a dependency on a project whose member a sibling waits on is done",
-			seed: []map[string]any{siblingEntry("P", nil, map[string]any{"kind": "project"}), siblingEntry("M", nil, map[string]any{"project": "P", "status": "done"}), siblingEntry("O", nil, map[string]any{"project": "P"}), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"M"}})},
-			act:  setDeps("X", "P"),
+			seed: []map[string]any{siblingEntry("p", nil, map[string]any{"kind": "project"}), siblingEntry("m", nil, map[string]any{"project": "p", "status": "done"}), siblingEntry("o", nil, map[string]any{"project": "p"}), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"depends_on": []string{"m"}})},
+			act:  setDeps("x", "p"),
 		},
 		{
 			name: "a dependency on a project whose every member is done is met and not added",
-			seed: []map[string]any{siblingEntry("P", nil, map[string]any{"kind": "project"}), siblingEntry("M", nil, map[string]any{"project": "P", "status": "done"}), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"P"}})},
-			act:  setDeps("X", "P"),
+			seed: []map[string]any{siblingEntry("p", nil, map[string]any{"kind": "project"}), siblingEntry("m", nil, map[string]any{"project": "p", "status": "done"}), siblingEntry("x", board, nil), siblingEntry("y", board, map[string]any{"depends_on": []string{"p"}})},
+			act:  setDeps("x", "p"),
 		},
 		{
 			name: "note takes a dependency and makes no sibling",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("Y", board, waitsOnD), siblingEntry("N", board, map[string]any{"kind": "note"})},
-			act:  setDeps("N", "D"), stored: map[string][]string{"N": {"D"}},
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("y", board, waitsOnD), siblingEntry("n", board, map[string]any{"kind": "note"})},
+			act:  setDeps("n", "d"), stored: map[string][]string{"n": {"d"}},
 		},
 		{
 			name: "unknown dependency refused",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X", "D", "ghost"), refused: true,
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, nil), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x", "d", "ghost"), refused: true,
 		},
 		{
 			name: "run-locked task refused after the siblings were computed",
-			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, map[string]any{"status": running}), siblingEntry("Y", board, waitsOnD)},
-			act:  setDeps("X", "D"), refused: true, refusedWith: boardengine.ErrRunLocked,
+			seed: []map[string]any{siblingEntry("d", nil, nil), siblingEntry("x", board, map[string]any{"status": running}), siblingEntry("y", board, waitsOnD)},
+			act:  setDeps("x", "d"), refused: true, refusedWith: boardengine.ErrRunLocked,
 		},
 	}
 	for _, tt := range rows {
@@ -345,13 +345,13 @@ func TestTouchesAndLooseLinks(t *testing.T) {
 			want    []string
 			refused bool
 		}{
-			{"CleanedOnceInOrder", siblingEntry("X", nil, map[string]any{"touches": []string{" internal/board/ ", "./docs", "internal/board"}}), []string{"internal/board", "docs"}, false},
-			{"EmptyListStoresNone", siblingEntry("X", nil, map[string]any{"touches": []string{}}), nil, false},
-			{"AbsoluteRefused", siblingEntry("X", nil, map[string]any{"touches": []string{"/etc"}}), nil, true},
-			{"ClimbingRefused", siblingEntry("X", nil, map[string]any{"touches": []string{"internal/../../x"}}), nil, true},
-			{"BackslashRefused", siblingEntry("X", nil, map[string]any{"touches": []string{`internal\board`}}), nil, true},
-			{"EmptyPathRefused", siblingEntry("X", nil, map[string]any{"touches": []string{" "}}), nil, true},
-			{"ProjectRefused", map[string]any{"slug": "P", "title": "P", "kind": "project", "labels": []string{"bug"}, "touches": []string{"internal/board"}}, nil, true},
+			{"CleanedOnceInOrder", siblingEntry("x", nil, map[string]any{"touches": []string{" internal/board/ ", "./docs", "internal/board"}}), []string{"internal/board", "docs"}, false},
+			{"EmptyListStoresNone", siblingEntry("x", nil, map[string]any{"touches": []string{}}), nil, false},
+			{"AbsoluteRefused", siblingEntry("x", nil, map[string]any{"touches": []string{"/etc"}}), nil, true},
+			{"ClimbingRefused", siblingEntry("x", nil, map[string]any{"touches": []string{"internal/../../x"}}), nil, true},
+			{"BackslashRefused", siblingEntry("x", nil, map[string]any{"touches": []string{`internal\board`}}), nil, true},
+			{"EmptyPathRefused", siblingEntry("x", nil, map[string]any{"touches": []string{" "}}), nil, true},
+			{"ProjectRefused", map[string]any{"slug": "p", "title": "p", "kind": "project", "labels": []string{"bug"}, "touches": []string{"internal/board"}}, nil, true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -480,9 +480,9 @@ func TestTouchesAndLooseLinks(t *testing.T) {
 		seed := boardengine.New(config)
 		for _, fields := range []map[string]any{
 			siblingEntry("base", nil, map[string]any{"touches": []string{"internal/board"}}),
-			siblingEntry("P", nil, map[string]any{"kind": "project"}),
-			siblingEntry("mid", nil, map[string]any{"project": "P", "depends_on": []string{"base"}}),
-			siblingEntry("top", nil, map[string]any{"touches": []string{"internal/board"}, "depends_on": []string{"P"}}),
+			siblingEntry("p", nil, map[string]any{"kind": "project"}),
+			siblingEntry("mid", nil, map[string]any{"project": "p", "depends_on": []string{"base"}}),
+			siblingEntry("top", nil, map[string]any{"touches": []string{"internal/board"}, "depends_on": []string{"p"}}),
 		} {
 			if _, err := seed.UpsertTask(fields); err != nil {
 				t.Fatalf("seed %v: %v", fields["slug"], err)

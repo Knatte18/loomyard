@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -51,6 +52,9 @@ type startGuard struct {
 	// Project reads whether the slug's board entry is a project, and whether its beam flag is set.
 	// A nil Project reads every entry as a task.
 	Project func() (project, beam bool, err error)
+	// Claimed reports whether the slug's board entry holds a run status.
+	// A nil Claimed reads every entry as unclaimed.
+	Claimed func() (bool, error)
 	// PairMark reads the origin record of the slug's local pair.
 	// found is false when the pair has no readable record; marked says whether it carries the beam mark.
 	PairMark func() (marked, found bool, err error)
@@ -125,6 +129,15 @@ func hubStartGuard(location *lymcwd.Location, slug string) startGuard {
 			}
 			entry := owners.Entries[slug]
 			return entry.IsProject, entry.Beam, nil
+		},
+		Claimed: func() (bool, error) {
+			tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(location.HubPath))
+			if err != nil {
+				return false, err
+			}
+			return slices.ContainsFunc(tasks, func(task boardengine.Task) bool {
+				return task.Slug == slug && boardengine.IsRunStatus(task.Status)
+			}), nil
 		},
 		PairMark: func() (bool, bool, error) {
 			origin, found, err := fabricengine.ReadOriginFor(location, slug)
@@ -324,8 +337,82 @@ func raddleStartRefusal(entry boardengine.Task, recordStored bool, store boarden
 	return startRefusal{fmt.Sprintf("the raddle store holds %s as a slug of the Sketch %s, so a run of %s would collide with what that Sketch filed; way forward: run `lym board rename %s %s`, then `lym batten run %s`", slug, held.Sketch, slug, slug, free, free)}
 }
 
+// renameBar is what keeps the board from renaming an entry.
+type renameBar int
+
+const (
+	// renameFree is an entry the board renames.
+	renameFree renameBar = iota
+	// renameBarredByClaim is an entry that holds a run status.
+	renameBarredByClaim
+	// renameBarredByBeam is a beam project, which takes no rename.
+	renameBarredByBeam
+)
+
+// slugStartRefusal refuses the start of an entry whose slug the agents of a run cannot take in their names.
+// The refusal names the way forward that bar leaves open.
+// It returns nil for any other slug.
+func slugStartRefusal(slug string, bar renameBar) error {
+	if agentname.ValidateSlug(slug) == nil {
+		return nil
+	}
+	rename := fmt.Sprintf("rename the entry with `lym board rename '{\"slug\":\"%s\",\"to\":\"<new-slug>\"}'` to a slug of %s", slug, agentname.SlugRule)
+	var wayForward string
+	switch bar {
+	case renameBarredByBeam:
+		wayForward = fmt.Sprintf("a beam takes no rename, so make a new project entry under a slug of %s with "+
+			"`lym board upsert '{\"slug\":\"<new-slug>\",\"kind\":\"project\",\"title\":\"<title>\",\"labels\":[\"<type-label>\"]}'`, then run `lym beam create <new-slug>`", agentname.SlugRule)
+	case renameBarredByClaim:
+		wayForward = fmt.Sprintf("an earlier run claimed the entry, so end and remove that run with `lym batten cancel %s --remove`; "+
+			"then %s, release it with `%s`, and run `lym batten run <new-slug>`", slug, rename, releaseCommandText("<new-slug>"))
+	default:
+		wayForward = rename + ", then run `lym batten run <new-slug>`"
+	}
+	return startRefusal{fmt.Sprintf("the slug %s does not match %s, and a run names its agents by the slug, so none can start on it; way forward: %s",
+		slug, agentname.SlugGrammar, wayForward)}
+}
+
+// refuseUnfitSlug refuses a start of slug when the agents of a run cannot take it in their names.
+// atWorktreeCreate reports a run that stopped at Worktree-Create with no task worktree, which holds its board entry.
+func (g startGuard) refuseUnfitSlug(slug, rerun string, atWorktreeCreate bool) error {
+	if agentname.ValidateSlug(slug) == nil {
+		return nil
+	}
+	bar, err := g.renameBarOf(atWorktreeCreate)
+	if err != nil {
+		return probeRefusal("the board entry", slug, rerun, err)
+	}
+	return slugStartRefusal(slug, bar)
+}
+
+// renameBarOf returns what keeps the board from renaming the guarded entry.
+// atWorktreeCreate reports a run that holds the entry from Worktree-Create.
+func (g startGuard) renameBarOf(atWorktreeCreate bool) (renameBar, error) {
+	if g.Project != nil {
+		project, beam, err := g.Project()
+		if err != nil {
+			return renameFree, err
+		}
+		if project && beam {
+			return renameBarredByBeam, nil
+		}
+	}
+	claimed := atWorktreeCreate
+	if !claimed && g.Claimed != nil {
+		var err error
+		if claimed, err = g.Claimed(); err != nil {
+			return renameFree, err
+		}
+	}
+	if claimed {
+		return renameBarredByClaim, nil
+	}
+	return renameFree, nil
+}
+
 // refuse judges verb's start or resume of slug.
 // An unfinished cancel intent in batten's record, or a held cancel lock, refuses run, step and goto.
+// A run or step that has no task worktree yet refuses a slug that a run's agents cannot take in their names.
 // A run or step of a task whose pair carries the beam mark refuses, with or without a status file.
 // Only a stopped promote leaves the mark behind.
 // A run whose work reached its parent passes that check, since a cancel refuses it and only the run finishes it.
@@ -365,6 +452,13 @@ func (g startGuard) refuse(slug, verb string, status shedengine.Status, found, t
 	}
 	if verb != "run" && verb != "step" {
 		return nil
+	}
+
+	atWorktreeCreate := found && status.CurrentProducer == battenrecipe.NameWorktreeCreate && !taskWorktreePresent
+	if !found || atWorktreeCreate {
+		if err := g.refuseUnfitSlug(slug, rerun, atWorktreeCreate); err != nil {
+			return err
+		}
 	}
 
 	if g.Promoted != nil {
@@ -434,7 +528,6 @@ func (g startGuard) refuse(slug, verb string, status shedengine.Status, found, t
 		}
 	}
 
-	atWorktreeCreate := found && status.CurrentProducer == battenrecipe.NameWorktreeCreate && !taskWorktreePresent
 	if (!found || atWorktreeCreate) && g.SourceDirty != nil {
 		fromPrime, err := g.forksFromPrime()
 		if err != nil {

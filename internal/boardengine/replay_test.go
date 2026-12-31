@@ -794,18 +794,48 @@ func TestFabricReplay(t *testing.T) {
 			wantEntries: map[string]string{"b": "B2", "x": "x"},
 		},
 		{
-			name:        "AddedEntryTakesOriginsNextIDAndAFreeHandle",
-			base:        []Task{replayEntry("a")},
-			origin:      []Task{replayEntry("a"), replayEntry("b", withHandle("T2"))},
-			parent:      []Task{replayEntry("a")},
-			commit:      []Task{replayEntry("a"), replayEntry("c", withHandle("T2"))},
-			wantEntries: map[string]string{"a": "a", "b": "b", "c": "c"},
+			name:        "AddedEntryTakesOriginsNextIDAndANewHandle",
+			base:        []Task{replayEntry("a", withHandle("T1"))},
+			origin:      []Task{replayEntry("a", withHandle("T1")), replayEntry("b", withHandle("T2"))},
+			parent:      []Task{replayEntry("a", withHandle("T1"))},
+			commit:      []Task{replayEntry("a", withHandle("T1")), replayEntry("c", withHandle("T2")), replayEntry("d", withHandle("T7"))},
+			wantEntries: map[string]string{"a": "a", "b": "b", "c": "c", "d": "d"},
 			check: func(t *testing.T, _ string, got map[string]Task) {
 				if got["c"].ID != 2 {
 					t.Errorf("added entry id = %d; want 2, origin's next", got["c"].ID)
 				}
-				if got["b"].Handle != "T2" || got["c"].Handle != "T3" {
-					t.Errorf("handles b %q, c %q; want origin's T2 kept and the added entry on T3, free on origin", got["b"].Handle, got["c"].Handle)
+				if got["b"].Handle != "T2" || got["c"].Handle != "T8" || got["d"].Handle != "T7" {
+					t.Errorf("handles b %q, c %q, d %q; want origin's T2 kept, T7 kept as origin never gave it out, and c on the next, T8",
+						got["b"].Handle, got["c"].Handle, got["d"].Handle)
+				}
+			},
+		},
+		{
+			name:        "AMergedEntryIsFoundByTheHandleItTookOver",
+			base:        []Task{replayEntry("a", withHandle("T1")), replayEntry("b", withHandle("T2"))},
+			origin:      []Task{replayEntry("a", withHandle("T1")), replayEntry("b", withHandle("T3")), replayEntry("c", withHandle("T4"), func(task *Task) { task.FormerHandles = []string{"T2"} })},
+			parent:      []Task{replayEntry("a", withHandle("T1")), replayEntry("b", withHandle("T2"))},
+			commit:      []Task{replayEntry("a", withHandle("T1"), func(task *Task) { task.FormerHandles = []string{"T2"} })},
+			wantEntries: map[string]string{"a": "a", "b": "", "c": "c"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["a"].Handle != "T1" || !slices.Equal(got["a"].FormerHandles, []string{"T3"}) {
+					t.Errorf("a has handle %q and former handles %v; want T1 and [T3], origin's handle of b", got["a"].Handle, got["a"].FormerHandles)
+				}
+				if !slices.Equal(got["c"].FormerHandles, []string{"T2"}) {
+					t.Errorf("former handles of c = %v; want [T2] kept", got["c"].FormerHandles)
+				}
+			},
+		},
+		{
+			name:        "ARenamedEntryKeepsTheHandlesOriginHeldItUnder",
+			base:        []Task{replayEntry("t", withHandle("T2"), func(task *Task) { task.FormerHandles = []string{"T1"} })},
+			origin:      []Task{replayEntry("t", withHandle("T2"), func(task *Task) { task.FormerHandles = []string{"T1"} })},
+			parent:      []Task{replayEntry("t", withHandle("T2"), func(task *Task) { task.FormerHandles = []string{"T1"} })},
+			commit:      []Task{replayEntry("u", withTitle("t"), withHandle("T2"), func(task *Task) { task.FormerHandles = []string{"T1"} })},
+			wantEntries: map[string]string{"t": "", "u": "t"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["u"].Handle != "T2" || !slices.Equal(got["u"].FormerHandles, []string{"T1"}) {
+					t.Errorf("u has handle %q and former handles %v; want T2 and [T1]", got["u"].Handle, got["u"].FormerHandles)
 				}
 			},
 		},

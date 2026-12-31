@@ -206,7 +206,7 @@ func (b *Board) changeProject(selector any, change func(project *Task) error) (T
 	result, renderWarning, err := own.boardCriticalSection(func(store *Store) (any, error) {
 		index, found := store.index(selector)
 		if !found {
-			return nil, fmt.Errorf("%w: %v", ErrTaskNotFound, selector)
+			return nil, store.notFoundError(selector)
 		}
 		project := &store.tasks[index]
 		if project.Kind != KindProject {

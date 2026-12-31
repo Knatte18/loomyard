@@ -141,7 +141,7 @@ func (b *Board) MoveInQueue(selector any, place QueuePlace) ([]QueueSlot, string
 		}
 		moved, found := store.GetTask(selector)
 		if !found {
-			return nil, fmt.Errorf("no entry %v: check the slug, id or handle with lym board list", selector)
+			return nil, store.notFoundErrorWithListHint(selector)
 		}
 		if err := checkMovable(moved); err != nil {
 			return nil, err
@@ -223,7 +223,7 @@ func moveTarget(store *Store, rest []Task, moved Task, place QueuePlace) (int, e
 	}
 	anchor, found := store.GetTask(place.Anchor)
 	if !found {
-		return 0, fmt.Errorf("no anchor entry %v: check the slug, id or handle with lym board list", place.Anchor)
+		return 0, fmt.Errorf("no anchor entry: %w", store.notFoundErrorWithListHint(place.Anchor))
 	}
 	if anchor.Slug == moved.Slug {
 		return 0, fmt.Errorf("entry %q cannot be moved next to itself: name another task of its queue, or \"to\" first or last", moved.Slug)

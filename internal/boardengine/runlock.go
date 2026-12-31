@@ -294,7 +294,7 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // Nor are RecordBodySHA256, AheadOf, Parked, MotifReason, OperatorRelease and the facts of an action's last run.
 // Nor are OperatorReleaseCommit and ActionRunnerDeaths.
 // Nor are Evaluation, Budget, EndPullRequest, GoalNeed and the facts of an approved goal.
-// Nor are Followup, FollowupWritten, FollowupStub, FollowupOff and Dossiers.
+// Nor are Followup, FollowupWritten, FollowupStub, FollowupOff, Dossiers and FormerHandles.
 // A change to any of these fields is no scope change, so a run-held entry takes it.
 // Unknown is never compared either, since this binary cannot change a kept key.
 func scopeChanged(before, now Task, removedDone map[string]bool) bool {
@@ -356,6 +356,7 @@ func cloneSettingsValue(value any) any {
 func cloneTasks(tasks []Task) []Task {
 	cloned := make([]Task, len(tasks))
 	for i, task := range tasks {
+		task.FormerHandles = slices.Clone(task.FormerHandles)
 		task.Labels = slices.Clone(task.Labels)
 		task.Issues = slices.Clone(task.Issues)
 		task.DependsOn = slices.Clone(task.DependsOn)

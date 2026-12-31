@@ -97,40 +97,43 @@ func handleLetter(t Task, vocab *Vocabulary) (string, bool) {
 	return "", false
 }
 
-// assignHandles gives a new handle to each entry of tasks that needs one.
+// formerHandlesKey is the board.json key of Task.FormerHandles.
+const formerHandlesKey = "former_handles"
+
+// assignHandles gives a new handle to each entry of the store that needs one.
 // An entry needs one when its handle is missing, of another letter, or held by an entry of lower id.
-// It changes tasks in place. The entries that need one are taken in id order,
-// and each gets the lowest number of its letter that no other entry holds.
+// The entries that need one are taken in id order,
+// and each gets the number after the highest its letter ever had.
+// An entry whose handle is replaced by one of another letter keeps the old one among its former handles.
 // Every other entry keeps its handle, except that an entry whose letter cannot be decided
 // loses its handle when an entry of lower id already holds it.
-// The stored handle of an entry whose letter cannot be decided still counts as in use.
-func assignHandles(tasks []Task, vocab *Vocabulary) {
-	order := make([]int, len(tasks))
+// A handle leads to one entry afterwards: a former handle that another entry holds is dropped.
+func (s *Store) assignHandles() {
+	order := make([]int, len(s.tasks))
 	for i := range order {
 		order[i] = i
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return tasks[a].ID - tasks[b].ID })
+	slices.SortStableFunc(order, func(a, b int) int { return s.tasks[a].ID - s.tasks[b].ID })
+	s.raiseHandleMarks()
 
-	inUse := map[string]map[int]bool{}
+	claimed := map[string]bool{}
 	claim := func(letter string, number int) bool {
-		if inUse[letter] == nil {
-			inUse[letter] = map[int]bool{}
-		}
-		if inUse[letter][number] {
+		handle := letter + strconv.Itoa(number)
+		if claimed[handle] {
 			return false
 		}
-		inUse[letter][number] = true
+		claimed[handle] = true
 		return true
 	}
 
 	var pending []int
 	for _, i := range order {
-		letter, decided := handleLetter(tasks[i], vocab)
-		stored, number, parsed := ParseHandle(tasks[i].Handle)
+		letter, decided := handleLetter(s.tasks[i], s.vocab)
+		stored, number, parsed := ParseHandle(s.tasks[i].Handle)
 		switch {
 		case !decided:
 			if parsed && !claim(stored, number) {
-				tasks[i].Handle = ""
+				s.tasks[i].Handle = ""
 			}
 		case parsed && stored == letter && claim(letter, number):
 		default:
@@ -138,13 +141,85 @@ func assignHandles(tasks []Task, vocab *Vocabulary) {
 		}
 	}
 	for _, i := range pending {
-		letter, _ := handleLetter(tasks[i], vocab)
-		number := 1
-		for !claim(letter, number) {
-			number++
+		letter, _ := handleLetter(s.tasks[i], s.vocab)
+		if stored, _, parsed := ParseHandle(s.tasks[i].Handle); parsed && stored != letter {
+			s.tasks[i].FormerHandles = append(slices.Clone(s.tasks[i].FormerHandles), s.tasks[i].Handle)
 		}
-		tasks[i].Handle = letter + strconv.Itoa(number)
+		s.handleMarks[letter]++
+		s.tasks[i].Handle = letter + strconv.Itoa(s.handleMarks[letter])
+		claim(letter, s.handleMarks[letter])
 	}
+	for _, i := range order {
+		s.tasks[i].FormerHandles = slices.DeleteFunc(slices.Clone(s.tasks[i].FormerHandles), func(former string) bool {
+			letter, number, parsed := ParseHandle(former)
+			return !parsed || !claim(letter, number)
+		})
+	}
+}
+
+// raiseHandleMarks raises each letter's mark to the highest number an entry of the store holds or held under it.
+func (s *Store) raiseHandleMarks() {
+	if s.handleMarks == nil {
+		s.handleMarks = map[string]int{}
+	}
+	for _, task := range s.tasks {
+		for _, handle := range append([]string{task.Handle}, task.FormerHandles...) {
+			if letter, number, parsed := ParseHandle(handle); parsed {
+				s.handleMarks[letter] = max(s.handleMarks[letter], number)
+			}
+		}
+	}
+}
+
+// gaveOut reports whether the store may have given handle to an entry already.
+// It is true for an empty handle and one of another shape too.
+func (s *Store) gaveOut(handle string) bool {
+	letter, number, parsed := ParseHandle(handle)
+	return !parsed || number <= s.handleMarks[letter]
+}
+
+// formerHolder returns the entry that held the handle selector names before it got its present one.
+// A selector that is no Handle matches none.
+func (s *Store) formerHolder(selector any) (Task, bool) {
+	handle, isHandle := selector.(Handle)
+	if !isHandle {
+		return Task{}, false
+	}
+	letter, number, parsed := ParseHandle(string(handle))
+	if !parsed {
+		return Task{}, false
+	}
+	named := letter + strconv.Itoa(number)
+	for _, task := range s.tasks {
+		if slices.Contains(task.FormerHandles, named) {
+			return task, true
+		}
+	}
+	return Task{}, false
+}
+
+// notFoundError returns the refusal of a write whose selector names no entry; it wraps ErrTaskNotFound.
+// For a handle an entry held before, it names the entry's slug, and its present handle when it has one.
+func (s *Store) notFoundError(selector any) error {
+	moved, held := s.formerHolder(selector)
+	switch {
+	case !held:
+		return fmt.Errorf("%w: %v", ErrTaskNotFound, selector)
+	case moved.Handle == "":
+		return fmt.Errorf("%w: %v: that handle's entry is now %q; way forward: name it by that slug",
+			ErrTaskNotFound, selector, moved.Slug)
+	}
+	return fmt.Errorf("%w: %v: that entry's handle is now %s; way forward: name it by that handle or its slug %q",
+		ErrTaskNotFound, selector, moved.Handle, moved.Slug)
+}
+
+// notFoundErrorWithListHint returns the refusal of a write whose selector names no entry.
+// A selector that is no handle an entry held before gets a hint to list the board.
+func (s *Store) notFoundErrorWithListHint(selector any) error {
+	if _, held := s.formerHolder(selector); held {
+		return s.notFoundError(selector)
+	}
+	return fmt.Errorf("%w: check the slug, id or handle with lym board list", s.notFoundError(selector))
 }
 
 // handleTitleSeparator joins an entry's handle to the name it opens in a title.
