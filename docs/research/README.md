@@ -21,6 +21,7 @@ Some reports name a deleted report, or the commit that last held their own data.
 - The newest report under `retro/` is kept until a later retro lands, as `acted-on` once it is finished,
   since `lym retro` reads from its directory name where the next retro starts.
   The landing that brings the later retro deletes it if it is finished.
+  A `retro-named-` report covers runs picked by name and is neither: the next retro does not start from it.
 - An `acted-on` study is kept only when code, a test, a prompt or a rule relies on a fact it alone states,
   or when the operator asked to keep it.
 

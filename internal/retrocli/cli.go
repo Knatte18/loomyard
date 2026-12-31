@@ -51,18 +51,20 @@ func Command() *cobra.Command {
 		Long: fmt.Sprintf(`Can be used to learn from finished work what agents should be told or given differently.
 
 retro files one darn task that audits landed runs, and releases it.
-With no slug it covers the runs landed since the last retro: the newest stamp
+With no slug it covers every run landed since the last retro: the newest stamp
 among the report directories under %[1]s and the retro tasks on
 the board. With no earlier retro it covers the last %[2]d days. Named slugs
-cover exactly those runs, each landed within the last %[3]d days.
+cover exactly those runs, each landed within the last %[3]d days, and do not
+move the start of the next retro. unknown_landings in the output counts the
+landings of that time whose run is unknown, which no retro covers.
 
-The task's writer runs the scripts under %[4]s over the runs' records
-and transcripts, reads what the figures point at, and writes a stamped report
-of proposals, most severe first, under %[1]s. It files nothing
-on the board.
+The task's writer runs the scripts under %[4]s over the records and
+transcripts of every run covered. It then reads a sample of at most --max-runs
+runs closely, those that stand out in the figures and a few ordinary ones, and
+writes a stamped report of proposals, most severe first, under
+%[1]s. It files nothing on the board.
 
 --since and --until bound the window and are not taken with slugs.
-Past --max-runs the oldest runs are kept and the next retro starts after them.
 
 It runs from the hub's prime worktree only.`,
 			retroengine.ReportDirRel, int(retroengine.DefaultWindow.Hours()/24), int(retroengine.NamedLookback.Hours()/24),
@@ -78,7 +80,7 @@ It runs from the hub's prime worktree only.`,
 	}
 	cmd.Flags().StringVar(&since, "since", "", "UTC date (YYYY-MM-DD) after which a run is covered, in place of the last retro")
 	cmd.Flags().StringVar(&until, "until", "", "UTC date (YYYY-MM-DD) up to which a run is covered (default: now)")
-	cmd.Flags().IntVar(&maxRuns, "max-runs", retroengine.DefaultMaxRuns, "the most runs one retro covers; at least 1")
+	cmd.Flags().IntVar(&maxRuns, "max-runs", retroengine.DefaultMaxRuns, "the most runs the retro's writer reads closely; at least 1; the figures cover every run")
 	return cmd
 }
 
@@ -150,16 +152,17 @@ func fileRetro(ctx context.Context, out io.Writer, window retroengine.Window) in
 		return output.Err(out, err.Error())
 	}
 	err = verb.File(location, task,
-		"a retro ending now can be filed again a second later; a retro ending at a landing needs a different set of runs, or --since and --until")
+		"a retro ending now can be filed again a second later; a retro with --until needs another --until; a retro of named runs needs a different newest run, or --since and --until in place of names")
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
 	return output.Ok(out, map[string]any{
-		"slug":       plan.Slug,
-		"runs":       plan.Slugs(),
-		"from":       plan.From.UTC().Format(time.RFC3339),
-		"until":      plan.Until.UTC().Format(time.RFC3339),
-		"report_dir": plan.ReportDir(),
+		"slug":             plan.Slug,
+		"runs":             plan.Slugs(),
+		"unknown_landings": plan.UnknownLandings,
+		"from":             plan.From.UTC().Format(time.RFC3339),
+		"until":            plan.Until.UTC().Format(time.RFC3339),
+		"report_dir":       plan.ReportDir(),
 	})
 }
 
@@ -180,7 +183,7 @@ func reportDirNames(dir string) ([]string, error) {
 }
 
 // landedRuns returns the runs landed on the prime's parent branch from since on, each with its landing commit's time.
-// A landing no finished run claims is left out.
+// A landing no finished run claims has an empty slug.
 func landedRuns(location *lymcwd.Location, since time.Time) ([]retroengine.Run, error) {
 	geometry, err := reportcli.PrimeGeometry(location)
 	if err != nil {
@@ -194,11 +197,9 @@ func landedRuns(location *lymcwd.Location, since time.Time) ([]retroengine.Run, 
 	if err != nil {
 		return nil, err
 	}
-	var runs []retroengine.Run
-	for _, landing := range report.Landings {
-		if landing.Slug != "" {
-			runs = append(runs, retroengine.Run{Slug: landing.Slug, Landed: landing.Committed})
-		}
+	runs := make([]retroengine.Run, len(report.Landings))
+	for i, landing := range report.Landings {
+		runs[i] = retroengine.Run{Slug: landing.Slug, Landed: landing.Committed}
 	}
 	return runs, nil
 }

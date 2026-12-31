@@ -33,6 +33,7 @@ func TestLastRetro(t *testing.T) {
 		{"no names", nil, time.Time{}, false},
 		{"no retro form among the names", []string{"lym-retro", "retro-notes", "retro-2026-11-16"}, time.Time{}, false},
 		{"the newest stamp wins over older and foreign names", []string{"retro-20261110-090000", "board-task", "retro-20261116-140550", "retro-20261112-235959"}, at(14, 5, 50), true},
+		{"a newer retro of named runs does not count", []string{"retro-20261116-140550", "retro-named-20261120-090000"}, at(14, 5, 50), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -56,12 +57,12 @@ func TestSelect(t *testing.T) {
 		{Slug: "relanded", Landed: at(9, 0, 0)},
 		{Slug: "relanded", Landed: at(12, 0, 0)},
 		{Slug: "late", Landed: at(15, 0, 0)},
+		// A landing whose run is unknown.
+		{Landed: at(10, 30, 0)},
 	}
 	now := at(14, 0, 0)
 	tests := []struct {
-		name string
-		// landed replaces the shared landings when set.
-		landed   []retroengine.Run
+		name     string
 		last     time.Time
 		hasLast  bool
 		window   retroengine.Window
@@ -73,13 +74,13 @@ func TestSelect(t *testing.T) {
 			last:    at(9, 30, 0),
 			hasLast: true,
 			window:  retroengine.Window{Now: now, MaxRuns: 10},
-			want: retroengine.Plan{Slug: "retro-20261116-140000", From: at(9, 30, 0), Until: now,
+			want: retroengine.Plan{Slug: "retro-20261116-140000", From: at(9, 30, 0), Until: now, CloseRuns: 3, UnknownLandings: 1,
 				Runs: []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(11, 0, 0)}, {Slug: "relanded", Landed: at(12, 0, 0)}}},
 		},
 		{
 			name:   "with no earlier retro, the default window before now",
 			window: retroengine.Window{Now: at(14, 0, 0).Add(retroengine.DefaultWindow - 5*time.Hour), MaxRuns: 10},
-			want: retroengine.Plan{Slug: "retro-20261123-090000", From: at(9, 0, 0), Until: at(14, 0, 0).Add(retroengine.DefaultWindow - 5*time.Hour),
+			want: retroengine.Plan{Slug: "retro-20261123-090000", From: at(9, 0, 0), Until: at(14, 0, 0).Add(retroengine.DefaultWindow - 5*time.Hour), CloseRuns: 4, UnknownLandings: 1,
 				Runs: []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(11, 0, 0)}, {Slug: "relanded", Landed: at(12, 0, 0)}, {Slug: "late", Landed: at(15, 0, 0)}}},
 		},
 		{
@@ -87,63 +88,29 @@ func TestSelect(t *testing.T) {
 			last:    at(11, 30, 0),
 			hasLast: true,
 			window:  retroengine.Window{Since: at(7, 0, 0), Until: at(10, 0, 0), Now: now, MaxRuns: 10},
-			want: retroengine.Plan{Slug: "retro-20261116-100000", From: at(7, 0, 0), Until: at(10, 0, 0),
+			want: retroengine.Plan{Slug: "retro-20261116-100000", From: at(7, 0, 0), Until: at(10, 0, 0), CloseRuns: 2,
 				Runs: []retroengine.Run{{Slug: "old", Landed: at(8, 0, 0)}, {Slug: "a", Landed: at(10, 0, 0)}}},
 		},
 		{
-			name:    "past the cap the oldest runs are kept and the window ends at the last kept landing",
+			name:    "the cap bounds the runs read closely and leaves no run of the window out",
 			last:    at(7, 0, 0),
 			hasLast: true,
 			window:  retroengine.Window{Now: now, MaxRuns: 2},
-			want: retroengine.Plan{Slug: "retro-20261116-100000", From: at(7, 0, 0), Until: at(10, 0, 0),
-				Runs: []retroengine.Run{{Slug: "old", Landed: at(8, 0, 0)}, {Slug: "a", Landed: at(10, 0, 0)}}},
+			want: retroengine.Plan{Slug: "retro-20261116-140000", From: at(7, 0, 0), Until: now, CloseRuns: 2, UnknownLandings: 1,
+				Runs: []retroengine.Run{{Slug: "old", Landed: at(8, 0, 0)}, {Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(11, 0, 0)}, {Slug: "relanded", Landed: at(12, 0, 0)}}},
 		},
 		{
-			name: "a cap between runs landed in one second leaves that second to the next retro",
-			landed: []retroengine.Run{
-				{Slug: "x", Landed: at(8, 0, 0)}, {Slug: "y", Landed: at(10, 0, 0)}, {Slug: "z", Landed: at(10, 0, 0)}, {Slug: "w", Landed: at(11, 0, 0)},
-			},
-			last:    at(7, 0, 0),
-			hasLast: true,
-			window:  retroengine.Window{Now: now, MaxRuns: 2},
-			want: retroengine.Plan{Slug: "retro-20261116-080000", From: at(7, 0, 0), Until: at(8, 0, 0),
-				Runs: []retroengine.Run{{Slug: "x", Landed: at(8, 0, 0)}}},
-		},
-		{
-			name:    "a cap inside the oldest landing's second keeps that whole second",
-			landed:  []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(10, 0, 0)}, {Slug: "c", Landed: at(10, 0, 0)}, {Slug: "d", Landed: at(11, 0, 0)}},
-			last:    at(7, 0, 0),
-			hasLast: true,
-			window:  retroengine.Window{Now: now, MaxRuns: 2},
-			want: retroengine.Plan{Slug: "retro-20261116-100000", From: at(7, 0, 0), Until: at(10, 0, 0),
-				Runs: []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(10, 0, 0)}, {Slug: "c", Landed: at(10, 0, 0)}}},
-		},
-		{
-			name:    "a cap inside a second that holds every run keeps them all",
-			landed:  []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(10, 0, 0)}},
-			last:    at(7, 0, 0),
-			hasLast: true,
-			window:  retroengine.Window{Now: now, MaxRuns: 1},
-			want: retroengine.Plan{Slug: "retro-20261116-100000", From: at(7, 0, 0), Until: at(10, 0, 0),
-				Runs: []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(10, 0, 0)}}},
-		},
-		{
-			name:    "named runs are covered exactly, whatever the last retro, from just before the oldest landing",
+			name:    "named runs are covered exactly, whatever the last retro and the cap, from just before the oldest landing",
 			last:    at(13, 0, 0),
 			hasLast: true,
-			window:  retroengine.Window{Slugs: []string{"late", "old", "late"}, Now: now, MaxRuns: 2},
-			want: retroengine.Plan{Slug: "retro-20261116-150000", From: at(7, 59, 59), Until: at(15, 0, 0),
+			window:  retroengine.Window{Slugs: []string{"late", "old", "late"}, Now: now, MaxRuns: 1},
+			want: retroengine.Plan{Slug: "retro-named-20261116-150000", From: at(7, 59, 59), Until: at(15, 0, 0), CloseRuns: 1, UnknownLandings: 1,
 				Runs: []retroengine.Run{{Slug: "old", Landed: at(8, 0, 0)}, {Slug: "late", Landed: at(15, 0, 0)}}},
 		},
 		{
 			name:     "a named run with no landing within the lookback is refused with the lookback's start",
 			window:   retroengine.Window{Slugs: []string{"a", "never-landed"}, Now: now, MaxRuns: 10},
-			wantErrs: []string{`"never-landed"`, "within the last 60 days", "since 2026-09-17T14:00:00Z", "--since and --until"},
-		},
-		{
-			name:     "more named runs than the cap are refused",
-			window:   retroengine.Window{Slugs: []string{"a", "b", "old"}, Now: now, MaxRuns: 2},
-			wantErrs: []string{"3 runs named", "cap of 2", "--max-runs"},
+			wantErrs: []string{`"never-landed"`, "within the last 60 days", "since 2026-09-17T14:00:00Z", "1 landings", "--since and --until"},
 		},
 		{
 			name:     "a window with no landed run is refused",
@@ -156,11 +123,7 @@ func TestSelect(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			runs := landed
-			if tt.landed != nil {
-				runs = tt.landed
-			}
-			got, err := retroengine.Select(runs, tt.last, tt.hasLast, tt.window)
+			got, err := retroengine.Select(landed, tt.last, tt.hasLast, tt.window)
 			if len(tt.wantErrs) > 0 {
 				if err == nil {
 					t.Fatalf("Select() = %+v, nil; want an error", got)
@@ -186,7 +149,7 @@ func TestPlan_TaskIsOneDarnTaskOnTheResearchProfileWithTheShippedStencilFilled(t
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	plan := retroengine.Plan{Slug: "retro-20261116-140000", From: at(9, 0, 0), Until: at(14, 0, 0),
+	plan := retroengine.Plan{Slug: "retro-20261116-140000", From: at(9, 0, 0), Until: at(14, 0, 0), CloseRuns: 2, UnknownLandings: 7,
 		Runs: []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(11, 0, 0)}}}
 
 	task, err := plan.Task(stencilkit.Seed(t))
@@ -211,7 +174,10 @@ func TestPlan_TaskIsOneDarnTaskOnTheResearchProfileWithTheShippedStencilFilled(t
 	}
 	for _, want := range []string{
 		"- `a`, landed 2026-11-16T10:00:00Z\n- `b`, landed 2026-11-16T11:00:00Z",
-		"`tools/retro/retro.sh .scratch/retro a b`",
+		"`tools/retro/retro.sh .scratch/retro --from <file>`",
+		"not in the list: 7.",
+		"Choose at most 2 runs",
+		"Read at most 12 moments in all",
 		"docs/research/retro/retro-20261116-140000/report.md",
 	} {
 		if !strings.Contains(task.Body, want) {

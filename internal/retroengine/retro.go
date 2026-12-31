@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,8 +21,11 @@ const (
 	ToolsDirRel = "tools/retro"
 
 	// SlugPrefix opens the slug of every retro task and the name of every retro report directory.
-	// The UTC end of the window a retro covers follows it.
+	// In a retro of a window, the UTC end of that window follows it.
 	SlugPrefix = "retro-"
+
+	// NamedSlugPrefix opens the slug of a retro of named runs; the UTC landing of the newest one follows it.
+	NamedSlugPrefix = SlugPrefix + "named-"
 
 	// StencilName names the stencil the retro task's body renders from.
 	StencilName = "retro-template-task"
@@ -29,7 +33,7 @@ const (
 	// indexSection is the section of the research index that lists the retro reports.
 	indexSection = "retro"
 
-	// DefaultMaxRuns is the most runs one retro covers when the caller sets no cap.
+	// DefaultMaxRuns is the most runs one retro reads closely when the caller sets no cap.
 	DefaultMaxRuns = 10
 
 	// DefaultWindow is how far back a retro reaches when it has no earlier retro and no start of its own.
@@ -40,6 +44,7 @@ const (
 )
 
 // Run is one landed run: its slug and the time of the commit that landed it on the parent branch.
+// An empty slug stands for a landing whose run is unknown.
 type Run struct {
 	Slug   string
 	Landed time.Time
@@ -59,7 +64,7 @@ type Window struct {
 	// Now is the time the retro is filed.
 	Now time.Time
 
-	// MaxRuns is the most runs the retro covers, at least one.
+	// MaxRuns is the most runs the retro reads closely, at least one; it leaves no run uncovered.
 	MaxRuns int
 }
 
@@ -69,9 +74,16 @@ type Plan struct {
 	From  time.Time
 	Until time.Time
 	Runs  []Run
+
+	// CloseRuns is how many of Runs are read closely, from one to all of them.
+	CloseRuns int
+
+	// UnknownLandings is how many landings after From and up to Until have an unknown run, so Runs may lack theirs.
+	UnknownLandings int
 }
 
-// LastRetro returns the newest stamp among names that carry the retro form, SlugPrefix and then a stamp.
+// LastRetro returns the newest stamp among names that carry the form of a window's retro, SlugPrefix and then a stamp.
+// The name of a retro of named runs does not carry it.
 // The bool is false when no name does.
 func LastRetro(names []string) (time.Time, bool) {
 	var newest time.Time
@@ -118,14 +130,13 @@ func (w Window) end() time.Time {
 // last is the stamp of the newest earlier retro, and hasLast reports whether one exists.
 // Named slugs are covered exactly, and the retro's stamp is the newest one's landing;
 // its window starts a second before the oldest one's landing, so every named run landed after it.
-// Otherwise the retro covers the runs landed after the window's start and up to its end.
-// Past MaxRuns it keeps the oldest and ends its window at the last kept landing,
-// so the next retro starts with the first run left out;
-// runs landed in the same second as the first one left out are left out too, so no second is split across retros,
-// and a cap that falls inside the oldest landing's second keeps that whole second.
+// Otherwise the retro covers every run landed after the window's start and up to its end.
 func Select(landed []Run, last time.Time, hasLast bool, w Window) (Plan, error) {
 	newest := map[string]time.Time{}
 	for _, run := range landed {
+		if run.Slug == "" {
+			continue
+		}
 		if at, ok := newest[run.Slug]; !ok || run.Landed.After(at) {
 			newest[run.Slug] = run.Landed
 		}
@@ -136,19 +147,22 @@ func Select(landed []Run, last time.Time, hasLast bool, w Window) (Plan, error) 
 		for _, slug := range w.Slugs {
 			at, ok := newest[slug]
 			if !ok {
-				return Plan{}, fmt.Errorf("retro: run %q has no landing on the parent branch within the last %d days, since %s: "+
-					"name only runs landed within them (a misspelt slug and an unlanded run have none), or cover an older run with --since and --until",
-					slug, int(NamedLookback.Hours()/24), w.Start(last, hasLast).UTC().Format(time.RFC3339))
+				start := w.Start(last, hasLast)
+				return Plan{}, fmt.Errorf("retro: run %q has no known landing on the parent branch within the last %d days, since %s: "+
+					"name only runs landed within them (a misspelt slug and an unlanded run have none, and %d landings of those days have an unknown run), "+
+					"or cover an older run with --since and --until",
+					slug, int(NamedLookback.Hours()/24), start.UTC().Format(time.RFC3339), unknownLandings(landed, start, w.Now))
 			}
 			if !slices.ContainsFunc(runs, func(r Run) bool { return r.Slug == slug }) {
 				runs = append(runs, Run{Slug: slug, Landed: at})
 			}
 		}
-		if len(runs) > w.MaxRuns {
-			return Plan{}, fmt.Errorf("retro: %d runs named, more than the cap of %d: name fewer runs, or raise --max-runs", len(runs), w.MaxRuns)
-		}
 		sortByLanding(runs)
-		return newPlan(runs[0].Landed.Add(-time.Second), runs[len(runs)-1].Landed, runs), nil
+		from, until := runs[0].Landed.Add(-time.Second), runs[len(runs)-1].Landed
+		return Plan{
+			Slug: audittask.Slug(NamedSlugPrefix, until), From: from, Until: until,
+			Runs: runs, CloseRuns: min(w.MaxRuns, len(runs)), UnknownLandings: unknownLandings(landed, from, until),
+		}, nil
 	}
 
 	from, until := w.Start(last, hasLast), w.end()
@@ -159,28 +173,26 @@ func Select(landed []Run, last time.Time, hasLast bool, w Window) (Plan, error) 
 		}
 	}
 	if len(runs) == 0 {
-		return Plan{}, fmt.Errorf("retro: no run landed after %s and up to %s: name the runs to cover, or pass an earlier --since",
-			from.UTC().Format(time.RFC3339), until.UTC().Format(time.RFC3339))
+		return Plan{}, fmt.Errorf("retro: no run landed after %s and up to %s, and %d landings of that time have an unknown run: "+
+			"name the runs to cover, or pass an earlier --since",
+			from.UTC().Format(time.RFC3339), until.UTC().Format(time.RFC3339), unknownLandings(landed, from, until))
 	}
 	sortByLanding(runs)
-	if len(runs) > w.MaxRuns {
-		// The next retro starts after the last kept landing.
-		// A run landed in the first left-out run's second must not be split from it, so those runs are all kept or all left out.
-		firstLeftOut := runs[w.MaxRuns].Landed
-		cut := w.MaxRuns
-		for cut > 0 && runs[cut-1].Landed.Equal(firstLeftOut) {
-			cut--
+	return Plan{
+		Slug: audittask.Slug(SlugPrefix, until), From: from, Until: until,
+		Runs: runs, CloseRuns: min(w.MaxRuns, len(runs)), UnknownLandings: unknownLandings(landed, from, until),
+	}, nil
+}
+
+// unknownLandings counts the landings after from and up to until whose run is unknown.
+func unknownLandings(landed []Run, from, until time.Time) int {
+	count := 0
+	for _, run := range landed {
+		if run.Slug == "" && run.Landed.After(from) && !run.Landed.After(until) {
+			count++
 		}
-		if cut == 0 {
-			// The cap falls inside the oldest landing's second, so that whole second is kept, past the cap.
-			for cut < len(runs) && runs[cut].Landed.Equal(firstLeftOut) {
-				cut++
-			}
-		}
-		runs = runs[:cut]
-		until = runs[len(runs)-1].Landed
 	}
-	return newPlan(from, until, runs), nil
+	return count
 }
 
 // sortByLanding orders runs oldest landing first, and by slug between runs landed at the same time.
@@ -191,11 +203,6 @@ func sortByLanding(runs []Run) {
 		}
 		return strings.Compare(a.Slug, b.Slug)
 	})
-}
-
-// newPlan returns the plan of a retro over runs, named by the end of its window.
-func newPlan(from, until time.Time, runs []Run) Plan {
-	return Plan{Slug: audittask.Slug(SlugPrefix, until), From: from, Until: until, Runs: runs}
 }
 
 // ReportDir returns the worktree-relative directory the retro's report goes in.
@@ -218,13 +225,17 @@ func (p Plan) Task(stencilsDir string) (audittask.Task, error) {
 	for i, run := range p.Runs {
 		lines[i] = fmt.Sprintf("- `%s`, landed %s", run.Slug, run.Landed.UTC().Format(time.RFC3339))
 	}
-	body, err := audittask.Body(stencilsDir, StencilName, indexSection, map[string]string{
-		"runs":       strings.Join(lines, "\n"),
-		"run_slugs":  strings.Join(p.Slugs(), " "),
-		"from":       p.From.UTC().Format(time.RFC3339),
-		"until":      p.Until.UTC().Format(time.RFC3339),
-		"report_dir": p.ReportDir(),
-		"tools_dir":  ToolsDirRel,
+	// Each run read closely needs a moment of its own.
+	readCap := max(audittask.ReadCap, p.CloseRuns)
+	body, err := audittask.Body(stencilsDir, StencilName, indexSection, readCap, map[string]string{
+		"runs":             strings.Join(lines, "\n"),
+		"run_count":        strconv.Itoa(len(p.Runs)),
+		"close_runs":       strconv.Itoa(p.CloseRuns),
+		"unknown_landings": strconv.Itoa(p.UnknownLandings),
+		"from":             p.From.UTC().Format(time.RFC3339),
+		"until":            p.Until.UTC().Format(time.RFC3339),
+		"report_dir":       p.ReportDir(),
+		"tools_dir":        ToolsDirRel,
 	})
 	if err != nil {
 		return audittask.Task{}, fmt.Errorf("retro: %w", err)

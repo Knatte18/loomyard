@@ -1,10 +1,12 @@
-# transcript.jq reads one Claude Code session transcript, slurped, and prints its retro rows, tab-separated:
-#   S  title turns calls lookup_turns serial_saved refusals gate_runs gate_fails
-#   R  turn tool refusal
+# transcript.jq reads one Claude Code session transcript, slurped, and prints its retro rows as objects:
+#   the session  slug session kind title row model cost turns calls lookup_turns serial_saved refusals gate_runs gate_fails
+#   each refusal slug session kind turn tool refusal
+# $slug, $session and $kind name the session, and $usage holds its run's usage records, slurped.
 # A turn is one assistant message id.
 # A lookup turn makes exactly one call, and that call reads or searches.
 # serial_saved counts the lookup turns that directly follow another lookup turn: each could have shared the earlier turn.
-# An R row is a call a PreToolUse hook refused, with the first words of the refusal.
+# A refusal is a call a PreToolUse hook refused, with the first words of the reason the hook gave,
+# the opening that every refusal of a part of a command shares left out.
 # A gate run is a `lym gate test` call.
 # It failed when its result opens with a nonzero exit code,
 # or when the task notification of a call moved to the background reports one.
@@ -57,11 +59,15 @@ def restext: (.content | if type == "array" then map(.text? // "") | join(" ") e
 | [$call | to_entries[] | .key as $id | .value as $c | $res[$id] as $r
    | select($r != null and ($r | test("^PreToolUse:[A-Za-z]+ hook error")))
    | {turn: $c.turn, tool: $c.name,
-      refusal: ($r | sub("^PreToolUse:[A-Za-z]+ hook error:?\\s*"; "") | gsub("[\\t\\n\\r]+"; " ") | .[0:100])}] as $refused
+      refusal: ($r | sub("^PreToolUse:[A-Za-z]+ hook error:?\\s*"; "") | gsub("[\\t\\n\\r]+"; " ")
+        | sub("^Nothing in this command ran:.*?The refused part: "; "") | .[0:100])}] as $refused
 | [$call | to_entries[] | .key as $id | .value as $c
    | select($c.name == "Bash" and ($c.command | test("lym gate test")))
    | $res[$id] as $r
    | if $r == null or ($r | test("^Command was moved to the background|\"done\":false")) then ($background[$id] // 0) != 0
      else ($r | test("^([Ee]xit code|exit) [1-9]")) end] as $gates
-| ( "S\t\($title)\t\($turns | length)\t\([$turns[] | length] | add // 0)\t\([$lookups[] | select(.)] | length)\t\($serial)\t\($refused | length)\t\($gates | length)\t\([$gates[] | select(.)] | length)",
-    ($refused[] | "R\t\(.turn)\t\(.tool)\t\(.refusal)") )
+| ([$usage[] | select(.session == $session)] | first // {}) as $record
+| ( {slug: $slug, session: $session, kind: $kind, title: $title, row: ($record.row // ""), model: ($record.model // ""), cost: $record.cost,
+     turns: ($turns | length), calls: ([$turns[] | length] | add // 0), lookup_turns: ([$lookups[] | select(.)] | length),
+     serial_saved: $serial, refusals: ($refused | length), gate_runs: ($gates | length), gate_fails: ([$gates[] | select(.)] | length)},
+    ($refused[] | {slug: $slug, session: $session, kind: $kind} + .) )

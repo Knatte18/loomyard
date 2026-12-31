@@ -35,7 +35,7 @@ const (
 	// Label is the type label of an audit task.
 	Label = "research"
 
-	// ReadCap is the most moments an audit's writer reads.
+	// ReadCap is the most moments an audit's writer reads, unless the audit needs more to reach all it is to read.
 	ReadCap = 12
 )
 
@@ -54,8 +54,9 @@ func Slug(prefix string, until time.Time) string {
 
 // Body renders the board body of an audit task from the stencil named name under stencilsDir, its fragments included.
 // indexSection is the section of the research index that lists the audit's report.
+// readCap is the most moments the writer reads, a whole number above zero.
 // values fills the stencil's own markers.
-func Body(stencilsDir, name, indexSection string, values map[string]string) (string, error) {
+func Body(stencilsDir, name, indexSection string, readCap int, values map[string]string) (string, error) {
 	template, err := stencilstore.ReadForEngine(stencilsDir, "", name)
 	if err != nil {
 		return "", err
@@ -63,7 +64,7 @@ func Body(stencilsDir, name, indexSection string, values map[string]string) (str
 	filled := maps.Clone(values)
 	filled["research_index"] = ResearchIndexRel
 	filled["index_section"] = indexSection
-	filled["read_cap"] = strconv.Itoa(ReadCap)
+	filled["read_cap"] = strconv.Itoa(readCap)
 	body, err := stencil.Fill(template, filled)
 	if err != nil {
 		return "", fmt.Errorf("render stencil %q: %w", name, err)

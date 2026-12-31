@@ -41,7 +41,7 @@ func ReportDir(stretch reportengine.Interval) string {
 // Task returns the task of the hindsight over stretch, its body rendered from the hindsight stencil under stencilsDir.
 func Task(stretch reportengine.Interval, stencilsDir string) (audittask.Task, error) {
 	from, until := stretch.From.UTC().Format(time.RFC3339), stretch.To.UTC().Format(time.RFC3339)
-	body, err := audittask.Body(stencilsDir, StencilName, indexSection, map[string]string{
+	body, err := audittask.Body(stencilsDir, StencilName, indexSection, audittask.ReadCap, map[string]string{
 		"from":       from,
 		"until":      until,
 		"report_dir": ReportDir(stretch),

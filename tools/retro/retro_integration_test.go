@@ -1,7 +1,7 @@
 //go:build !windows
 
 // retro_integration_test.go runs retro.sh over a fixture records repository and the transcript roots of two accounts.
-// It checks the tables the script writes, a row of the figures it renders and its exit when it finds no transcript.
+// It checks the tables the script writes, rows of the figures it renders and its exit when it finds no transcript.
 
 package retro
 
@@ -152,7 +152,7 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 			{"name": "Edit", "input": map[string]any{"file_path": "/w/a.go"}},
 			{"name": "Bash", "input": map[string]any{"command": "lym gate test ./internal/y"}},
 		},
-		[]string{"package a", "a.go:1:Foo", "PreToolUse:Bash hook error: rm on a computed path is refused here", "Exit code 1\nFAIL", "ok",
+		[]string{"package a", "a.go:1:Foo", "PreToolUse:Bash hook error: Nothing in this command ran: run the other parts again. The refused part: rm on a computed path is refused here", "Exit code 1\nFAIL", "ok",
 			"Command was moved to the background with ID: b1"})+string(notification)+"\n")
 	edit := []map[string]any{{"name": "Edit", "input": map[string]any{"file_path": "/w/a.go"}}}
 	// The default account holds an older copy of s1, made before the session went on under account 1, and s2 alone.
@@ -168,6 +168,32 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	filekit.Write(t, filepath.Join(runDir, "s4.jsonl"), transcriptLines("ly:run-a:gate-fixer", edit, []string{"ok"}))
 	filekit.Write(t, filepath.Join(runDir, "s1/subagents/agent-f1.jsonl"), transcriptLines("",
 		[]map[string]any{{"name": "Glob", "input": map[string]any{"pattern": "*.go"}}}, []string{"a.go"}))
+	// A transcript cut off in the middle of a line must not stop the figures of the rest.
+	filekit.Write(t, filepath.Join(runDir, "s6.jsonl"), `{"type":"assistant","mess`)
+	// run-bad has a shed status cut off and run-half a second usage record cut off, each beside a whole transcript.
+	for slug, files := range map[string]map[string]string{
+		"run-bad": {
+			"usage/session-b1.json":    `{"session_id":"b1","cost_usd":0.7}`,
+			"shed/run-bad/status.json": `{"history":[`,
+		},
+		"run-half": {
+			"usage/session-h1.json": `{"session_id":"h1","cost_usd":0.4}`,
+			"usage/session-h2.json": `{"session_id":"h2",`,
+		},
+	} {
+		gitkit.Git(t, records, "rm", "-r", "-q", lymdirs.LymDirName)
+		for name, content := range files {
+			filekit.Write(t, filepath.Join(records, lymdirs.LymDirName, name), content)
+		}
+		gitkit.Git(t, records, "add", "-A")
+		gitkit.Git(t, records, "commit", "-m", slug+" records")
+		gitkit.Git(t, records, "tag", "archive/"+slug+"/abc123")
+		name := strings.TrimPrefix(slug, "run-")
+		dir := strings.TrimSuffix(runDir, "a") + name
+		filekit.Write(t, filepath.Join(dir, name[:1]+"1.jsonl"), transcriptLines("ly:"+slug+":darn", edit, []string{"ok"}))
+	}
+	list := filepath.Join(root, "task.md")
+	filekit.Write(t, list, "## The runs\n\n- `run-a`, landed 2026-11-10T12:00:00Z\n- `run-gone`, landed 2026-11-10T13:00:00Z\n\n- `not-a-run` is prose\n")
 
 	script, err := filepath.Abs("retro.sh")
 	if err != nil {
@@ -179,7 +205,7 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 		cmd.Env = append(os.Environ(), "HOME="+home, "PROJECTS=", "HUB="+hub, "RECORDS="+recordsDir)
 		return cmd.CombinedOutput()
 	}
-	if output, err := retro(records, out, "run-a", "run-gone"); err != nil {
+	if output, err := retro(records, out, "--from", list); err != nil {
 		t.Fatalf("retro.sh = %v; want success:\n%s", err, output)
 	}
 	if output, err := retro(anchored, anchoredOut, "run-a"); err != nil {
@@ -188,6 +214,30 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	var exit *exec.ExitError
 	if output, err := retro(records, filepath.Join(root, "out-gone"), "run-gone"); !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Errorf("retro.sh over a run with no transcript = %v; want exit 1:\n%s", err, output)
+	}
+
+	bad := filepath.Join(root, "out-bad")
+	if output, err := retro(records, bad, "run-bad", "run-half"); err != nil {
+		t.Fatalf("retro.sh over runs with unreadable records = %v; want success:\n%s", err, output)
+	}
+	wantBad := map[string][]string{
+		"missing.jsonl": {`{"slug":"run-bad","what":"readable shed status"}`,
+			`{"slug":"run-half","what":"readable usage record"}`, `{"slug":"run-half","what":"shed status"}`},
+		"runs.jsonl": {`{"slug":"run-bad","sessions":1,"forks":0,"turns":1,"cost":0.7,"unpriced":0,"refusals":0,"serial_saved":0,` +
+			`"gate_runs":0,"gate_fails":0,"verify_runs":0,"verify_reworks":0,"gate_fixers":0,"rounds":0,"perches":""}`,
+			`{"slug":"run-half","sessions":1,"forks":0,"turns":1,"cost":null,"unpriced":1,"refusals":0,"serial_saved":0,` +
+				`"gate_runs":0,"gate_fails":0,"verify_runs":0,"verify_reworks":0,"gate_fixers":0,"rounds":0,"perches":""}`},
+	}
+	for file, want := range wantBad {
+		if got := readLines(t, filepath.Join(bad, file)); !reflect.DeepEqual(got, want) {
+			t.Errorf("unreadable %s = %q; want %q", file, got, want)
+		}
+	}
+	// run-bad is priced and had no rework or refusal, so only its missing record keeps it from the ordinary runs.
+	for _, line := range readLines(t, filepath.Join(bad, "figures.md")) {
+		if strings.HasPrefix(line, "- run-bad (") {
+			t.Errorf("figures.md offers a run with a missing record as ordinary: %q", line)
+		}
 	}
 
 	var got []session
@@ -238,7 +288,10 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 			`{"slug":"run-a","session":"s5","row":"Darn-Write","role":"darn","model":"claude-new","cost":null}`,
 		}},
 		{"keys.jsonl", []string{`{"slug":"run-a","perch":"code","key":"stale-doc","rounds":"1, 2"}`}},
-		{"missing.jsonl", []string{`{"slug":"run-gone","what":"archive tag"}`, `{"slug":"run-gone","what":"transcript (Claude Code layout)"}`}},
+		{"missing.jsonl", []string{`{"slug":"run-a","what":"readable transcript","session":"s6"}`,
+			`{"slug":"run-gone","what":"archive tag"}`, `{"slug":"run-gone","what":"transcript (Claude Code layout)"}`}},
+		{"runs.jsonl", []string{`{"slug":"run-a","sessions":5,"forks":1,"turns":13,"cost":2.3,"unpriced":2,"refusals":1,"serial_saved":1,` +
+			`"gate_runs":2,"gate_fails":2,"verify_runs":2,"verify_reworks":1,"gate_fixers":1,"rounds":2,"perches":"code 2"}`}},
 	}
 	for _, table := range tables {
 		if got := readLines(t, filepath.Join(out, table.file)); !reflect.DeepEqual(got, table.want) {
@@ -255,7 +308,9 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	figures := readLines(t, filepath.Join(out, "figures.md"))
 	for _, want := range []string{
 		"| run-a | 5 | 1 | $2.3 + unpriced | 2 | 1 | 1 | code 2 |",
-		"| Darn-Write | 4 | 2 | $0.6 | run-a s1 (6 turns, $0.6); run-a s3 (1 turns, $1.2) |",
+		"| Darn-Write | 4 | 2 | $0.6 | 2 | run-a s1 (6 turns, $0.6); run-a s3 (1 turns, $1.2) |",
+		"| Refused commands | 1 | 1 | 1 | run-a (1) |",
+		"- no readable transcript, 1: run-a s6",
 		"| code | Findings | 4 |",
 		"| code | design | 3 |",
 		"- run-a code: `stale-doc`, rounds 1, 2",

@@ -161,7 +161,7 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 	stencilkit.SeedInto(t, fabriclayout.StencilsDir(h.Path))
 	commitBoardIfDirty(t, h, "board: seed the stencils")
 	landed := seedLandedRun(t, h, slug)
-	retroSlug := retroengine.SlugPrefix + landed.Format("20060102-150405")
+	retroSlug := "retro-named-" + landed.Format("20060102-150405")
 
 	// A window of two days in the year 2000 holds no landing, and its refusal names both parsed ends.
 	requireRefused(prime, []string{"no run landed after 2000-01-01T00:00:00Z and up to 2000-01-02T00:00:00Z"}, "--since", "2000-01-01", "--until", "2000-01-02")
@@ -214,8 +214,18 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 
 	requireRefused(prime, []string{"already holds an entry " + retroSlug}, slug)
 
-	// The board's retro task is the last retro, and the run it covers is not after it.
-	requireRefused(prime, []string{"no run landed after " + landed.Format(time.RFC3339)})
+	// The retro of the named run is not the last retro, so the next one still covers that run.
+	out, code = run(prime)
+	since := envelope.RequireOK(t, out)
+	if code != 0 || !reflect.DeepEqual(since.Raw["runs"], []any{slug}) {
+		t.Fatalf("retro after a retro of named runs: exit %d, output %s; want it to cover %s", code, out, slug)
+	}
+	if _, ok := since.Raw["unknown_landings"].(float64); !ok {
+		t.Errorf("envelope unknown_landings = %v; want a count", since.Raw["unknown_landings"])
+	}
+
+	// The board's task of that window is the last retro, and the run it covers is not after it.
+	requireRefused(prime, []string{fmt.Sprintf("no run landed after %v", since.Raw["until"])})
 
 	// A newer report directory is the last retro over the older board entry.
 	if err := os.MkdirAll(filepath.Join(prime, filepath.FromSlash(retroengine.ReportDirRel), "retro-29990101-000000"), 0o755); err != nil {
