@@ -33,7 +33,14 @@ func RenderMarkdown(r Report) string {
 	fmt.Fprintf(&b, "- board branch: %s at %s\n", s.BoardBranch, s.BoardTip)
 	fmt.Fprintf(&b, "- since: %s\n", s.Since.UTC().Format("2006-01-02"))
 	fmt.Fprintf(&b, "- fresh days: %d\n", s.FreshDays)
-	fmt.Fprintf(&b, "- runs: %d, partial runs: %d, landings: %d, findings: %d\n", len(r.Runs), len(r.Partial), len(r.Landings), len(r.Findings))
+	elsewhere := 0
+	for _, landing := range r.Landings {
+		if landing.Elsewhere {
+			elsewhere++
+		}
+	}
+	fmt.Fprintf(&b, "- runs: %d, partial runs: %d, landings: %d, landings elsewhere: %d, findings: %d\n",
+		len(r.Runs), len(r.Partial), len(r.Landings)-elsewhere, elsewhere, len(r.Findings))
 
 	b.WriteString("\n" + HeadingWakes + "\n\n")
 	table(&b, []string{"Week", "Runs", "Runs by recipe", "Runs counted", "Wakes per run", "Wakes by kind", "Automatic steps", "Paused"}, wakeRows(r.Weeks))

@@ -98,6 +98,8 @@ reports, per run and per ISO week, the answers to four board questions:
 do orch wakes per run fall, do the same stop and failure classes recur, does the
 share of fixes that repair freshly landed code fall, and do review rounds per
 segment fall. A record a run lacks is reported absent, never as zero.
+A landing marked "elsewhere" is of a run that landed on another branch or
+changed nothing; no count includes it.
 It also reports, per stop class, how many stops handed back to the orch it
 settled, how many of those took longer than the chase threshold, which is the
 prime worktree's beam.halt_chase_min, and the median settle time (the

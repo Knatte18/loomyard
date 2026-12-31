@@ -20,7 +20,7 @@ type Options struct {
 	HaltChaseMin int
 
 	// joinOnly leaves every landing's freshness unjudged, so no landing is blamed.
-	// It also leaves each run's own records unread past its seed and status.
+	// It also leaves each run's own records unread past its seed, status and index row.
 	// Every mapped landing keeps the kind of no labels,
 	// and the board is read only until each time-join window that holds an unclaimed commit has closed.
 	// It is for learning only which commit landed each run.
@@ -73,7 +73,7 @@ type Report struct {
 }
 
 // Compute returns a report of the finished runs of src, with each run's sources read.
-// Under Options.joinOnly it reads no run's sources past its seed and status.
+// Under Options.joinOnly it reads no run's sources past its seed, status and index row.
 // A record that does not decode is listed in Findings, not returned as an error.
 // A failed read of the repositories themselves is returned as the error.
 func Compute(src Sources, opts Options) (Report, error) {

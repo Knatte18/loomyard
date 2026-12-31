@@ -8,6 +8,7 @@ package reportengine
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fabricvocab"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -468,6 +470,34 @@ func motifRun(w *world, slug string, hour int, extra map[string]string) {
 func (w *world) exactRun(slug, sha string, hour int, task string, history []shedengine.HistoryEntry) {
 	w.recordsCommit("r-"+sha, hour-1, task)
 	w.tagOver(slug, sha, "r-"+sha, at(hour), seedText("tapestry"), statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: history}), nil)
+}
+
+// indexedRun adds a full tapestry run as exactRun does, finished and holding row as its index row.
+func (w *world) indexedRun(slug, sha string, hour int, task, row string) {
+	w.recordsCommit("r-"+sha, hour-1, task)
+	status := statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: finalizeDone})
+	w.tagOver(slug, sha, "r-"+sha, at(hour), seedText("tapestry"), status, map[string]string{shedrun.IndexRowRel(): row})
+}
+
+// indexRowText returns the text of slug's index row naming the landing commit made at hour.
+func (w *world) indexRowText(slug, commit string, hour int) string {
+	w.t.Helper()
+
+	dir := w.t.TempDir()
+	row := shedrun.IndexRow{Slug: slug, LandingCommit: commit, LandingTime: at(hour).Format(time.RFC3339)}
+	if err := shedrun.WriteIndexRow(dir, row); err != nil {
+		w.t.Fatalf("WriteIndexRow(%q): %v", slug, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, path.Base(shedrun.IndexRowRel())))
+	if err != nil {
+		w.t.Fatalf("read index row of %q: %v", slug, err)
+	}
+	return string(data)
+}
+
+// landingMessage returns the message of a landing commit whose trailer names slug.
+func landingMessage(slug string) string {
+	return fabriccore.AppendTrailerLine("Land "+slug, fabriclayout.LandingTrailerKey, slug)
 }
 
 // fullRun adds the archive tag of a full tapestry run of slug at hour, holding extra files.

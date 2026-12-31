@@ -178,6 +178,11 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 		}
 
 		week := isoWeekLabel(committed)
+		row, rowFindings, err := readIndexRow(src.Records, tag)
+		if err != nil {
+			return err
+		}
+		report.Findings = append(report.Findings, rowFindings...)
 		seed, status, reason, findings, err := readLoomRecords(src.Records, tag, slug)
 		if err != nil {
 			return err
@@ -190,11 +195,11 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 		}
 		if reason != "" {
 			report.Partial = append(report.Partial, PartialRun{Tag: tag.Name, Slug: slug, Week: week, Reason: reason})
-			report.inputs.selected = append(report.inputs.selected, selectedTag{tag: tag, slug: slug, previous: earlierCommitted, run: -1, noFinalize: reason == noFinalizeReason()})
+			report.inputs.selected = append(report.inputs.selected, selectedTag{tag: tag, slug: slug, previous: earlierCommitted, row: row, run: -1, noFinalize: reason == noFinalizeReason()})
 			continue
 		}
 
-		row := RunRow{
+		run := RunRow{
 			Tag:          tag.Name,
 			Slug:         slug,
 			Recipe:       seed.Recipe,
@@ -207,7 +212,7 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 			startedAt:    seed.StartedAt,
 		}
 		if !opts.joinOnly {
-			found, err := row.readSources(src.Records, tag, batten, earlierCommitted, tag.Committed)
+			found, err := run.readSources(src.Records, tag, batten, earlierCommitted, tag.Committed)
 			if err != nil {
 				return err
 			}
@@ -216,8 +221,8 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 		finalizeDone := slices.ContainsFunc(status.History, func(entry shedengine.HistoryEntry) bool {
 			return entry.Producer == loomshed.NameFinalize && entry.Outcome == shedengine.Done
 		})
-		report.inputs.selected = append(report.inputs.selected, selectedTag{tag: tag, slug: slug, previous: earlierCommitted, run: len(report.Runs), finalizeDone: finalizeDone})
-		report.Runs = append(report.Runs, row)
+		report.inputs.selected = append(report.inputs.selected, selectedTag{tag: tag, slug: slug, previous: earlierCommitted, row: row, run: len(report.Runs), finalizeDone: finalizeDone})
+		report.Runs = append(report.Runs, run)
 	}
 
 	report.inputs.newestTag = map[string]time.Time{}
@@ -268,15 +273,51 @@ func noFinalizeReason() string {
 }
 
 // selectedTag is an archive tag a report selected.
+// row is what the tag's index row says of the run's landing.
 // run is the index of the tag's run in the report's runs, or -1 for a partial tag.
 // finalizeDone is meaningful for a full run, noFinalize for a partial one.
 type selectedTag struct {
 	tag          gitrepo.TagRef
 	slug         string
 	previous     *time.Time
+	row          rowLanding
 	run          int
 	finalizeDone bool
 	noFinalize   bool
+}
+
+// rowLanding is what a run's index row says of its landing.
+// held marks a tag that holds a row.
+// commit and committed name the landing, and are zero when the tag's row names none.
+type rowLanding struct {
+	held      bool
+	commit    string
+	committed time.Time
+}
+
+// readIndexRow returns what the index row at the tag's commit says of the run's landing.
+// A row that does not decode counts as none and is a finding.
+func readIndexRow(records Reader, tag gitrepo.TagRef) (rowLanding, []Finding, error) {
+	rel := shedrun.IndexRowRel()
+	data, err := records.FileAtRevision(tag.Commit, rel)
+	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return rowLanding{}, nil, nil
+	}
+	if err != nil {
+		return rowLanding{}, nil, fmt.Errorf("reportengine: read %s at %s: %w", rel, tag.Name, err)
+	}
+	row, err := shedrun.ParseIndexRow(data)
+	if err != nil {
+		return rowLanding{}, []Finding{{Tag: tag.Name, File: rel, Error: err.Error()}}, nil
+	}
+	if row.LandingCommit == "" {
+		return rowLanding{held: true}, nil, nil
+	}
+	committed, err := time.Parse(time.RFC3339, row.LandingTime)
+	if err != nil {
+		return rowLanding{}, []Finding{{Tag: tag.Name, File: rel, Error: fmt.Sprintf("the landing time does not decode: %v", err)}}, nil
+	}
+	return rowLanding{held: true, commit: row.LandingCommit, committed: committed}, nil, nil
 }
 
 // landingInputs are the archive tags a report read, and each slug's newest archive tag time.

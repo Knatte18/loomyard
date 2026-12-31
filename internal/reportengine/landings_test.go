@@ -17,7 +17,7 @@ import (
 // wantLanding is what a row expects of one landing.
 type wantLanding struct {
 	commit, kind, slug, tag, join, fresh string
-	hand                                 bool
+	hand, elsewhere                      bool
 	incomplete                           *bool
 }
 
@@ -105,28 +105,6 @@ func landingCases() []computeCase {
 			},
 		},
 		{
-			name: "a fix's lines blamed on a task-branch commit belong to the fast-forward landing that brought it",
-			setup: func(w *world) landingExpectation {
-				w.parentCommit("A1", 5, "branch one")
-				w.parentCommit("A2", 6, "branch two")
-				w.parentCommit("A3", 82, "branch task commit")
-				w.parentCommit("FX", 100, "fix")
-				w.code.preImages["FX"] = map[string][]int{"a.go": {1}}
-				w.code.blames["A3 a.go"] = map[int]string{1: "A2"}
-				w.boardCommit("bd", 1, boardTask("ffs", "", "feature"), boardTask("fx", "", "bug"))
-				w.exactRun("ffs", "tffs", 120, "A3", finalizeDone)
-				w.exactRun("fx", "tfx", 121, "FX", finalizeDone)
-				return landingExpectation{
-					landings: []wantLanding{
-						{commit: "A3", kind: "feature", slug: "ffs", tag: tagName("ffs", "tffs"), join: "exact"},
-						{commit: "FX", kind: "fix", slug: "fx", tag: tagName("fx", "tfx"), join: "exact", fresh: "fresh"},
-					},
-					runLandings: map[string]string{tagName("ffs", "tffs"): "A3", tagName("fx", "tfx"): "FX"},
-					blames:      []blameCall{{rev: "A3", path: "a.go", lines: []int{1}}},
-				}
-			},
-		},
-		{
 			name: "a full run whose loom history holds Finalize without a done outcome is a hand landing with one landing LLM step",
 			setup: func(w *world) landingExpectation {
 				w.parentCommit("T1", 50, "land")
@@ -198,16 +176,23 @@ func landingCases() []computeCase {
 			},
 		},
 		{
-			name: "a fast-forwarded task branch of three commits is one landing and no unmapped commit, and nothing is blamed",
+			name: "a task commit on the parent branch lands its run when the pair opened before it, and nothing when the pair forked from it",
 			setup: func(w *world) landingExpectation {
 				w.parentCommit("A1", 20, "one")
-				w.parentCommit("A2", 21, "two")
-				w.parentCommit("A3", 22, "three")
-				w.boardCommit("bd", 1, boardTask("branch", "", "feature"))
+				w.parentCommit("A2", 21, "forked from")
+				w.parentCommit("A3", 40, "three")
+				w.boardCommit("bd", 1, boardTask("branch", "", "feature"), boardTask("idle", "", "feature"))
+				w.pairOpening("open-branch", 30, "branch")
+				w.pairOpening("open-idle", 31, "idle")
+				w.exactRun("idle", "ti", 90, "A2", finalizeDone)
 				w.exactRun("branch", "tb", 100, "A3", finalizeDone)
 				return landingExpectation{
-					landings:    []wantLanding{{commit: "A3", kind: "feature", slug: "branch", tag: tagName("branch", "tb"), join: "exact"}},
-					runLandings: map[string]string{tagName("branch", "tb"): "A3"},
+					landings: []wantLanding{
+						{commit: "A1", kind: "unmapped", fresh: "no-pre-image"},
+						{commit: "A2", kind: "unmapped", fresh: "no-pre-image"},
+						{commit: "A3", kind: "feature", slug: "branch", tag: tagName("branch", "tb"), join: "exact"},
+					},
+					runLandings: map[string]string{tagName("branch", "tb"): "A3", tagName("idle", "ti"): ""},
 				}
 			},
 		},
@@ -390,6 +375,71 @@ func landingCases() []computeCase {
 			},
 		},
 		{
+			name: "runs landed in one push each map to their own commit, by its trailer or by the run's index row",
+			setup: func(w *world) landingExpectation {
+				w.boardCommit("bd", 1, boardTask("one", "", "bug"), boardTask("two", "", "feature"), boardTask("three", "", "chore"))
+				for _, sha := range []string{"T1", "T2", "T3"} {
+					w.taskCommit(sha, 40)
+				}
+				w.parentCommit("L1", 50, landingMessage("one"))
+				w.parentCommit("L2", 50, landingMessage("two"))
+				w.parentCommit("L3", 50, "Land three (#3)")
+				w.indexedRun("one", "t1", 100, "T1", w.indexRowText("one", "L1", 50))
+				w.indexedRun("two", "t2", 101, "T2", w.indexRowText("two", "L2", 50))
+				w.indexedRun("three", "t3", 102, "T3", w.indexRowText("three", "L3", 50))
+				return landingExpectation{
+					landings: []wantLanding{
+						{commit: "L1", kind: "fix", slug: "one", tag: tagName("one", "t1"), join: "trailer", fresh: "no-pre-image"},
+						{commit: "L2", kind: "feature", slug: "two", tag: tagName("two", "t2"), join: "trailer"},
+						{commit: "L3", kind: "other", slug: "three", tag: tagName("three", "t3"), join: "index-row"},
+					},
+					runLandings: map[string]string{tagName("one", "t1"): "L1", tagName("two", "t2"): "L2", tagName("three", "t3"): "L3"},
+				}
+			},
+		},
+		{
+			name: "a slug landed twice maps each trailer to the first tag after it, and a landing with no tag yet keeps its slug",
+			setup: func(w *world) landingExpectation {
+				w.boardCommit("bd", 1, boardTask("s", "", "chore"), boardTask("live", "", "chore"))
+				w.parentCommit("L1", 50, landingMessage("s"))
+				w.parentCommit("L2", 110, landingMessage("s"))
+				w.parentCommit("L3", 120, landingMessage("live"))
+				w.exactRun("s", "t1", 100, "", finalizeDone)
+				w.exactRun("s", "t2", 130, "", finalizeDone)
+				return landingExpectation{
+					landings: []wantLanding{
+						{commit: "L1", kind: "other", slug: "s", tag: tagName("s", "t1"), join: "trailer"},
+						{commit: "L2", kind: "other", slug: "s", tag: tagName("s", "t2"), join: "trailer"},
+						{commit: "L3", kind: "other", slug: "live", join: "trailer"},
+					},
+					runLandings: map[string]string{tagName("s", "t1"): "L1", tagName("s", "t2"): "L2"},
+				}
+			},
+		},
+		{
+			name: "a run whose row names another run's landing, and one landed on another branch, are landings elsewhere that take no commit and enter no week",
+			setup: func(w *world) landingExpectation {
+				w.boardCommit("bd", 1, boardTask("earlier", "", "chore"), boardTask("owner", "", "chore"), boardTask("no-code", "", "chore"), boardTask("member", "", "bug"))
+				w.parentCommit("L0", 40, landingMessage("earlier"))
+				w.parentCommit("H", 45, "a commit made by hand")
+				w.parentCommit("L1", 50, landingMessage("owner"))
+				w.exactRun("cancelled", "tx", 90, "L0", finalizeStuck)
+				w.exactRun("owner", "to", 100, "", finalizeDone)
+				w.indexedRun("no-code", "tn", 101, "L1", w.indexRowText("no-code", "L1", 50))
+				w.indexedRun("member", "tm", 102, "M1", w.indexRowText("member", "M1", 60))
+				return landingExpectation{
+					landings: []wantLanding{
+						{commit: "L0", kind: "other", slug: "earlier", join: "trailer"},
+						{commit: "H", kind: "unmapped", fresh: "no-pre-image"},
+						{commit: "L1", kind: "other", slug: "owner", tag: tagName("owner", "to"), join: "trailer"},
+						{commit: "L1", kind: "other", slug: "no-code", tag: tagName("no-code", "tn"), join: "index-row", elsewhere: true},
+						{commit: "M1", kind: "fix", slug: "member", tag: tagName("member", "tm"), join: "index-row", elsewhere: true},
+					},
+					runLandings: map[string]string{tagName("cancelled", "tx"): "", tagName("owner", "to"): "L1", tagName("no-code", "tn"): "", tagName("member", "tm"): ""},
+				}
+			},
+		},
+		{
 			name: "a landing committed before the since date is left out",
 			setup: func(w *world) landingExpectation {
 				w.parentCommit("E", -520, "before since")
@@ -407,8 +457,22 @@ func landingCases() []computeCase {
 				for _, landing := range report.Landings {
 					got = append(got, wantLanding{
 						commit: landing.Commit, kind: landing.Kind, slug: landing.Slug, tag: landing.Tag, join: landing.Join,
-						fresh: landing.Fresh, hand: landing.Hand, incomplete: landing.LandIncomplete,
+						fresh: landing.Fresh, hand: landing.Hand, elsewhere: landing.Elsewhere, incomplete: landing.LandIncomplete,
 					})
+				}
+				counted, wantCounted := 0, 0
+				for _, week := range report.Weeks {
+					for _, count := range week.Landings {
+						counted += count
+					}
+				}
+				for _, landing := range want.landings {
+					if !landing.elsewhere {
+						wantCounted++
+					}
+				}
+				if counted != wantCounted {
+					t.Errorf("the weeks count %d landings; want %d, none of them elsewhere", counted, wantCounted)
 				}
 				if !reflect.DeepEqual(got, want.landings) {
 					t.Errorf("landings = %+v\nwant %+v", got, want.landings)

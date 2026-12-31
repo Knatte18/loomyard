@@ -152,7 +152,8 @@ func gatherHistory(geometry reportengine.Geometry, input *stretchengine.Input) (
 	if err != nil {
 		return nil, err
 	}
-	input.Landings = convergence.Landings
+	// The code repository may lack a commit landed elsewhere.
+	input.Landings = slices.DeleteFunc(convergence.Landings, func(landing reportengine.Landing) bool { return landing.Elsewhere })
 
 	board, err := reportengine.BoardTasks(sources)
 	if err != nil {

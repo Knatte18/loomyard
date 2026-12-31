@@ -84,10 +84,22 @@
 // # Landings
 //
 // Report.Landings lists the parent branch's first-parent commits committed at or after Options.Since, oldest first.
-// A run's landing is the first-parent commit that is its task commit, has it as a parent or holds its tree.
+// A landing trailer in a commit's message names the run that landed it, whatever any record says.
+// The run's tag is the one whose index row names the commit.
+// Without one it is the slug's oldest tag not older than the landing whose row names no commit.
+// A commit with no such trailer belongs to the run whose index row names it.
+// Only a commit older than every landing trailer the walk finds is matched in a weaker way.
+// There a run's landing is the first-parent commit that is its task commit or holds its tree.
+// A merge that has the task commit as a parent after the first is one too.
+// A task commit older than the opening of the run's pair is the commit the pair was forked from, and landed nothing.
 // A run whose history holds no trailer of its own, such as a darn run, finds no task commit.
 // A tag with no task commit, and a slug whose pair has checkpoints after its newest tag, is matched by time.
 // Two runs claiming one commit are both left unmapped.
+//
+// A run whose index row names a landing that is not mapped to it above still gets one, marked Landing.Elsewhere.
+// The run landed on another branch, or it changed nothing and its row names the parent's tip.
+// These landings come last in Report.Landings, and no count or weekly figure includes them.
+//
 // A landing that no run maps to is of kind unmapped.
 // Any other landing takes its kind from its slug's labels on the board:
 // bug is fix, feature and enhancement are feature.

@@ -101,6 +101,7 @@ func absentCounts(runs []RunRow) map[string]int {
 
 // computeWeeks returns one Week per week holding any run, partial run or landing, ascending.
 // Runs and partial runs belong to their week, and landings to their commit's week.
+// A landing elsewhere enters no week.
 func computeWeeks(report Report) []Week {
 	runs := map[string][]RunRow{}
 	labels := map[string]bool{}
@@ -115,6 +116,9 @@ func computeWeeks(report Report) []Week {
 	}
 	landings := map[string][]Landing{}
 	for _, landing := range report.Landings {
+		if landing.Elsewhere {
+			continue
+		}
 		landings[landing.Week] = append(landings[landing.Week], landing)
 		labels[landing.Week] = true
 	}
