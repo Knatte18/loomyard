@@ -516,7 +516,7 @@ func landingCases() []computeCase {
 }
 
 // boardReadCases returns the rows that pin the bound of the landing joins' board read:
-// each board commit from the window's floor on is read once, with the board in effect at the floor,
+// each commit from the window's floor on that changes the board is read once, with the board in effect at the floor,
 // and a commit older than that is read only to find the labels of a slug the board in effect lacks.
 // The floor moves back to the opening of a time-join window that lies before it.
 func boardReadCases() []readCase {
@@ -537,7 +537,18 @@ func boardReadCases() []readCase {
 				w.parentCommit("L", 90, "landed")
 				w.boardCommit("bd1", 95, boardTask("s", "done", "feature"))
 				w.boardCommit("bd2", 120, boardTask("s", "done", "feature"))
-				return []wantLanding{{commit: "L", kind: "feature", slug: "s", join: "time"}}, map[string]int{"edge": 1, "bd1": 1, "bd2": 1}
+				return []wantLanding{{commit: "L", kind: "feature", slug: "s", join: "time"}}, map[string]int{"edge": 1, "bd1": 1}
+			},
+		},
+		{
+			name: "a commit that leaves the board as it was is not read, and still closes the window of an entry done before it",
+			opts: Options{Since: at(80), FreshDays: 1},
+			setup: func(w *world) ([]wantLanding, map[string]int) {
+				w.boardCommit("edge", 50, boardTask("s", "done", "feature"))
+				w.checkpoint("cp", 85, "s")
+				w.boardCommit("same", 88, boardTask("s", "done", "feature"))
+				w.parentCommit("L", 90, "landed")
+				return []wantLanding{{commit: "L", kind: "unmapped", fresh: "no-pre-image"}}, map[string]int{"edge": 1}
 			},
 		},
 		{
@@ -621,7 +632,7 @@ func boardReadCases() []readCase {
 	return cases
 }
 
-//testtiming:keep pins that no type the landing joiner reaches holds a parsed board entry, which TestReportReads never asserts
+//testtiming:keep pins that no type the landing joiner reaches holds a whole board entry, which TestReportReads never asserts
 //lym:seam internal/reportengine#landingJoiner
 //lym:seam internal/reportengine#landingClaim
 //lym:seam internal/reportengine#boardHistory
@@ -629,13 +640,15 @@ func boardReadCases() []readCase {
 //lym:seam internal/reportengine#labelSpan
 //lym:seam internal/gitrepo#LogCommit
 //lym:seam internal/boardengine#Task
-func TestLandingJoiner_HoldsNoParsedBoard(t *testing.T) {
+//lym:seam internal/reportengine#boardStates
+//lym:seam internal/boardengine#EntryState
+func TestLandingJoiner_HoldsNoWholeBoardEntry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	entry := reflect.TypeFor[boardengine.Task]()
 	read := map[reflect.Type]bool{reflect.TypeFor[Sources](): true, reflect.TypeFor[Options](): true, reflect.TypeFor[Report](): true}
 	if path, held := typePathTo(reflect.TypeFor[landingJoiner](), entry, read); held {
-		t.Errorf("landingJoiner holds %v through %s; want no board entry held", entry, path)
+		t.Errorf("landingJoiner holds %v through %s; want no whole board entry held", entry, path)
 	}
 }
 

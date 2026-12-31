@@ -167,6 +167,7 @@ type TimingReport struct {
 // It covers the landed runs and the finished and in-flight runs on pairs' records branches.
 // opts.By is BucketDay or BucketWeek.
 func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
+	defer src.keepReads()
 	if opts.By != BucketDay && opts.By != BucketWeek {
 		return TimingReport{}, fmt.Errorf("reportengine: unknown bucket width %q; way forward: use %q or %q", opts.By, BucketDay, BucketWeek)
 	}

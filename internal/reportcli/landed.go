@@ -74,15 +74,17 @@ func landedLineOf(run reportengine.LandedRun, withRow bool) landedLine {
 
 // landedCommand returns the `report landed` verb.
 func landedCommand() *cobra.Command {
-	var slug, tag, extract string
+	var slug, tag, extract, since string
 	cmd := &cobra.Command{
 		Use:         "landed",
 		Short:       "list the archived runs with their kept records, and extract one run's kept records into a directory",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to look into how an earlier run was decided, planned and reviewed.
 
-landed lists every archived run of the hub's records repository, a run with an
-index row first and then newest tag first. A line shows the slug, the tag, the
+landed lists the archived runs of the hub's records repository whose tag's time
+is on or after --since, a run with an index row first and then newest tag first.
+Without --since it lists the last seven days, or with --slug every run of the
+slug. A line shows the slug, the tag, the
 tag's time, the landing time and commit from the index row or its reason, and
 which kept records the run holds. A tag with no row whose history ended
 Finalize as Done is marked derived, and any other is marked not landed.
@@ -112,6 +114,10 @@ Example:
 			if slug == "" && (extract != "" || tag != "") {
 				return fail(fmt.Errorf("report: --extract and --tag need a slug: pass --slug <slug>"))
 			}
+			options, err := parseLandedOptions(slug, since, time.Now().UTC())
+			if err != nil {
+				return fail(err)
+			}
 			location, err := resolvePrime(ctx, "landed")
 			if err != nil {
 				return fail(err)
@@ -124,13 +130,13 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
-			runs, err := reportengine.ListLanded(sources, slug)
+			runs, err := reportengine.ListLanded(sources, options)
 			if err != nil {
 				return fail(err)
 			}
 
 			if slug == "" {
-				clihelp.SetExit(ctx, output.Ok(out, map[string]any{"runs": landedLines(runs, false)}))
+				clihelp.SetExit(ctx, output.Ok(out, map[string]any{"since": options.Since, "runs": landedLines(runs, false)}))
 				return nil
 			}
 			chosen, err := runsOfSlug(runs, slug, tag)
@@ -170,7 +176,21 @@ Example:
 	cmd.Flags().StringVar(&slug, "slug", "", "list the runs of this slug with their full index rows")
 	cmd.Flags().StringVar(&tag, "tag", "", "with --slug, the one archive tag of the slug to list or extract")
 	cmd.Flags().StringVar(&extract, "extract", "", "with --slug, the directory to write the run's records into")
+	cmd.Flags().StringVar(&since, "since", "", "UTC date (YYYY-MM-DD) before which a run is left out (default: seven days ago, or none with --slug)")
 	return cmd
+}
+
+// parseLandedOptions returns the listing's limits for the flags slug and since.
+// An empty since opens the listing seven days before now's UTC date, or lists every run of slug when that is set.
+func parseLandedOptions(slug, since string, now time.Time) (reportengine.LandedOptions, error) {
+	if slug != "" && since == "" {
+		return reportengine.LandedOptions{Slug: slug}, nil
+	}
+	windowed, err := parseCostOptions(since, formatJSON, now)
+	if err != nil {
+		return reportengine.LandedOptions{}, err
+	}
+	return reportengine.LandedOptions{Slug: slug, Since: windowed.Since}, nil
 }
 
 // landedLines renders every run as a listing line.
@@ -191,7 +211,7 @@ func runsOfSlug(runs []reportengine.LandedRun, slug, tag string) ([]reportengine
 		}
 	}
 	if len(ofSlug) == 0 {
-		return nil, fmt.Errorf("report: the slug %q has no archive tag: `lym report landed` lists the slugs it has", slug)
+		return nil, fmt.Errorf("report: the slug %q has no archive tag in the listing: `lym report landed --since <YYYY-MM-DD>` lists the slugs with one from that date on", slug)
 	}
 	if tag == "" {
 		return ofSlug, nil
@@ -205,5 +225,5 @@ func runsOfSlug(runs []reportengine.LandedRun, slug, tag string) ([]reportengine
 	for i, run := range ofSlug {
 		tags[i] = run.Tag
 	}
-	return nil, fmt.Errorf("report: --tag %q is not an archive tag of the slug %q (%s): `lym report landed --slug %s` lists the run's tags", tag, slug, strings.Join(tags, ", "), slug)
+	return nil, fmt.Errorf("report: --tag %q is not among the listed archive tags of the slug %q (%s): `lym report landed --slug %s` lists every tag of the slug", tag, slug, strings.Join(tags, ", "), slug)
 }

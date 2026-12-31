@@ -42,6 +42,7 @@ func TestInvalidRevisionsAreRefusedBeforeGitRuns(t *testing.T) {
 		{"FirstParentMessagesContaining", func(bad string) error { return errOf(repo.FirstParentMessagesContaining(bad, "Key:")) }},
 		{"FirstParentChain", func(bad string) error { return errOf(repo.FirstParentChain(bad)) }},
 		{"FileAtRevision", func(bad string) error { return errOf(repo.FileAtRevision(bad, "a.txt")) }},
+		{"FileIDAtRevision", func(bad string) error { return errOf(repo.FileIDAtRevision(bad, "a.txt")) }},
 		{"FilesInDirAtRevision", func(bad string) error { return errOf(repo.FilesInDirAtRevision(bad, "dir")) }},
 		{"FilesUnderDirAtRevision", func(bad string) error { return errOf(repo.FilesUnderDirAtRevision(bad, "dir")) }},
 		{"TreeEntriesUnderDirAtRevision", func(bad string) error { return errOf(repo.TreeEntriesUnderDirAtRevision(bad, "dir")) }},

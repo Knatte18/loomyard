@@ -118,6 +118,7 @@ type costRun struct {
 // A session that ran on several models counts each model's cost under that model.
 // The findings are those of the usage and then those of the timing the hours come from, each once.
 func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
+	defer src.keepReads()
 	since := opts.Since.UTC()
 	report := CostReport{
 		Selection: CostSelection{RecordsBranch: src.RecordsBranch, RecordsTip: src.RecordsTip, Since: since, MinRuns: opts.MinRuns, SnapshotAt: src.SnapshotAt},

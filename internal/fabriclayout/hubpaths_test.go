@@ -35,6 +35,7 @@ func TestHubPaths(t *testing.T) {
 		{"HubScratchDir", HubScratchDir("/h"), slash(scratch)},
 		{"AdoptScratchDir", AdoptScratchDir("/h"), slash(scratch + "/adopt")},
 		{"ClaudeAccountsDir", ClaudeAccountsDir("/h"), slash(scratch + "/claude")},
+		{"ReportReadsDir", ReportReadsDir("/h"), slash(scratch + "/report-reads")},
 		{"FrontTaskScratchDir", FrontTaskScratchDir("/h"), slash(scratch + "/fronttask")},
 		{"ActionRunsDir", ActionRunsDir("/h"), slash(scratch + "/action")},
 		{"HubLogsDir", HubLogsDir("/h"), slash(scratch + "/logs")},

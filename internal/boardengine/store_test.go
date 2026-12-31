@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1603,6 +1604,9 @@ func TestLoad(t *testing.T) {
 				if _, parseErr := boardengine.ParseBoardTasks([]byte(tt.body)); parseErr == nil {
 					t.Errorf("ParseBoardTasks error = nil; want an error for %q", tt.body)
 				}
+				if _, parseErr := boardengine.ParseEntryStates([]byte(tt.body)); parseErr == nil {
+					t.Errorf("ParseEntryStates error = nil; want an error for %q", tt.body)
+				}
 				return
 			}
 			if err != nil {
@@ -1621,6 +1625,13 @@ func TestLoad(t *testing.T) {
 					if parsed[i].Slug != loaded[i].Slug || !slices.Equal(parsed[i].Labels, loaded[i].Labels) {
 						t.Errorf("ParseBoardTasks entry %d = (%q, %v); Load gave (%q, %v)", i, parsed[i].Slug, parsed[i].Labels, loaded[i].Slug, loaded[i].Labels)
 					}
+				}
+				var want []boardengine.EntryState
+				for _, task := range parsed {
+					want = append(want, boardengine.EntryState{Slug: task.Slug, Status: task.Status, Labels: task.Labels})
+				}
+				if states, stateErr := boardengine.ParseEntryStates([]byte(tt.body)); stateErr != nil || len(states) != len(want) || (len(want) > 0 && !reflect.DeepEqual(states, want)) {
+					t.Errorf("ParseEntryStates = (%+v, %v); want the slug, status and labels of the whole decode, %+v", states, stateErr, want)
 				}
 			}
 			if tt.check != nil {

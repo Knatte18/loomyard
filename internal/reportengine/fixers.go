@@ -81,6 +81,7 @@ type FixerReport struct {
 // There is at most one per gate entry under each row visit's directory.
 // Runs lists one tally per tag and row that has a records file that decodes, in tag order and then row order.
 func ComputeFixers(src Sources, opts FixerOptions) (FixerReport, error) {
+	defer src.keepReads()
 	since := opts.Since.UTC()
 	report := FixerReport{
 		Selection: FixerSelection{RecordsBranch: src.RecordsBranch, RecordsTip: src.RecordsTip, Since: since, SnapshotAt: src.SnapshotAt},

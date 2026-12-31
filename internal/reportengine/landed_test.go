@@ -4,12 +4,14 @@ package reportengine
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -49,6 +51,8 @@ func TestListLanded(t *testing.T) {
 		setup func(w *world)
 		// slug is the slug the listing is limited to, empty for every slug.
 		slug string
+		// since is the time the listing opens at, zero for every tag.
+		since time.Time
 		// unread names the tag commits the listing must not read, and unreadBoard the board commits.
 		unread      []string
 		unreadBoard []string
@@ -164,6 +168,18 @@ func TestListLanded(t *testing.T) {
 			slug: "derived",
 			want: []wantListed{{tag: tagName("derived", "td"), derived: true, reasonPrefix: "no landing commit joins the tag"}},
 		},
+		{
+			name: "a listing from a date on leaves out and never reads an older tag, and joins a landing from before that date",
+			setup: func(w *world) {
+				w.exactRun("old", "to", 20, "", finalizeDone)
+				w.pairOpening("open", 100, "derived")
+				w.parentCommit("L1", 110, "land")
+				w.exactRun("derived", "td", 120, "L1", finalizeDone)
+			},
+			since:  at(115),
+			unread: []string{"to"},
+			want:   []wantListed{{tag: tagName("derived", "td"), derived: true, commit: "L1"}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,10 +187,30 @@ func TestListLanded(t *testing.T) {
 			w := newWorld(t)
 			tt.setup(w)
 
-			runs, err := ListLanded(w.sources(), tt.slug)
+			dir := filepath.Join(t.TempDir(), "reads")
+			list := func() ([]LandedRun, error) {
+				src := w.sources()
+				src.Records = newArchiveReads(w.repo, dir, ".", src.Tags)
+				return ListLanded(src, LandedOptions{Slug: tt.slug, Since: tt.since})
+			}
+
+			runs, err := list()
 
 			if err != nil {
 				t.Fatalf("ListLanded error = %v", err)
+			}
+			firstReads := maps.Clone(w.repo.fileReads)
+			if again, err := list(); err != nil || !reflect.DeepEqual(again, runs) {
+				t.Errorf("a second ListLanded = %+v, %v; want the first one's %+v", again, err, runs)
+			}
+			for _, tag := range w.tags {
+				if reads := w.repo.fileReads[tag.Commit]; reads != firstReads[tag.Commit] {
+					t.Errorf("a second ListLanded read %d more files of the tag commit %s; want none", reads-firstReads[tag.Commit], tag.Commit)
+				}
+			}
+			newArchiveReads(w.repo, dir, ".", nil)
+			if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+				t.Errorf("kept reads once no tag names their commits = %v, %v; want none", left, err)
 			}
 			if len(w.code.blameCalls) != 0 {
 				t.Errorf("ListLanded blamed %+v; want no blame, since the listing judges no landing's freshness", w.code.blameCalls)
@@ -189,11 +225,11 @@ func TestListLanded(t *testing.T) {
 					t.Errorf("ListLanded(%q) read the board commit %s %d times; want none", tt.slug, commit, reads)
 				}
 			}
-			if tt.slug != "" {
+			if tt.slug != "" || !tt.since.IsZero() {
 				for name, repo := range map[string]*fakeRepo{"parent branch": w.code, "board": w.board} {
 					for _, query := range repo.logQueries {
 						if query.Since.IsZero() && query.Limit == 0 {
-							t.Errorf("ListLanded(%q) walked the whole %s history with %+v; want every walk bounded", tt.slug, name, query)
+							t.Errorf("ListLanded(%q, since %v) walked the whole %s history with %+v; want every walk bounded", tt.slug, tt.since, name, query)
 						}
 					}
 				}

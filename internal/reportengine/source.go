@@ -12,6 +12,7 @@ import (
 
 // Geometry holds the absolute checkout paths and branch names a report reads, all supplied by the caller.
 // RecordsAnchor is the hub's anchor, relative to the root of RecordsRepo and "." for that root.
+// ArchiveReads is the directory that keeps what is read from the archive tags, for later reports.
 type Geometry struct {
 	CodeRepo      string
 	RecordsRepo   string
@@ -20,6 +21,7 @@ type Geometry struct {
 	ParentBranch  string
 	RecordsBranch string
 	BoardBranch   string
+	ArchiveReads  string
 }
 
 // Reader reads one git repository: its files and directories at a revision, and its commit log.
@@ -38,6 +40,14 @@ type CodeReader interface {
 	BlameLines(rev, relPath string, lines []int) (map[int]string, error)
 }
 
+// BoardReader is a Reader that also names a file's contents at a revision without reading them.
+// Two revisions with one id hold the same contents,
+// and a path the revision does not hold gives an error wrapping gitrepo.ErrPathNotAtRevision.
+type BoardReader interface {
+	Reader
+	FileIDAtRevision(rev, relPath string) (string, error)
+}
+
 // Sources is one snapshot of the repositories a report reads.
 // The tips and the archive tags are resolved once,
 // so every later read sees the same history while runs land concurrently.
@@ -45,7 +55,7 @@ type Sources struct {
 	Code CodeReader
 	// Records takes and returns paths relative to the anchor of the revision read.
 	Records Reader
-	Board   Reader
+	Board   BoardReader
 
 	ParentBranch  string
 	RecordsBranch string
@@ -94,7 +104,7 @@ func Open(g Geometry) (Sources, error) {
 
 	return Sources{
 		Code:          code,
-		Records:       fabricengine.NewAnchoredRecords(g.RecordsRepo, g.RecordsAnchor),
+		Records:       newArchiveReads(fabricengine.NewAnchoredRecords(g.RecordsRepo, g.RecordsAnchor), g.ArchiveReads, g.RecordsAnchor, tags),
 		Board:         board,
 		ParentBranch:  g.ParentBranch,
 		RecordsBranch: g.RecordsBranch,

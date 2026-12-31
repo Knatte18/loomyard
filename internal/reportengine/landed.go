@@ -54,15 +54,25 @@ type LandedRun struct {
 	KeptRecords []string
 }
 
-// ListLanded returns one LandedRun per archive tag of src that names a run.
-// A non-empty only limits the listing to the tags of that slug.
+// LandedOptions limits a listing of the archived runs.
+// The zero value lists every one.
+type LandedOptions struct {
+	// Slug, when set, is the one slug whose tags are listed.
+	Slug string
+
+	// Since is the UTC time before which a tag's commit leaves its run out.
+	Since time.Time
+}
+
+// ListLanded returns one LandedRun per archive tag of src that names a run opts lists.
 // Runs with an index row come first, then newest tag commit first, then by tag name.
-func ListLanded(src Sources, only string) ([]LandedRun, error) {
+func ListLanded(src Sources, opts LandedOptions) ([]LandedRun, error) {
+	defer src.keepReads()
 	var runs []LandedRun
 	var deriving []int
 	for _, tag := range src.Tags {
 		slug, named := fabriclayout.ArchiveTagSlug(tag.Name)
-		if !named || (only != "" && slug != only) {
+		if !named || (opts.Slug != "" && slug != opts.Slug) || tag.Committed.Before(opts.Since) {
 			continue
 		}
 		run := LandedRun{Tag: tag.Name, Slug: slug, TagCommit: tag.Commit, TagTime: tag.Committed.UTC()}
@@ -98,23 +108,23 @@ func ListLanded(src Sources, only string) ([]LandedRun, error) {
 
 	if len(deriving) > 0 {
 		// A listing blames no landing for its freshness.
-		opts := Options{FreshDays: 1, joinOnly: true, joinSlug: only}
-		if only != "" {
+		join := Options{FreshDays: 1, joinOnly: true, joinSlug: opts.Slug}
+		if opts != (LandedOptions{}) {
 			for _, index := range deriving {
 				floor, err := earliestLanding(src, runs[index])
 				if err != nil {
 					return nil, err
 				}
 				if floor.IsZero() {
-					opts.Since = time.Time{}
+					join.Since = time.Time{}
 					break
 				}
-				if opts.Since.IsZero() || floor.Before(opts.Since) {
-					opts.Since = floor
+				if join.Since.IsZero() || floor.Before(join.Since) {
+					join.Since = floor
 				}
 			}
 		}
-		report, err := Compute(src, opts)
+		report, err := Compute(src, join)
 		if err != nil {
 			return nil, err
 		}

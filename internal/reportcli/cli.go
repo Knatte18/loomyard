@@ -194,7 +194,8 @@ func parseOptions(since string, freshDays int, format string, now time.Time) (re
 	return options, nil
 }
 
-// PrimeGeometry resolves the checkouts, branches and anchor a report reads from the prime worktree's location.
+// PrimeGeometry resolves what a report reads from the prime worktree's location: the checkouts, branches and anchor.
+// It also names the hub's directory of kept archive reads.
 func PrimeGeometry(location *lymcwd.Location) (reportengine.Geometry, error) {
 	codeRepo := location.WorktreePath()
 	parentBranch, err := gitrepo.New(codeRepo).CurrentBranch()
@@ -218,5 +219,6 @@ func PrimeGeometry(location *lymcwd.Location) (reportengine.Geometry, error) {
 		ParentBranch:  parentBranch,
 		RecordsBranch: fabriclayout.RecordsBranchName(parentBranch),
 		BoardBranch:   boardBranch,
+		ArchiveReads:  fabriclayout.ReportReadsDir(location.HubPath),
 	}, nil
 }

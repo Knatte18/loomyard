@@ -18,9 +18,10 @@
 // A run's records are read under the anchor the revision itself records.
 // A revision that records none is read under the hub's, or at its root when only the root holds a records directory.
 // Every record path a report gives, as in a Finding, is relative to that anchor.
-// The package's writes are Open's fetch of the commits of the archive tags only origin holds,
-// and the directory ExtractLanded fills through a temporary sibling;
-// it writes no other file or ref, takes no lock of its own and makes no commit.
+// Open fetches the commits of the archive tags only origin holds.
+// ExtractLanded fills its directory through a temporary sibling.
+// The kept archive reads are written under a lock of their own.
+// The package writes no other file or ref and makes no commit.
 // It names no fabric side and no run-record directory; record paths come from the record packages.
 //
 // # One ref snapshot
@@ -29,6 +30,14 @@
 // It stamps the UTC time of the snapshot.
 // A report sees one history while runs land concurrently: every later read uses those tips, tags and branches.
 // Compute works over Sources, which holds the Reader of each repository; a test replaces each with an in-memory fake.
+//
+// # Kept archive reads
+//
+// What a report reads from an archive tag's commit is kept in Geometry.ArchiveReads, one file per commit.
+// A commit never changes, so a later report takes those reads from there and decodes them anew.
+// A walk of the history below a tag is not kept.
+// Open removes the file of a commit no archive tag names any more.
+// The directory is a cache: a file that is missing, unreadable or of another anchor is read from git and written again.
 //
 // # The run unit
 //
@@ -246,7 +255,8 @@
 //
 // # Landed runs
 //
-// ListLanded lists every archive tag that names a run, a run with an index row first, then newest tag first.
+// ListLanded lists the archive tags that name a run, a run with an index row first, then newest tag first.
+// LandedOptions limits them to one slug, or to those committed at or after a time.
 // A tag with no index row is a derived run when it is a full run whose Finalize ended Done,
 // and is not landed otherwise.
 // ExtractLanded writes one run's records into a new or empty directory.

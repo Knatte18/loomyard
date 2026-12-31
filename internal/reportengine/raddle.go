@@ -87,6 +87,7 @@ type storeRecord struct {
 // A Sketch whose store files are missing or do not decode is skipped and listed as a finding that names it.
 // An error is a failed read of the repositories themselves.
 func ComputeRaddle(src Sources) (RaddleReport, error) {
+	defer src.keepReads()
 	report := RaddleReport{
 		Selection: RaddleSelection{BoardBranch: src.BoardBranch, BoardTip: src.BoardTip, RecordsBranch: src.RecordsBranch, RecordsTip: src.RecordsTip, SnapshotAt: src.SnapshotAt},
 		Rows:      []RaddleRow{},

@@ -43,6 +43,7 @@ func TestReportVerbs_RefuseBadFlags(t *testing.T) {
 		{"cost: a format that is neither json nor markdown", "cost", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 		{"fixers: a since date with no such month", "fixers", []string{"--since", "2026-13-01"}, []string{"--since", "2026-13-01", "YYYY-MM-DD"}},
 		{"fixers: a format that is neither json nor markdown", "fixers", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
+		{"landed: a since date with no such month", "landed", []string{"--since", "2026-13-01"}, []string{"--since", "2026-13-01", "YYYY-MM-DD"}},
 		{"raddle: a format that is neither json nor markdown", "raddle", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 		{"digest: a since that is neither a time nor a duration", "digest", []string{"--since", "yesterday"}, []string{"--since", "yesterday", "RFC 3339", "8h"}},
 		{"digest: a since that is a negative duration", "digest", []string{"--since", "-8h"}, []string{"--since", "-8h", "RFC 3339", "8h"}},

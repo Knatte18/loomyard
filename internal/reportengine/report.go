@@ -77,6 +77,7 @@ type Report struct {
 // A record that does not decode is listed in Findings, not returned as an error.
 // A failed read of the repositories themselves is returned as the error.
 func Compute(src Sources, opts Options) (Report, error) {
+	defer src.keepReads()
 	report := Report{
 		Selection: Selection{
 			ParentBranch:  src.ParentBranch,

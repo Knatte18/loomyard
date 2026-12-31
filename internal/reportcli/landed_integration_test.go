@@ -104,6 +104,11 @@ func TestLandedVerb(t *testing.T) {
 		t.Fatalf("listing: exit %d, tags %v; want exit 0 and %v", code, listed, []string{indexedTag, plainTag})
 	}
 
+	out, code = run(prime, "--since", "2999-01-01")
+	if later, _ := envelope.RequireOK(t, out).Raw["runs"].([]any); code != 0 || len(later) != 0 {
+		t.Errorf("--since after every tag: exit %d, runs %v; want exit 0 and none", code, later)
+	}
+
 	out, code = run(prime, "--slug", slug)
 	bySlug := envelope.RequireOK(t, out)
 	lines := bySlug.Raw["runs"].([]any)

@@ -75,6 +75,12 @@ const FailedPushDirName = "failed-push"
 // It holds one record per object store, naming when that store was last compacted.
 const HousekeepingDirName = "housekeeping"
 
+// ReportReadsDirName is the directory under the hub's board-level `.lym` that holds what reports read from archive tags.
+// It holds one file per tagged commit, and the lock of them all stands beside it.
+// It is a never-tracked cache,
+// and an absent one reads as empty.
+const ReportReadsDirName = "report-reads"
+
 // RunProcDirName is the directory under the hub's board-level `.lym` that holds the owner record of a run's processes.
 const RunProcDirName = "runproc"
 

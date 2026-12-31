@@ -31,20 +31,30 @@ type labelSpan struct {
 // `times` holds the committer time of each board commit read, oldest first.
 // `done` and `labels` hold, per slug, the spans of those commits at which its entry reads done,
 // and the spans at which it carries one set of labels.
-// Each listed commit is read at most once, oldest first.
+// Each listed commit is read at most once, oldest first,
+// and its board is decoded only when it is another blob than the commit read before it held.
+// `newest` is the board of the newest commit read.
 // `unread` holds the listed commits not read yet, newest first.
 // `before` is the commit from which older commits are still to be read, empty when none is left.
 // `olderLabels` holds, for each slug asked for, the labels of its entry at the newest older commit that holds it.
-// It keeps no parsed board, so its size follows the entries' changes, not the board's size.
+// Beside that one board's entry states, its size follows the entries' changes, not the board's size.
 type boardHistory struct {
 	times  []time.Time
 	done   map[string][]commitSpan
 	labels map[string][]labelSpan
 
-	board       Reader
+	board       BoardReader
+	newest      boardStates
 	unread      []gitrepo.LogCommit
 	before      string
 	olderLabels map[string][]string
+}
+
+// boardStates holds the entry states of one board file and the id of its contents.
+// The id is empty for a commit that holds no board, and so is the zero value's, which has no entries either.
+type boardStates struct {
+	id      string
+	entries []boardengine.EntryState
 }
 
 // listBoardHistory returns a history of the board's first-parent commits committed at or after floor,
@@ -52,7 +62,7 @@ type boardHistory struct {
 // With a floor, the history also lists the board in effect at floor:
 // the first commit of that line older than it.
 // A zero floor lists the whole history.
-func listBoardHistory(board Reader, tip string, floor time.Time) (*boardHistory, error) {
+func listBoardHistory(board BoardReader, tip string, floor time.Time) (*boardHistory, error) {
 	newestFirst, err := board.Log(tip, gitrepo.LogQuery{FirstParent: true, Since: floor})
 	if err != nil {
 		return nil, fmt.Errorf("reportengine: walk the board branch: %w", err)
@@ -88,12 +98,13 @@ func (h *boardHistory) readNext() (bool, error) {
 		return false, nil
 	}
 	commit := h.unread[n-1]
-	tasks, err := boardTasksAt(h.board, commit.SHA)
+	states, err := boardStatesAt(h.board, commit.SHA, h.newest)
 	if err != nil {
 		return false, err
 	}
+	h.newest = states
 	h.unread = h.unread[:n-1]
-	h.add(commit.Committed, tasks)
+	h.add(commit.Committed, states.entries)
 	return true, nil
 }
 
@@ -116,20 +127,20 @@ func (h *boardHistory) readOlderLabels(slugs []string) error {
 	for _, slug := range slugs {
 		pending[slug] = true
 	}
+	var states boardStates
 	for h.before != "" && len(pending) > 0 {
 		page, err := h.board.Log(h.before, gitrepo.LogQuery{FirstParent: true, Limit: olderBoardPage})
 		if err != nil {
 			return fmt.Errorf("reportengine: walk the board branch before its window: %w", err)
 		}
 		for _, commit := range page {
-			tasks, err := boardTasksAt(h.board, commit.SHA)
-			if err != nil {
+			if states, err = boardStatesAt(h.board, commit.SHA, states); err != nil {
 				return err
 			}
-			for _, task := range tasks {
-				if pending[task.Slug] {
-					h.olderLabels[task.Slug] = slices.Clone(task.Labels)
-					delete(pending, task.Slug)
+			for _, entry := range states.entries {
+				if pending[entry.Slug] {
+					h.olderLabels[entry.Slug] = slices.Clone(entry.Labels)
+					delete(pending, entry.Slug)
 				}
 			}
 			if len(pending) == 0 {
@@ -144,18 +155,29 @@ func (h *boardHistory) readOlderLabels(slugs []string) error {
 	return nil
 }
 
-// boardTasksAt returns the board entries at a board commit,
-// or none when the commit holds no board or one that does not parse.
-func boardTasksAt(board Reader, sha string) ([]boardengine.Task, error) {
-	data, found, err := boardFileAt(board, sha)
-	if err != nil || !found {
-		return nil, err
+// boardStatesAt returns the board at a board commit.
+// It has no entries when the commit holds no board or one that does not parse.
+// It returns known, unread, when the commit's board has known's contents.
+func boardStatesAt(board BoardReader, sha string, known boardStates) (boardStates, error) {
+	id, err := board.FileIDAtRevision(sha, boardengine.BoardFileRel())
+	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return boardStates{}, nil
 	}
-	tasks, err := boardengine.ParseBoardTasks(data)
 	if err != nil {
-		return nil, nil
+		return boardStates{}, fmt.Errorf("reportengine: look up the board at %s: %w", sha, err)
 	}
-	return tasks, nil
+	if id == known.id {
+		return known, nil
+	}
+	data, _, err := boardFileAt(board, sha)
+	if err != nil {
+		return boardStates{}, err
+	}
+	entries, err := boardengine.ParseEntryStates(data)
+	if err != nil {
+		return boardStates{id: id}, nil
+	}
+	return boardStates{id: id, entries: entries}, nil
 }
 
 // boardFileAt returns the board file's bytes at a board commit, and reports whether the commit holds a board.
@@ -172,7 +194,7 @@ func boardFileAt(board Reader, sha string) (data []byte, found bool, err error) 
 
 // add appends the board commit committed at committed, holding tasks, as the newest commit read.
 // A slug's first entry on the board gives its labels, and any of its entries reading done marks it done.
-func (h *boardHistory) add(committed time.Time, tasks []boardengine.Task) {
+func (h *boardHistory) add(committed time.Time, tasks []boardengine.EntryState) {
 	index := len(h.times)
 	h.times = append(h.times, committed)
 	labelled := map[string]bool{}

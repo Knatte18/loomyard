@@ -141,6 +141,12 @@ func HubOfClaudeAccountsDir(accountDir string) string {
 	return filepath.Dir(filepath.Dir(filepath.Dir(accountDir)))
 }
 
+// ReportReadsDir returns the directory that holds what reports read from the archive tags.
+// It is `.lym/report-reads` in the Bolt checkout, a cache a fresh machine starts without.
+func ReportReadsDir(hub string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.ReportReadsDirName)
+}
+
 // FrontTaskScratchDir returns the directory that holds the front-task record and its lock.
 // It also holds the output of the actions a front task runs.
 // It is `.lym/fronttask` in the Bolt checkout.

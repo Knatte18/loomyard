@@ -166,7 +166,7 @@ func (r *Repo) Log(tip string, q LogQuery) ([]LogCommit, error) {
 
 		var commits []LogCommit
 		visit := func(commit *object.Commit) error {
-			entry, keep, err := logEntry(commit, q)
+			entry, keep, err := logEntry(repo, commit, q)
 			if err != nil {
 				return err
 			}
@@ -219,7 +219,7 @@ func (r *Repo) Log(tip string, q LogQuery) ([]LogCommit, error) {
 }
 
 // logEntry builds the LogCommit for commit and reports whether q keeps it.
-func logEntry(commit *object.Commit, q LogQuery) (LogCommit, bool, error) {
+func logEntry(repo *git.Repository, commit *object.Commit, q LogQuery) (LogCommit, bool, error) {
 	if q.MessageFilter != nil && !q.MessageFilter(commit.Message) {
 		return LogCommit{}, false, nil
 	}
@@ -236,16 +236,12 @@ func logEntry(commit *object.Commit, q LogQuery) (LogCommit, bool, error) {
 		return entry, true, nil
 	}
 
-	changed, err := changedPaths(commit)
+	changed, err := changedPathsUnder(repo, commit, q.PathPrefix)
 	if err != nil {
 		return LogCommit{}, false, err
 	}
-	for _, path := range changed {
-		if path == q.PathPrefix || strings.HasPrefix(path, q.PathPrefix+"/") {
-			entry.Paths = append(entry.Paths, path)
-		}
-	}
-	return entry, len(entry.Paths) > 0, nil
+	entry.Paths = changed
+	return entry, len(changed) > 0, nil
 }
 
 // SubdirsAtRevision returns the names of the directories directly in dir in rev's tree, sorted.

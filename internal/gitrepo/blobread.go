@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,15 +40,19 @@ func (r *Repo) FileAtRevision(rev, relPath string) ([]byte, error) {
 			return nil, fmt.Errorf("gitrepo: resolve tree for %s: %w", rev, err)
 		}
 
-		file, err := tree.File(relPath)
+		entry, err := entryAtPath(repo, tree, relPath)
 		if err != nil {
-			if errors.Is(err, object.ErrFileNotFound) {
-				return nil, ErrPathNotAtRevision
-			}
 			return nil, fmt.Errorf("gitrepo: find %s at %s: %w", relPath, rev, err)
 		}
+		if entry == nil || entry.Mode == filemode.Dir || entry.Mode == filemode.Submodule {
+			return nil, ErrPathNotAtRevision
+		}
 
-		contents, err := file.Contents()
+		blob, err := repo.BlobObject(entry.Hash)
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: read %s at %s: %w", relPath, rev, err)
+		}
+		contents, err := object.NewFile(relPath, entry.Mode, blob).Contents()
 		if err != nil {
 			return nil, fmt.Errorf("gitrepo: read %s at %s: %w", relPath, rev, err)
 		}
@@ -201,9 +206,9 @@ func (r *Repo) FilesUnderDirAtRevision(rev, dir string) ([]string, error) {
 		}
 
 		var names []string
-		err = tree.Files().ForEach(func(file *object.File) error {
-			if file.Mode.IsRegular() {
-				names = append(names, file.Name)
+		err = walkTreeEntries(repo, tree, "", func(entryPath string, entry object.TreeEntry) error {
+			if entry.Mode.IsRegular() {
+				names = append(names, entryPath)
 			}
 			return nil
 		})
@@ -254,19 +259,14 @@ func (r *Repo) TreeEntriesUnderDirAtRevision(rev, dir string) ([]TreeEntry, erro
 		}
 
 		var entries []TreeEntry
-		walker := object.NewTreeWalker(tree, true, nil)
-		defer walker.Close()
-		for {
-			name, entry, err := walker.Next()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return nil, fmt.Errorf("gitrepo: walk %s at %s: %w", dir, rev, err)
-			}
+		err = walkTreeEntries(repo, tree, "", func(entryPath string, entry object.TreeEntry) error {
 			if kind, ok := treeEntryKindOf(entry.Mode); ok {
-				entries = append(entries, TreeEntry{Path: name, Kind: kind})
+				entries = append(entries, TreeEntry{Path: entryPath, Kind: kind})
 			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("gitrepo: walk %s at %s: %w", dir, rev, err)
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
 		return entries, nil
@@ -305,10 +305,15 @@ func (r *Repo) WriteTreeAtRevision(rev, dest string) error {
 		if err != nil {
 			return struct{}{}, fmt.Errorf("gitrepo: resolve tree for %s: %w", rev, err)
 		}
-		err = tree.Files().ForEach(func(file *object.File) error {
-			switch file.Mode {
+		err = walkTreeEntries(repo, tree, "", func(entryPath string, entry object.TreeEntry) error {
+			switch entry.Mode {
 			case filemode.Regular, filemode.Deprecated, filemode.Executable:
-				return writeBlobFile(file, filepath.Join(dest, filepath.FromSlash(file.Name)))
+				blob, err := repo.BlobObject(entry.Hash)
+				if err != nil {
+					return fmt.Errorf("read %s: %w", entryPath, err)
+				}
+				file := object.NewFile(entryPath, entry.Mode, blob)
+				return writeBlobFile(file, filepath.Join(dest, filepath.FromSlash(entryPath)))
 			}
 			return nil
 		})
@@ -512,7 +517,7 @@ func (r *Repo) CommitDetail(sha string) (CommitDetail, error) {
 		if err != nil {
 			return CommitDetail{}, fmt.Errorf("gitrepo: resolve commit %s: %w", sha, err)
 		}
-		paths, err := changedPaths(commit)
+		paths, err := changedPaths(repo, commit)
 		if err != nil {
 			return CommitDetail{}, err
 		}
@@ -523,7 +528,7 @@ func (r *Repo) CommitDetail(sha string) (CommitDetail, error) {
 // changedPaths returns the sorted paths that commit's tree changes against its first parent.
 // A deleted path counts as changed.
 // For a root commit it returns every path in its tree.
-func changedPaths(commit *object.Commit) ([]string, error) {
+func changedPaths(repo *git.Repository, commit *object.Commit) ([]string, error) {
 	sha := commit.Hash.String()
 	tree, err := commit.Tree()
 	if err != nil {
@@ -532,8 +537,10 @@ func changedPaths(commit *object.Commit) ([]string, error) {
 
 	var paths []string
 	if commit.NumParents() == 0 {
-		err = tree.Files().ForEach(func(file *object.File) error {
-			paths = append(paths, file.Name)
+		err = walkTreeEntries(repo, tree, "", func(entryPath string, entry object.TreeEntry) error {
+			if entry.Mode != filemode.Submodule {
+				paths = append(paths, entryPath)
+			}
 			return nil
 		})
 		if err != nil {
@@ -565,6 +572,41 @@ func changedPaths(commit *object.Commit) ([]string, error) {
 	return paths, nil
 }
 
+// maxWalkedTreeDepth is how many directories deep a walk of a tree goes.
+const maxWalkedTreeDepth = 1024
+
+// walkTreeEntries calls visit with every non-directory entry in tree's whole subtree and its slash path under prefix.
+// A directory that fails to load or lies too deep, an unsafe entry name or an error from visit ends the walk.
+func walkTreeEntries(repo *git.Repository, tree *object.Tree, prefix string, visit func(entryPath string, entry object.TreeEntry) error) error {
+	// A corrupt object store can hold a tree that contains itself.
+	if strings.Count(prefix, "/") >= maxWalkedTreeDepth {
+		return object.ErrMaxTreeDepth
+	}
+	for _, entry := range tree.Entries {
+		// The lookup refuses a name unsafe as a path, such as "..".
+		// It runs on a tree of this entry alone, since it can miss a name in a tree whose entries are out of order.
+		alone := &object.Tree{Entries: []object.TreeEntry{entry}}
+		if _, err := alone.FindEntry(entry.Name); err != nil {
+			return err
+		}
+		entryPath := path.Join(prefix, entry.Name)
+		if entry.Mode != filemode.Dir {
+			if err := visit(entryPath, entry); err != nil {
+				return err
+			}
+			continue
+		}
+		below, err := repo.TreeObject(entry.Hash)
+		if err != nil {
+			return fmt.Errorf("read directory %s: %w", entryPath, err)
+		}
+		if err := walkTreeEntries(repo, below, entryPath, visit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // dirTreeAtRevision returns the tree of dir in rev's tree;
 // "" or "." names the root.
 // An absent directory is a nil tree and no error.
@@ -576,12 +618,16 @@ func dirTreeAtRevision(repo *git.Repository, rev, dir string) (*object.Tree, err
 	if dir == "" || dir == "." {
 		return tree, nil
 	}
-	tree, err = tree.Tree(dir)
+	entry, err := entryAtPath(repo, tree, dir)
 	if err != nil {
-		if errors.Is(err, object.ErrDirectoryNotFound) {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("gitrepo: find directory %s at %s: %w", dir, rev, err)
 	}
-	return tree, nil
+	if entry == nil || entry.Mode != filemode.Dir {
+		return nil, nil
+	}
+	below, err := repo.TreeObject(entry.Hash)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: read directory %s at %s: %w", dir, rev, err)
+	}
+	return below, nil
 }

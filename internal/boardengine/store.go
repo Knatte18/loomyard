@@ -228,6 +228,31 @@ func ParseBoardTasks(data []byte) ([]Task, error) {
 	return file.Entries, nil
 }
 
+// EntryState is the part of a board entry a walk over many board commits follows: its slug, status and labels.
+// Status is nil for an entry with none.
+type EntryState struct {
+	Slug   string   `json:"slug"`
+	Status *string  `json:"status"`
+	Labels []string `json:"labels"`
+}
+
+// ParseEntryStates decodes only the slug, status and labels of each entry in board.json bytes, in board order.
+// It costs a fraction of a whole decode.
+// A version other than the one this binary reads is an error.
+func ParseEntryStates(data []byte) ([]EntryState, error) {
+	var file struct {
+		Version int          `json:"version"`
+		Entries []EntryState `json:"entries"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("read entry states: %w: unmarshal state: %w", state.ErrDecode, err)
+	}
+	if file.Version != storeVersion {
+		return nil, fmt.Errorf("read entry states: %s has version %d; this binary reads only version %d", boardFile, file.Version, storeVersion)
+	}
+	return file.Entries, nil
+}
+
 // fileExists reports whether path names an existing file.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)

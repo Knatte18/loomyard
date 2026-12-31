@@ -140,6 +140,19 @@ func (f *fakeRepo) FileAtRevision(rev, relPath string) ([]byte, error) {
 	return []byte(content), nil
 }
 
+// FileIDAtRevision names the contents by themselves and counts no file read.
+func (f *fakeRepo) FileIDAtRevision(rev, relPath string) (string, error) {
+	commit, err := f.tree(rev)
+	if err != nil {
+		return "", err
+	}
+	content, ok := commit.files[relPath]
+	if !ok {
+		return "", gitrepo.ErrPathNotAtRevision
+	}
+	return "id of " + content, nil
+}
+
 // directChildren returns the sorted names directly in dir of rev's tree: the files, or when dirs is set the directories.
 func (f *fakeRepo) directChildren(rev, dir string, dirs bool) ([]string, error) {
 	commit, err := f.tree(rev)

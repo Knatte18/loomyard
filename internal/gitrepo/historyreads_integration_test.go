@@ -4,6 +4,7 @@
 package gitrepo_test
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -205,6 +208,14 @@ func (h historyRepo) readFilesAtARevision(t *testing.T) {
 		t.Errorf("FileAtRevision(A, missing.txt) error = %v; want ErrPathNotAtRevision", err)
 	}
 
+	id, err := h.FileIDAtRevision(h.a, statusPath)
+	requireRead(t, "FileIDAtRevision(A, status)", id, err, gitkit.Git(t, h.dir, "rev-parse", h.a+":"+statusPath))
+	for _, absent := range []string{"missing.txt", "runs", statusPath + "/below"} {
+		if _, err := h.FileIDAtRevision(h.a, absent); !errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+			t.Errorf("FileIDAtRevision(A, %s) error = %v; want ErrPathNotAtRevision", absent, err)
+		}
+	}
+
 	files, err := h.FilesInDirAtRevision(h.u, "pkg")
 	requireList(t, "FilesInDirAtRevision(U, pkg)", files, err, "plain.txt")
 	files, err = h.FilesInDirAtRevision(h.a, "pkg")
@@ -247,6 +258,56 @@ func (h historyRepo) readFilesAtARevision(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		if info, err := os.Stat(filepath.Join(written, "pkg/sub/run.sh")); err != nil || info.Mode().Perm()&0o100 == 0 {
 			t.Errorf("run.sh written from U: stat = %v, %v; want the owner's execute bit set", info, err)
+		}
+	}
+
+	readWithAMissingSubtree(t)
+	readTreeOutOfOrder(t)
+}
+
+// readTreeOutOfOrder checks that a listing holds every name of a tree whose entries git did not sort.
+func readTreeOutOfOrder(t *testing.T) {
+	t.Helper()
+
+	dir, repo := newRepo(t)
+	filekit.WriteIn(t, dir, "blob", "x")
+	blob, err := hex.DecodeString(gitkit.Git(t, dir, "hash-object", "-w", "blob"))
+	if err != nil {
+		t.Fatalf("decode the blob's name: %v", err)
+	}
+	filekit.WriteIn(t, dir, "rawtree", "100644 b\x00"+string(blob)+"100644 a\x00"+string(blob))
+	tree := gitkit.Git(t, dir, "hash-object", "-t", "tree", "--literally", "-w", "rawtree")
+	commit := gitkit.Git(t, dir, "commit-tree", tree, "-m", "out of order")
+
+	files, err := repo.FilesUnderDirAtRevision(commit, "")
+	requireList(t, "FilesUnderDirAtRevision of an unsorted tree", files, err, "a", "b")
+}
+
+// readWithAMissingSubtree checks that the reads that walk a whole tree fail on a directory whose tree object is gone.
+func readWithAMissingSubtree(t *testing.T) {
+	t.Helper()
+
+	dir, repo := newRepo(t)
+	filekit.WriteIn(t, dir, "pkg/sub/deep.txt", "deep")
+	commitAll(t, dir, "add pkg")
+	head := gitkit.RevParse(t, dir, "HEAD")
+	subtree := gitkit.RevParse(t, dir, "HEAD:pkg/sub")
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", subtree[:2], subtree[2:])); err != nil {
+		t.Fatalf("remove the tree of pkg/sub: %v", err)
+	}
+
+	_, filesErr := repo.FilesUnderDirAtRevision(head, "pkg")
+	_, entriesErr := repo.TreeEntriesUnderDirAtRevision(head, "pkg")
+	_, detailErr := repo.CommitDetail(head)
+	writeErr := repo.WriteTreeAtRevision(head, t.TempDir())
+	for call, err := range map[string]error{
+		"FilesUnderDirAtRevision":       filesErr,
+		"TreeEntriesUnderDirAtRevision": entriesErr,
+		"CommitDetail of a root commit": detailErr,
+		"WriteTreeAtRevision":           writeErr,
+	} {
+		if !errors.Is(err, plumbing.ErrObjectNotFound) {
+			t.Errorf("%s with a missing subtree: error = %v; want ErrObjectNotFound", call, err)
 		}
 	}
 }
