@@ -357,7 +357,7 @@ var intentionallyNil = map[string]string{
 	"RedFirstCommand":                     "darn-only seam, batten has no red-first gate",
 	"UnfilledFollowup":                    "loom-only seam, batten has no followup gate",
 	"DiscussionHistory":                   "loom-only seam, batten wires no loom record",
-	"RecordWrite.ReadBody":                "loom-only seam, batten wires no loom record",
+	"RecordWrite.ReadEntry":               "loom-only seam, batten wires no loom record",
 	"RecordWrite.ReadStored":              "loom-only seam, batten wires no loom record",
 	"RecordWrite.Commit":                  "loom-only seam, batten wires no loom record",
 	"RecordSeed.ReadStored":               "loom-only seam, batten wires no loom record",

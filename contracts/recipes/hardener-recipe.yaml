@@ -106,9 +106,9 @@ producers:
           paths:
             - _lym/discussion/decision-record.md
           instructions: >
-            The decision record named above holds the operator's ask: the board entry's body under
-            `## Goal`, as amended by the record's `Added after Discussion` entries, which win where
-            they differ. A focus it states binds the campaign. The round's job is to find and fix
+            The decision record named above holds the operator's ask: the board entry's body,
+            or its title and brief when it has no body, under `## Goal`, as amended by the record's
+            `Added after Discussion` entries, which win where they differ. A focus it states binds the campaign. The round's job is to find and fix
             behaviour of the modules that departs from what their docs, verbs and invariants promise.
         rubric_stencil: harden-rubric-review
         # fix-scope: source: the target is the repo's own source files, and a fixer that cannot

@@ -67,8 +67,8 @@ Record every call as early as it can be made, and before the run's first Code-Re
   the arbiter records with `--by arbiter`.
 - A change or withdrawal of an earlier decision on a run past its approval: `lym loom decision replace`,
   folding every added entry into the main decisions.
-  On a record whose `## Goal` is a fenced board body, as Record-Write renders it, the fold rewrites that body to carry the call,
-  since darn and drift give precedence over the body to added entries alone.
+  On a record whose `## Goal` is one fenced block of the board entry's text, as Record-Write renders it, the fold rewrites that text to carry the call,
+  since darn and drift give precedence over that text to added entries alone.
 - Once a motif run has made a Sketch whose record holds added entries, fold them with `lym board upsert --record-file`.
 - Before sending a run back to a Weave row after a fold, record each folded call again with `lym loom decision add`;
   a call that carried `Drops Create:` lines passes the same targets again with `--drops-create`.

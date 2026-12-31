@@ -117,12 +117,13 @@ Until that is done, `lym` runs no tests before a task lands.
 Then tell the orch what you want, or file a task yourself and release it, here with an invented task:
 
 ```bash
-lym board upsert '{"slug":"fix-login","title":"Fix the login redirect","brief":"Redirect loops after logout","kind":"task","labels":["bug"]}'
+lym board upsert '{"slug":"fix-login","title":"Fix the login redirect","brief":"Redirect loops after logout","body":"After logout, the login page redirects to itself without end. Send the user to the front page instead.","kind":"task","labels":["bug"]}'
 lym board set-status '{"slug":"fix-login","status":null}'   # clear the draft status, which releases the task
 ```
 
-`brief` is the entry's one-line summary;
-the body that says in full what is wanted goes in with `--body-file`.
+`brief` is the entry's one-line summary, and `body` says in full what is wanted.
+A longer body goes in from a file with `--body-file`.
+The agent that does a task with no body has only the title and the brief to go by.
 Run `lym --help` for the full command list;
 every command takes `--help`, and `--json` to print that help as JSON without running the command.
 Commands print a JSON envelope, `{"ok":true, ...}` or `{"ok":false,"error":"..."}`.

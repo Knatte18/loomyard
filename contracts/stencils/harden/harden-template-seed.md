@@ -32,11 +32,12 @@ The rubric below is what every round of the campaign follows; write the charter 
 ## The operator's ask
 
 `{{.artifacts}}` is a newline-separated list of absolute paths; read each.
-The decision record among them holds the board entry's body under `## Goal`, amended by the record's `Added after Discussion` entries, which win where they differ.
-The body is optional, and it is never the charter: you write the charter.
-When the body states a focus, such as one part of a module, one setup or a few commands, the focus binds the charter.
+The decision record among them holds the board entry's body under `## Goal`, or its title and brief when it has no body,
+amended by the record's `Added after Discussion` entries, which win where they differ.
+The goal is never the charter: you write the charter.
+When the goal states a focus, such as one part of a module, one setup or a few commands, the focus binds the charter.
 Derive every invariant inside the focus, and list everything else in the modules as out of scope.
-With no body, or a body that states no focus, the charter covers the whole of the named modules.
+With a goal that states no focus, such as one that only names the modules, the charter covers the whole of the named modules.
 
 ## Read the modules first
 
@@ -83,7 +84,7 @@ It never caps severity, and it never pre-states a verdict.
 
 Below the closing `---`, write the charter's prose under these headings, each filled for these modules:
 
-- `## Modules and focus`: the modules, the operator's focus when the body states one, and the packages and code paths in scope.
+- `## Modules and focus`: the modules, the operator's focus when the goal states one, and the packages and code paths in scope.
 - `## What to read`: the code paths, public surface, docs and tests a round reads first.
 - `## Substrate`: how a round drives the modules, from the substrate brief above.
   Name the setups a round makes, and why; the deploy step a round runs after every source change;

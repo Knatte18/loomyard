@@ -393,23 +393,23 @@ func commitDescription(location *lymcwd.Location) error {
 }
 
 // recordWriteDeps returns the Record-Write row's deps for the worktree at l.
-// They cover the record's paths, the run's board entry body and stored decision record, and the record's commit.
+// They cover the record's paths, the run's board entry and its stored decision record, and the record's commit.
 // Building it opens nothing: the board is read on each call.
 func recordWriteDeps(l *lymcwd.Location, record runRecord) loomshed.RecordWriteDeps {
 	return loomshed.RecordWriteDeps{
 		RecordPath:     record.path,
 		SupportLogPath: record.supportLog,
 		DiscussionDir:  record.dir,
-		ReadBody: func() (string, bool, error) {
+		ReadEntry: func() (loomshed.BoardEntry, bool, error) {
 			board, err := boardengine.OpenHub(l.HubPath)
 			if err != nil {
-				return "", false, fmt.Errorf("open the board: %w", err)
+				return loomshed.BoardEntry{}, false, fmt.Errorf("open the board: %w", err)
 			}
 			task, found, err := board.GetTask(seedSlug(l.WorktreeName))
 			if err != nil {
-				return "", false, fmt.Errorf("read the run's board entry: %w", err)
+				return loomshed.BoardEntry{}, false, fmt.Errorf("read the run's board entry: %w", err)
 			}
-			return task.Body, found, nil
+			return loomshed.BoardEntry{Title: task.Title, Brief: task.Brief, Body: task.Body}, found, nil
 		},
 		ReadStored: func() ([]byte, bool, error) {
 			board, err := boardengine.OpenHub(l.HubPath)

@@ -37,7 +37,8 @@ No operator is present, so make best-judgment calls and never block on a dialog.
 ## Step 1 — Read the task
 
 Your scope for task `{{.slug}}` is the decision record at `{{.decision_record_path}}`.
-Its `## Goal` holds the board entry's body, and the `Added after Discussion` entries over it amend the body and win where they differ.
+Its `## Goal` holds the board entry's body, or its title and brief when it has no body.
+The `Added after Discussion` entries over it amend that text and win where they differ.
 lym wrote the record, and the support log beside it, from the board entry before this session: you never write or edit either file.
 The record's format is defined at `{{.specs_dir}}/loom/loom-discussion-spec.md`; read that spec only for the format, it is authoritative and this prompt does not restate it.
 
@@ -66,7 +67,7 @@ Check whether landed work, another board entry or another run overtook or contra
   - With a parent, send it a message with `lym creel post --parent --expect-reply "<text>"` naming what overtook or contradicts the entry.
     Ask it to record its answer with `lym loom decision add`; then end your turn to wait.
     That verb appends an `Added after Discussion` entry to the record and types a line into your pane naming it.
-    On any message from your parent, re-read the record, and follow the entry you find over the board entry's body.
+    On any message from your parent, re-read the record, and follow the entry you find over the text under `## Goal`.
   - With no parent, while the scope is open, a `Decision for {{.slug}}:` note never settles the stop: an outdated entry with no `Added after Discussion` entry answering it stops you again, whatever note answers it.
     Write the change description as a stop report in the final-summary spec's form, naming the outdated entry, what overtook or contradicts it, and as the way forward `lym loom decision add` and then `lym loom resume`,
     or, on a task a Code-Review round has run on, a ruling recorded with `lym loom decision rule` saying the scope is closed, and then `lym loom resume`.
@@ -94,7 +95,7 @@ A clean `validate-description` run is the last thing you do before you end your 
 Your parent records a scope correction with `lym loom decision add`, which appends an `Added after Discussion` entry to the decision record and types a line into your pane naming the new entry.
 Once a Code-Review round has run on this task, the record takes no such entry:
 your parent files the correction as a board note for a new task, and you change nothing for it.
-On that line, or when a message from your parent carries a correction, re-read the record's `Added after Discussion` entries and follow them over the board entry's body.
+On that line, or when a message from your parent carries a correction, re-read the record's `Added after Discussion` entries and follow them over the text under `## Goal`.
 When the message names a correction the record does not yet hold, ask your parent to record it, follow the message meanwhile, and name it as an unrecorded parent correction in the change description's design decisions.
 You never run `lym loom decision add` yourself; the verb refuses a task session.
 

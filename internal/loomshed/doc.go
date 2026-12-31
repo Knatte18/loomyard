@@ -137,8 +137,10 @@
 //
 // The Record-Write row's producer (NewRecordWrite) writes a darn run's decision record and support log with no agent.
 // BoardRecord renders the record with the entry's body verbatim in one fenced block under `## Goal`.
+// The block of an entry with a blank body holds its title and brief instead.
 // A board with no entry for the run is reported as Stuck.
 // So is an entry body holding a CLI error envelope, which a failed verb's captured output leaves there.
+// So is an entry whose title, brief and body are all blank.
 //
 // The Record-Seed row's producer (NewRecordSeed) is Record-Write in a stored-only mode.
 // It writes a missing record only from the entry's stored record, so it never clobbers a record a Discussion approved.

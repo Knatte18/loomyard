@@ -153,7 +153,7 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("RecordWrite.RecordPath", func(e *Env) { e.RecordWrite.RecordPath = "decision-record.md" }),
 			envFailure("RecordWrite.SupportLogPath", func(e *Env) { e.RecordWrite.SupportLogPath = "support-log.md" }),
 			envFailure("RecordWrite.DiscussionDir", func(e *Env) { e.RecordWrite.DiscussionDir = "discussion" }),
-			envFailure("RecordWrite.ReadBody", func(e *Env) { e.RecordWrite.ReadBody = nil }),
+			envFailure("RecordWrite.ReadEntry", func(e *Env) { e.RecordWrite.ReadEntry = nil }),
 			envFailure("RecordWrite.ReadStored", func(e *Env) { e.RecordWrite.ReadStored = nil }),
 			envFailure("RecordWrite.Commit", func(e *Env) { e.RecordWrite.Commit = nil }),
 		}},

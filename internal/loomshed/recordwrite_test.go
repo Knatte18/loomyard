@@ -1,5 +1,5 @@
 // recordwrite_test.go covers the Record-Write producer over a temp directory and fake seams:
-// the files it writes from the board entry body, what it leaves alone on a resume, and its stops.
+// the files it writes from the board entry, what it leaves alone on a resume, and its stops.
 
 package loomshed
 
@@ -26,7 +26,7 @@ type recordWriteFixture struct {
 	storedReads int
 }
 
-// newRecordWriteFixture returns a fixture whose board holds an entry with the given body.
+// newRecordWriteFixture returns a fixture whose board holds an entry with a title, a brief and the given body.
 func newRecordWriteFixture(t *testing.T, body string, found bool) *recordWriteFixture {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "discussion")
@@ -35,7 +35,9 @@ func newRecordWriteFixture(t *testing.T, body string, found bool) *recordWriteFi
 		RecordPath:     filepath.Join(dir, "decision-record.md"),
 		SupportLogPath: filepath.Join(dir, "support-log.md"),
 		DiscussionDir:  dir,
-		ReadBody:       func() (string, bool, error) { return body, found, nil },
+		ReadEntry: func() (BoardEntry, bool, error) {
+			return BoardEntry{Title: "Fix the login redirect", Brief: "It loops after logout", Body: body}, found, nil
+		},
 		ReadStored: func() ([]byte, bool, error) {
 			fixture.storedReads++
 			return nil, false, nil
@@ -86,17 +88,21 @@ func TestRecordWrite_Call(t *testing.T) {
 		}
 	})
 
+	const titleAndBrief = "## Goal\n\n```markdown\nFix the login redirect\n\nIt loops after logout\n```\n"
 	bodies := []struct {
 		name string
 		body string
+		// wantGoal, when set, is the whole Goal section the record must open with.
+		wantGoal string
 	}{
-		{"EmptyBody", ""},
-		{"NoBackticks", "Plain task text"},
-		{"InlineCodeOnly", "Rename `Foo` to `Bar`"},
-		{"SectionHeadings", "## Decisions\nstay out\n\n## Open risks\nnone\n"},
-		{"InnerFencedBlock", "Before\n```go\n## Decisions\nx := 1\n```\nAfter\n"},
-		{"QuotedErrorEnvelopeInAFence", "The verb failed:\n```json\n{\"ok\":false,\"error\":\"boom\"}\n```\n"},
-		{"UnclosedInnerFence", "Before\n```go\n## Decisions\nnever closed\n"},
+		{"EmptyBody", "", titleAndBrief},
+		{"BlankBody", " \n\n", titleAndBrief},
+		{"NoBackticks", "Plain task text", "## Goal\n\n```markdown\nPlain task text\n```\n"},
+		{"InlineCodeOnly", "Rename `Foo` to `Bar`", ""},
+		{"SectionHeadings", "## Decisions\nstay out\n\n## Open risks\nnone\n", ""},
+		{"InnerFencedBlock", "Before\n```go\n## Decisions\nx := 1\n```\nAfter\n", ""},
+		{"QuotedErrorEnvelopeInAFence", "The verb failed:\n```json\n{\"ok\":false,\"error\":\"boom\"}\n```\n", ""},
+		{"UnclosedInnerFence", "Before\n```go\n## Decisions\nnever closed\n", ""},
 	}
 	for _, tt := range bodies {
 		t.Run("Body_"+tt.name, func(t *testing.T) {
@@ -108,6 +114,9 @@ func TestRecordWrite_Call(t *testing.T) {
 			findings, err := discussionparser.Validate(f.deps.RecordPath, f.deps.SupportLogPath)
 			if err != nil || len(findings) != 0 {
 				t.Fatalf("Validate() = %v, %v; want no findings", findings, err)
+			}
+			if got := mustRead(t, f.deps.RecordPath); !strings.HasPrefix(got, tt.wantGoal) {
+				t.Errorf("decision record = %q; want it to open with %q", got, tt.wantGoal)
 			}
 
 			added := discussionparser.AddedDecision{By: "orch", Title: "Keep the cache", Decision: "Leave it.", Rationale: "Cheap.", Date: time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)}
@@ -130,11 +139,11 @@ func TestRecordWrite_Call(t *testing.T) {
 		t.Parallel()
 		f := newRecordWriteFixture(t, "unused body", true)
 		stored := "## Goal\n\nthe Sketch's own record\n"
-		bodyReads := 0
+		entryReads := 0
 		f.deps.ReadStored = func() ([]byte, bool, error) { return []byte(stored), true, nil }
-		f.deps.ReadBody = func() (string, bool, error) {
-			bodyReads++
-			return "", true, nil
+		f.deps.ReadEntry = func() (BoardEntry, bool, error) {
+			entryReads++
+			return BoardEntry{}, true, nil
 		}
 
 		outcome, pointer, err := NewRecordWrite(NameRecordWrite, f.deps).Call(context.Background())
@@ -145,8 +154,8 @@ func TestRecordWrite_Call(t *testing.T) {
 		if mustRead(t, f.deps.RecordPath) != stored || mustRead(t, f.deps.SupportLogPath) != string(StoredRecordSupportLog()) {
 			t.Errorf("record, support log = %q, %q; want the stored record verbatim and the stored-record support log", mustRead(t, f.deps.RecordPath), mustRead(t, f.deps.SupportLogPath))
 		}
-		if bodyReads != 0 || f.commits != 1 {
-			t.Errorf("ReadBody calls, commits = %d, %d; want 0, 1", bodyReads, f.commits)
+		if entryReads != 0 || f.commits != 1 {
+			t.Errorf("ReadEntry calls, commits = %d, %d; want 0, 1", entryReads, f.commits)
 		}
 	})
 
@@ -163,9 +172,9 @@ func TestRecordWrite_Call(t *testing.T) {
 			}
 		}
 
-		f.deps.ReadBody = func() (string, bool, error) {
-			t.Error("ReadBody called while the record exists")
-			return "", true, nil
+		f.deps.ReadEntry = func() (BoardEntry, bool, error) {
+			t.Error("ReadEntry called while the record exists")
+			return BoardEntry{}, true, nil
 		}
 		outcome, _, err := NewRecordWrite(NameRecordWrite, f.deps).Call(context.Background())
 		if err != nil || outcome != shedengine.Done {
@@ -195,7 +204,7 @@ func TestRecordWrite_Call(t *testing.T) {
 
 		outcome, _, err := f.producer.Call(context.Background())
 		if err != nil || outcome != shedengine.Done {
-			t.Fatalf("Call() = %q, %v; want Done, nil: the entry's body is not read while the record exists", outcome, err)
+			t.Fatalf("Call() = %q, %v; want Done, nil: the entry is not read while the record exists", outcome, err)
 		}
 		if mustRead(t, f.deps.RecordPath) != record {
 			t.Error("Call() rewrote the record; want it unchanged")
@@ -264,22 +273,31 @@ func TestRecordWrite_Call(t *testing.T) {
 		}
 	})
 
-	t.Run("ErrorEnvelopeBodyIsStuckNamingTheEnvelope", func(t *testing.T) {
+	t.Run("EntryWithoutUsableTextIsStuckNamingTheWayForward", func(t *testing.T) {
 		t.Parallel()
 		envelope := `{"error":"invalid json: invalid character 'h' looking for beginning of value","ok":false}`
-		f := newRecordWriteFixture(t, "## From halt-names-missing-findings-path\n\n"+envelope+"\n\n", true)
+		for _, stop := range []struct {
+			entry BoardEntry
+			names string
+		}{
+			{BoardEntry{Title: "Fix the login redirect", Body: "## From halt-names-missing-findings-path\n\n" + envelope + "\n\n"}, envelope},
+			{BoardEntry{}, "no title, brief or body"},
+		} {
+			f := newRecordWriteFixture(t, "", true)
+			f.deps.ReadEntry = func() (BoardEntry, bool, error) { return stop.entry, true, nil }
 
-		outcome, pointer, err := f.producer.Call(context.Background())
-		if err != nil || outcome != shedengine.Stuck {
-			t.Fatalf("Call() = %q, %v; want Stuck, nil", outcome, err)
-		}
-		for _, want := range []string{envelope, `lym batten cancel <slug> --remove`, `lym board upsert --body-file <path>`, `lym loom resume`, `lym board set-status '{"slug":"<slug>","status":null}'`, `lym batten run <slug>`} {
-			if !strings.Contains(pointer.Reason, want) {
-				t.Errorf("Reason = %q; want it to name %q", pointer.Reason, want)
+			outcome, pointer, err := NewRecordWrite(NameRecordWrite, f.deps).Call(context.Background())
+			if err != nil || outcome != shedengine.Stuck {
+				t.Fatalf("Call() = %q, %v; want Stuck, nil", outcome, err)
 			}
-		}
-		if _, err := os.Stat(f.deps.RecordPath); !errors.Is(err, os.ErrNotExist) || f.commits != 0 {
-			t.Errorf("record stat error = %v, commits = %d; want nothing written and nothing committed", err, f.commits)
+			for _, want := range []string{stop.names, `lym batten cancel <slug> --remove`, `lym board upsert --body-file <path>`, `lym loom resume`, `lym board set-status '{"slug":"<slug>","status":null}'`, `lym batten run <slug>`} {
+				if !strings.Contains(pointer.Reason, want) {
+					t.Errorf("Reason = %q; want it to name %q", pointer.Reason, want)
+				}
+			}
+			if _, err := os.Stat(f.deps.RecordPath); !errors.Is(err, os.ErrNotExist) || f.commits != 0 {
+				t.Errorf("record stat error = %v, commits = %d; want nothing written and nothing committed", err, f.commits)
+			}
 		}
 	})
 
@@ -287,7 +305,9 @@ func TestRecordWrite_Call(t *testing.T) {
 		t.Parallel()
 		boom := errors.New("boom")
 		for name, edit := range map[string]func(*RecordWriteDeps){
-			"ReadBody":   func(d *RecordWriteDeps) { d.ReadBody = func() (string, bool, error) { return "", false, boom } },
+			"ReadEntry": func(d *RecordWriteDeps) {
+				d.ReadEntry = func() (BoardEntry, bool, error) { return BoardEntry{}, false, boom }
+			},
 			"ReadStored": func(d *RecordWriteDeps) { d.ReadStored = func() ([]byte, bool, error) { return nil, false, boom } },
 			"Commit":     func(d *RecordWriteDeps) { d.Commit = func() error { return boom } },
 		} {

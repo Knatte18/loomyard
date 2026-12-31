@@ -341,7 +341,7 @@ func newTestEnv(t *testing.T) Env {
 			RecordPath:     filepath.Join(dir, "decision-record.md"),
 			SupportLogPath: filepath.Join(dir, "support-log.md"),
 			DiscussionDir:  dir,
-			ReadBody:       func() (string, bool, error) { return "", true, nil },
+			ReadEntry:      func() (loomshed.BoardEntry, bool, error) { return loomshed.BoardEntry{Title: "A task"}, true, nil },
 			ReadStored:     func() ([]byte, bool, error) { return nil, false, nil },
 			Commit:         func() error { return nil },
 		},

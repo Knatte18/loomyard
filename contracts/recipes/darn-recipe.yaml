@@ -245,9 +245,9 @@ producers:
           paths:
             - _lym/discussion/decision-record.md
           instructions: >
-            The decision record named above is the task's scope: the board entry's body under
-            `## Goal`, as amended by the record's `Added after Discussion` entries, which win where
-            they differ. The diff's job is to make the change the amended entry asks for.
+            The decision record named above is the task's scope: the board entry's body,
+            or its title and brief when it has no body, under `## Goal`, as amended by the record's
+            `Added after Discussion` entries, which win where they differ. The diff's job is to make the change the amended entry asks for.
         rubric_stencil: loom-rubric-code-review
         # fix-scope: source: the target is the repo's own source files, and a fixer that cannot
         # write and commit source cannot fix a diff.

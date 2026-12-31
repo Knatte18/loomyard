@@ -201,6 +201,7 @@ func recordsApproveDiscussionSteps(t *testing.T, location *lymcwd.Location, boar
 
 // recordsSeedDiscussedRecordSteps drives seedDiscussedRecord over the pair at location, with one board entry per row.
 // It asserts what the seam seeds into the run and commits.
+// For an entry it seeds nothing from, it asserts the goal a run writes from the entry itself.
 // The rows run in order, and each starts from a reset of the state the rows before it left.
 // The row that commits comes last, so a commit asserted at HEAD is the row's own.
 func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, board *boardengine.Board) {
@@ -228,8 +229,10 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 		errContains string
 		// wantNoSupportLog asserts no support log was written before the failure.
 		wantNoSupportLog bool
+		// wantEntryGoal, when set, is the text of the fenced goal the Record-Write producer writes from the entry.
+		wantEntryGoal string
 	}{
-		{name: "UndiscussedEntrySeedsNothing", withEntry: true},
+		{name: "UndiscussedEntrySeedsNothing", withEntry: true, wantEntryGoal: "Seed\n\nIt has no body"},
 		{name: "AbsentEntrySeedsNothing"},
 		{name: "FlaggedEntryWithMissingRecordFileSeedsNothing", withEntry: true, discussed: true, dropStoredFile: true},
 		{name: "UnwritableDiscussionDirectoryFails", withEntry: true, discussed: true, blockDir: true, errContains: "create the discussion directory", wantNoSupportLog: true},
@@ -242,7 +245,7 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 			resetDiscussionState(t, location, board, slug)
 			stored := loomshed.BoardRecord(approvedGoal)
 			if tt.withEntry {
-				if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Seed", "kind": "task", "labels": []string{"bug"}}); err != nil {
+				if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Seed", "brief": "It has no body", "kind": "task", "labels": []string{"bug"}}); err != nil {
 					t.Fatalf("UpsertTask() error = %v; want nil", err)
 				}
 			}
@@ -310,6 +313,17 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 			if !tt.wantSeeded {
 				if readErr == nil {
 					t.Errorf("decision record = %q; want none written", got)
+				}
+				if tt.wantEntryGoal != "" {
+					deps := recordWriteDeps(location, record)
+					deps.Commit = func() error { return nil }
+					if _, _, err := loomshed.NewRecordWrite(loomshed.NameRecordWrite, deps).Call(t.Context()); err != nil {
+						t.Fatalf("Record-Write Call() error = %v; want nil", err)
+					}
+					want := "## Goal\n\n```markdown\n" + tt.wantEntryGoal + "\n```\n"
+					if got, err := os.ReadFile(record.path); err != nil || !strings.HasPrefix(string(got), want) {
+						t.Errorf("decision record = %q, %v; want it to open with %q", got, err, want)
+					}
 				}
 				return
 			}
