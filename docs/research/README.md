@@ -63,7 +63,7 @@ for an `acted-on` study it opens with neither.
 
 ## bug-hunt — code read for faults no test caught
 
-The hunts under `bug-hunt-languages-2026-12/` still have filed faults open.
+The hunts under `bug-hunt-languages-2026-12/` and `bug-hunt-2027-01/` still have filed faults open.
 Every fault the other hunts filed is fixed, but for one remnant in `bug-hunt-fabric`;
 what is left of those was found and not filed.
 
@@ -87,6 +87,8 @@ what is left of those was found and not filed.
   Outcome: open; unfiled faults stand, such as a run's seed and its decision record, which are checked and then written without a lock.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the code cuts of 2026-12-28 removed or merged.
   Outcome: open; a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
+- [no-way-forward](bug-hunt-2027-01/no-way-forward.md) — stopped states whose way forward is refused, changes nothing or reaches nobody, with twenty-one filed as bug notes, what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
 - [csharp-gate](bug-hunt-languages-2026-12/csharp-gate.md) — faults in how lym restores, builds and tests C# projects on this machine and on the farm, each shown by a run or a test and filed as a bug note, with what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [csharp-gate-2](bug-hunt-languages-2026-12/csharp-gate-2.md) — a second hunt over the same ground as `csharp-gate`, in layouts, frameworks and farm runs the first did not try, with eighteen faults filed as bug notes, what was tried without a fault and what was not tried.
