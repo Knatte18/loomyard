@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/url"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
 // panelRefresh is how often a panel refreshes itself on an open page.
@@ -47,6 +49,8 @@ type PanelRequest struct {
 	dev *devFiles
 	// board is the answer to the board write the Board panel is drawn after, nil for a plain read.
 	board *boardAnswer
+	// gateRecords reads the tier-run records of the page's hub.
+	gateRecords *gateslot.RunRecordReader
 }
 
 // template returns the template a panel renders name with:

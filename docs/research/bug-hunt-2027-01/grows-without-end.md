@@ -6,8 +6,8 @@ commit: c65337f8f
 by: hunt-grows-without-end, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; `cleanup-lists-emptied-runs` and `launch-manifests-never-removed` are fixed;
-  the other five filed faults are not yet acted on.
+  open; `view-decodes-all-gate-records`, `cleanup-lists-emptied-runs` and `launch-manifests-never-removed` are fixed;
+  the other four filed faults are not yet acted on.
 ```
 
 A hub does not fill its disk: every store measured in gigabytes has a bound, and the bound is applied.

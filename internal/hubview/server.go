@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
 const (
@@ -111,6 +113,8 @@ type Server struct {
 	lastAuthorized time.Time
 	// flights holds each item's latest action by the hub's shortname and the item's key.
 	flights map[string]*flight
+	// gateRecords holds the reader of each hub's tier-run records by the hub's path.
+	gateRecords map[string]*gateslot.RunRecordReader
 }
 
 // NewServer returns a Server over cfg.
@@ -128,6 +132,7 @@ func NewServer(cfg ServerConfig) *Server {
 		handedPaths:    slices.Clone(cfg.Handed),
 		lastAuthorized: cfg.Now(),
 		flights:        map[string]*flight{},
+		gateRecords:    map[string]*gateslot.RunRecordReader{},
 	}
 	if cfg.DevDir != "" {
 		s.dev = &devFiles{dir: cfg.DevDir}

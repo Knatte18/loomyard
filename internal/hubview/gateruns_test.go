@@ -5,6 +5,8 @@ package hubview
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmserve"
 )
@@ -65,7 +68,8 @@ func TestGateRunsPanel_GroupsTheRunsForPeersByMachineAndHub(t *testing.T) {
 	render := func(height int, query url.Values) string {
 		t.Helper()
 		var page strings.Builder
-		request := PanelRequest{Hub: hub, Hubs: []Hub{hub}, Layout: "now", Size: Size{Width: 12, Height: height}, Query: query, Now: now}
+		request := PanelRequest{Hub: hub, Hubs: []Hub{hub}, Layout: "now", Size: Size{Width: 12, Height: height}, Query: query, Now: now,
+			gateRecords: new(gateslot.RunRecordReader)}
 		if err := (gateRunsPanel{}).Render(&page, request); err != nil {
 			t.Fatalf("Render() error = %v", err)
 		}
@@ -189,10 +193,17 @@ func TestGateRows_ShowTheHubsRunsInFlightAndTheFailuresThatStand(t *testing.T) {
 		}
 	}
 
-	hub := Hub{Shortname: "aa", Path: hubPath}
+	hub := Hub{Shortname: "aa", Path: hubPath, ReadHeader: func() (HeaderFacts, error) { return HeaderFacts{}, nil }}
+	otherPath := t.TempDir()
+	server := NewServer(ServerConfig{Token: "secret", Port: 4321, ListHubs: func([]string) []Hub {
+		return []Hub{hub, {Shortname: "bb", Path: otherPath}}
+	}})
 	gate, err := readHubGate(hub)
 	if err != nil {
 		t.Fatalf("readHubGate() error = %v", err)
+	}
+	if gate.records, err = readGateRecords(hub, server.gateRecordReader(hub)); err != nil {
+		t.Fatalf("readGateRecords() error = %v", err)
 	}
 	if gate.farm != nil {
 		t.Fatalf("readHubGate() farm = %+v; want none while no farm listener runs", gate.farm)
@@ -258,22 +269,56 @@ func TestGateRows_ShowTheHubsRunsInFlightAndTheFailuresThatStand(t *testing.T) {
 	}
 
 	// The panel of this hub leaves out the runs of another hub the page lists.
-	otherPath := t.TempDir()
 	theirs := gateslot.RunRecord{Worktree: filepath.Join(otherPath, "theirs"), Slug: "theirs", Tier: 0, Command: "go test",
 		Outcome: "failed", Start: base.Add(-2 * time.Minute), End: base.Add(-time.Minute), WallSec: 60}
 	if _, err := gateslot.WriteRunRecord(gateslot.RunLogDir(gateslot.Dir(fabriclayout.BoltDir(otherPath))), theirs, []byte("log\n"), theirs.End); err != nil {
 		t.Fatal(err)
 	}
-	var page strings.Builder
-	request := PanelRequest{Hub: hub, Hubs: []Hub{hub, {Shortname: "bb", Path: otherPath}}, Layout: "now", Size: Size{Width: 12, Height: 3}, Now: now}
-	if err := (gateRunsPanel{}).Render(&page, request); err != nil {
-		t.Fatalf("Render() error = %v", err)
+	get := func(target string) string {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, Origin(4321)+target, nil)
+		request.AddCookie(&http.Cookie{Name: CookieName(4321), Value: "secret"})
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, %s; want 200", target, recorder.Code, recorder.Body)
+		}
+		return recorder.Body.String()
 	}
-	if !strings.Contains(page.String(), "<td>broken</td>") || strings.Contains(page.String(), "theirs") {
-		t.Errorf("Render() = %s; want this hub's broken run and none of the other hub's", page.String())
+	const panelTarget, headerTarget = "/h/aa/p/gate-runs?l=now&w=12&h=3", "/h/aa/header"
+	if page := get(panelTarget); !strings.Contains(page, "<td>broken</td>") || strings.Contains(page, "theirs") {
+		t.Errorf("GET the panel = %s; want this hub's broken run and none of the other hub's", page)
 	}
 
-	request.Query = url.Values{gateStatusParam: {gateEnded}, gatePageParam: {"2"}}
+	// Files that can no longer be read show whether a refresh opens them again.
+	// Windows and root still read a file of mode 0, so the check binds neither.
+	files, err := filepath.Glob(filepath.Join(runLog, "*.json"))
+	if err != nil || len(files) != len(records) {
+		t.Fatalf("Glob() = %v, %v; want the %d records", files, err, len(records))
+	}
+	for _, file := range files {
+		permkit.Chmod(t, file, 0)
+	}
+	if page := get(panelTarget); !strings.Contains(page, "<td>broken</td>") {
+		t.Errorf("GET the panel again = %s; want the broken run as decoded before", page)
+	}
+
+	// A run log that cannot be listed shows its cause wherever the records are read.
+	if err := os.RemoveAll(runLog); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(runLog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const unlisted = "list gate run records"
+	if page := get(panelTarget); !strings.Contains(page, unlisted) {
+		t.Errorf("GET the panel over an unreadable run log = %s; want it to hold %q", page, unlisted)
+	}
+	if page := get(headerTarget); !strings.Contains(page, "1 waiting") || strings.Contains(page, unlisted) {
+		t.Errorf("GET the header over an unreadable run log = %s; want the one waiter, and the records left unread", page)
+	}
+
+	request := PanelRequest{Hub: hub, Layout: "now", Query: url.Values{gateStatusParam: {gateEnded}, gatePageParam: {"2"}}}
 	shown, links := endedPage(request, make([]gateRow, gateEndedPageSize+1))
 	if want := []hubsFilterLink{{Label: "newer", URL: "/h/aa/l/now?gate-page=1&gate-status=ended"}}; len(shown) != 1 || !slices.Equal(links, want) {
 		t.Errorf("endedPage() of the second page = %d rows, links %v; want the 1 row past the first page and %v", len(shown), links, want)

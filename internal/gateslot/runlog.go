@@ -337,6 +337,10 @@ func ReadRunRecordsSince(dir string, since time.Time) ([]RunRecord, error) {
 // The zero value has read nothing yet.
 // It is safe for concurrent use.
 type RunRecordReader struct {
+	// Keep returns what the reader holds and returns of a decoded record, so a long-lived reader can drop the large lists.
+	// It is set before the first read, and nil keeps every record whole.
+	Keep func(record RunRecord) RunRecord
+
 	mu sync.Mutex
 	// decoded holds the records of the latest read by file name.
 	decoded map[string]RunRecord
@@ -368,6 +372,9 @@ func (r *RunRecordReader) ReadSince(dir string, since time.Time) ([]RunRecord, e
 			if record, err = decodeRunRecord(filepath.Join(dir, name)); err != nil {
 				logger.Warn("read gate run record", "file", name, "error", err.Error())
 				continue
+			}
+			if r.Keep != nil {
+				record = r.Keep(record)
 			}
 		}
 		decoded[name] = record

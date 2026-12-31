@@ -13,6 +13,8 @@
 // InboxItems builds a hub's attention inbox from its runs, and OperatorCount counts the items the operator settles.
 // The gate-runs panel lists the page hub's tier runs in flight and the gate failures no later run has cleared.
 // Its filter lists every run that ended, newest first.
+// The server decodes each run record once and holds the few fields the panel shows, so a refresh decodes only new ones.
+// The header reads no run record.
 // On every hub's page it adds one group of the runs this machine's farm server runs for its peers.
 // Those belong to no hub here, so each is labelled with the sending machine and hub.
 // The farm panel shows the page hub's farm: up, idle while no listener runs, or down, and its queue.

@@ -383,7 +383,8 @@ func (s *Server) panelRequest(hub Hub, hubs []Hub, query url.Values) PanelReques
 		Flights: func(key string) (flight, bool) {
 			return s.flight(hub.Shortname + "/" + key)
 		},
-		dev: s.dev,
+		dev:         s.dev,
+		gateRecords: s.gateRecordReader(hub),
 	}
 }
 

@@ -352,6 +352,7 @@
 // ReadRunRecords skips a file that does not decode.
 // ReadRunRecordsSince opens only the files written since a moment, which their names tell.
 // A RunRecordReader makes that read repeatedly and decodes each file once.
+// Its Keep limits what it holds of each record.
 // The record is a domain log.
 // A run reads the last day's to choose its machine and to keep its heaviest packages apart, and it proceeds without them.
 // Each write also sweeps the directory, and SweepRunLog runs the same sweep.

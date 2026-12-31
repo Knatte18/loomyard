@@ -86,7 +86,8 @@ type hubGate struct {
 	holders []gateslot.Holder
 	waiters []gateslot.Waiter
 	// farm is nil while the hub's farm listener does not run or holds no queue report.
-	farm    *farmQueue
+	farm *farmQueue
+	// records are the kept tier-run records, nil until they are read apart from the rest.
 	records []gateslot.RunRecord
 }
 
@@ -126,6 +127,10 @@ func (gateRunsPanel) Smallest() Size {
 func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 	var causes []string
 	gate, err := readHubGate(request.Hub)
+	if err != nil {
+		causes = append(causes, err.Error())
+	}
+	gate.records, err = readGateRecords(request.Hub, request.gateRecords)
 	if err != nil {
 		causes = append(causes, err.Error())
 	}
@@ -224,21 +229,53 @@ func gateRows(gate hubGate, localHost string, now time.Time, status string) []ga
 	return rows
 }
 
-// readHubGate reads the gate of hub: its pool's held slots and queue tickets,
-// and its listener's queue report and its tier-run records.
+// hubGateDir returns the directory of hub's gate, which holds its slot pool and its run log.
+func hubGateDir(hub Hub) string {
+	return gateslot.Dir(fabriclayout.BoltDir(hub.Path))
+}
+
+// readHubGate reads the gate of hub as it stands now: its pool's held slots and queue tickets,
+// and its listener's queue report.
+// It leaves the tier-run records unread.
 // The error holds the cause of every part that could not be read;
 // those parts are empty,
 // and the others still show.
 func readHubGate(hub Hub) (hubGate, error) {
 	gate := hubGate{hub: hub}
-	gateDir := gateslot.Dir(fabriclayout.BoltDir(hub.Path))
-	pool := &gateslot.Pool{Dir: gateDir}
-	var holdersErr, waitersErr, recordsErr, farmErr error
+	pool := &gateslot.Pool{Dir: hubGateDir(hub)}
+	var holdersErr, waitersErr, farmErr error
 	gate.holders, holdersErr = pool.Holders()
 	gate.waiters, waitersErr = pool.Waiters()
-	gate.records, recordsErr = gateslot.ReadRunRecords(gateslot.RunLogDir(gateDir))
 	gate.farm, farmErr = readFarmQueue(hub)
-	return gate, errors.Join(holdersErr, waitersErr, recordsErr, farmErr)
+	return gate, errors.Join(holdersErr, waitersErr, farmErr)
+}
+
+// readGateRecords returns every kept tier-run record of hub, in start order.
+// reader is the one that reads this hub's records alone.
+func readGateRecords(hub Hub, reader *gateslot.RunRecordReader) ([]gateslot.RunRecord, error) {
+	return reader.ReadSince(gateslot.RunLogDir(hubGateDir(hub)), time.Time{})
+}
+
+// keptGateRecord returns record with only the fields the panel's rows and expected run times are read from.
+func keptGateRecord(record gateslot.RunRecord) gateslot.RunRecord {
+	return gateslot.RunRecord{
+		Worktree: record.Worktree, Slug: record.Slug, CallID: record.CallID, GateKey: record.GateKey, Tier: record.Tier,
+		Command: record.Command, ScopeForm: record.ScopeForm, Host: record.Host, Start: record.Start, WallSec: record.WallSec,
+		Outcome: record.Outcome, BlockedBy: record.BlockedBy, GuardStep: record.GuardStep, HandPicked: record.HandPicked,
+		Carried: record.Carried, Build: record.Build, Abandoned: record.Abandoned, Rerun: record.Rerun,
+	}
+}
+
+// gateRecordReader returns the one reader of hub's tier-run records, which every request shares.
+func (s *Server) gateRecordReader(hub Hub) *gateslot.RunRecordReader {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reader, found := s.gateRecords[hub.Path]
+	if !found {
+		reader = &gateslot.RunRecordReader{Keep: keptGateRecord}
+		s.gateRecords[hub.Path] = reader
+	}
+	return reader
 }
 
 // readFarmQueue returns the farm's queue as hub's farm listener last mirrored it,
