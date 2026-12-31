@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -156,7 +157,7 @@ func (c *Call) DeferredNote() (*sheddriver.ArbiterNote, error) {
 // It is the same for every filing of one key.
 func noteSlug(slug, kind string, key []byte) string {
 	sum := sha256.Sum256(key)
-	prefix := slug
+	prefix := boardengine.BranchSlug(slug)
 	if len(prefix) > noteSlugPrefix {
 		prefix = strings.TrimRight(prefix[:noteSlugPrefix], "-")
 	}

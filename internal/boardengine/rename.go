@@ -32,7 +32,7 @@ type RenameResult struct {
 // It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
 // It refuses an entry whose pair exists too.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
-// So it does a target holding a path separator or "..", and one too long for the recurring note it renames.
+// So it does a target that breaks the rules for a new slug, and one too long for the recurring note it renames.
 // Body and brief text is never rewritten; the result names the entries that still mention the old slug.
 // The entry's decision record file follows it, and a stop at any point leaves the entry its record.
 // It refuses a rename whose record cannot be copied to the new slug's name.
@@ -55,7 +55,7 @@ func (b *Board) Rename(selector any, to string) (RenameResult, error) {
 // It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
 // It refuses an entry whose pair exists too.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
-// So it does a target holding a path separator or "..", and one too long for the recurring note it renames.
+// So it does a target that breaks the rules for a new slug, and one too long for the recurring note it renames.
 // The run-held refusal is a *RunLockedError.
 func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 	current, found := s.GetTask(selector)
@@ -87,10 +87,7 @@ func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 		return RenameResult{}, fmt.Errorf("entry %q recurs, and a recurring note's slug holds at most %d characters, leaving room for the period a task it files appends: pick a shorter target slug",
 			current.Slug, limit)
 	}
-	if err := validateSlugIsFileName(to); err != nil {
-		return RenameResult{}, err
-	}
-	if err := validateSlugNotReserved(to); err != nil {
+	if err := ValidateEntrySlug(to); err != nil {
 		return RenameResult{}, err
 	}
 	if _, taken := s.GetTask(to); taken {

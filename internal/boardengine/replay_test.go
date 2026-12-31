@@ -1012,6 +1012,14 @@ func TestFabricReplay(t *testing.T) {
 			wantEntries: map[string]string{"b": "B2", "x/../y": ""},
 		},
 		{
+			name:        "AddedEntryWhoseSlugOnlyAnOlderBuildTookLands",
+			base:        []Task{replayEntry("b")},
+			origin:      []Task{replayEntry("b")},
+			parent:      []Task{replayEntry("b")},
+			commit:      []Task{replayEntry("b"), replayEntry("Fix Login")},
+			wantEntries: map[string]string{"b": "b", "Fix Login": "Fix Login"},
+		},
+		{
 			name:        "RemovalOfAnEntryOriginChangedIsLost",
 			base:        []Task{replayEntry("a"), replayEntry("b", withTitle("B"))},
 			origin:      []Task{replayEntry("a"), replayEntry("b", withTitle("origin"))},

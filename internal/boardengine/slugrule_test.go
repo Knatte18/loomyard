@@ -67,6 +67,10 @@ func TestSlugRule(t *testing.T) {
 			_, err := b.Promote(withRecordsSuffix("n"))
 			return err
 		}, []string{"ends in the records suffix", "lym board rename", `"n"`}, false},
+		{"PromoteOfAStoredNoteWhoseSlugNamesNoBranch", func(b *boardengine.Board) error {
+			_, err := b.Promote("Old Note")
+			return err
+		}, []string{`"Old Note"`, "letters, digits and dashes", "lym board rename"}, true},
 		{"RenameToSuchASlug", func(b *boardengine.Board) error {
 			_, err := b.Rename("renamable", withRecordsSuffix("r"))
 			return err
@@ -115,6 +119,13 @@ func TestSlugRule(t *testing.T) {
 			_, err := b.UpsertTask(map[string]any{"slug": withRecordsSuffix("idea"), "kind": "note", "labels": bugLabels})
 			return err
 		}},
+		{"EditAndRenameOfAStoredNoteWhoseSlugNamesNoBranch", func(b *boardengine.Board) error {
+			if _, err := b.UpsertTask(map[string]any{"slug": "Old Note", "body": "edited"}); err != nil {
+				return fmt.Errorf("edit: %w", err)
+			}
+			_, err := b.Rename("Old Note", "old-note")
+			return err
+		}},
 		{"TaskWithAnAdmittedSlug", func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "fine", "kind": "task", "labels": bugLabels})
 			return err
@@ -130,10 +141,11 @@ func TestSlugRule(t *testing.T) {
 	}
 }
 
-// newSlugRuleBoard returns a board with the pair slug rule in force and three tasks:
+// newSlugRuleBoard returns a board with the pair slug rule in force, three tasks and a note:
 // old, with the records suffix as its slug, which a stored board can hold;
 // renamable, a task a write may rename;
-// and taken, which a suggestion can collide with.
+// taken, which a suggestion can collide with;
+// and the note "Old Note", whose slug a stored board can hold though it names no branch.
 func newSlugRuleBoard(t *testing.T) *boardengine.Board {
 	t.Helper()
 	b, _ := newSlugRuleBoardWith(t, refusingSlugRule)
@@ -152,6 +164,7 @@ func newSlugRuleBoardWith(t *testing.T, validate func(slug string) error) (*boar
 		fmt.Sprintf(`{"id":0,"slug":%q,"title":"Old","kind":"task","labels":["bug"]}`, withRecordsSuffix("old")),
 		`{"id":1,"slug":"renamable","title":"Renamable","kind":"task","labels":["bug"]}`,
 		`{"id":2,"slug":"taken","title":"Taken","kind":"task","labels":["bug"]}`,
+		`{"id":3,"slug":"Old Note","title":"Old note","kind":"note","labels":["bug"]}`,
 	)
 	return b, boardPath
 }

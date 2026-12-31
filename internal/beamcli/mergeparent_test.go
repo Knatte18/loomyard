@@ -29,6 +29,15 @@ func TestMergeParent(t *testing.T) {
 	done := boardengine.StatusDone
 	longBeam := strings.Repeat("x", boardengine.MaxSlugLength-2)
 	perchOff := map[string]any{"max_bounces": 0}
+	// awaitingBeam sets the world up with a beam of slug that can take a merge task.
+	awaitingBeam := func(slug string) func(w *landWorld) {
+		return func(w *landWorld) {
+			w.owners.Entries[slug] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here}
+			w.pairs[slug] = true
+			w.origins[slug] = fabriclayout.Origin{Beam: true, ParentBranch: "main"}
+			w.children[slug] = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: pawlengine.NameBeamAwait}
+		}
+	}
 	tests := []struct {
 		name  string
 		slug  string
@@ -115,13 +124,13 @@ func TestMergeParent(t *testing.T) {
 		},
 		{
 			name: "LongBeamSlugCutToTheBoardsLength", slug: longBeam,
-			setup: func(w *landWorld) {
-				w.owners.Entries[longBeam] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here}
-				w.pairs[longBeam] = true
-				w.origins[longBeam] = fabriclayout.Origin{Beam: true, ParentBranch: "main"}
-				w.children[longBeam] = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: pawlengine.NameBeamAwait}
-			},
+			setup:    awaitingBeam(longBeam),
 			wantTask: longBeam[:boardengine.MaxSlugLength-len(fabriclayout.MergeTaskSuffix)] + fabriclayout.MergeTaskSuffix, wantCode: perchOff,
+		},
+		{
+			name: "BeamSlugStoredUnderAnOlderRuleTakesASlugABranchCanName", slug: "blåbær",
+			setup:    awaitingBeam("blåbær"),
+			wantTask: "bl-b-r-merge-in", wantCode: perchOff,
 		},
 	}
 	for _, tt := range tests {

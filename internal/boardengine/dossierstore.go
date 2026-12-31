@@ -46,7 +46,7 @@ func dossierReportSlug(path string) (string, bool) {
 // A done dossier, or one that has left the board, has the report stored when an entry last named it open.
 // It takes no lock.
 func (b *Board) DossierReport(slug string) ([]byte, bool, error) {
-	if err := ValidateEntrySlug(slug); err != nil {
+	if err := ValidateStoredSlug(slug); err != nil {
 		return nil, false, err
 	}
 	entry, _, err := b.GetTask(slug)
@@ -80,7 +80,7 @@ func (b *Board) storedDossierReport(slug string) ([]byte, error) {
 }
 
 // normalizeDossiers returns dossiers, the dossier slugs the entry slug names, trimmed and each once, nil for none.
-// Each must be a slug an entry may have, and none the entry's own.
+// Each must be a slug a stored entry may have, and none the entry's own.
 func normalizeDossiers(slug string, dossiers []string) ([]string, error) {
 	var named []string
 	for _, dossier := range dossiers {
@@ -89,7 +89,7 @@ func normalizeDossiers(slug string, dossiers []string) ([]string, error) {
 			return nil, fmt.Errorf("entry %q has %q in %s, which holds the slugs of other entries, the dossiers it came from: drop it",
 				slug, dossier, DossiersKey)
 		}
-		if err := ValidateEntrySlug(dossier); err != nil {
+		if err := ValidateStoredSlug(dossier); err != nil {
 			return nil, fmt.Errorf("entry %q names a dossier in %s: %w", slug, DossiersKey, err)
 		}
 		if !slices.Contains(named, dossier) {

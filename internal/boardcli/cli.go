@@ -255,7 +255,7 @@ Examples:
 The write is atomic: the entry keeps its id and every other field, no revised date changes,
 and every other entry's depends_on names the new slug.
 Refused, with nothing written, for an absent entry, an entry held by a run, and a target that is
-empty, too long or already an entry's slug.
+empty, too long, already an entry's slug or one that can name no git branch.
 Body and brief text is never rewritten: "mentions" lists the entries whose body or brief still name
 the old slug as a whole word, the renamed entry included, to fix by hand, and is [] when none does.
 A discussed entry's decision record file moves with it, and a rename that cannot copy the record is
@@ -271,7 +271,7 @@ Output:
   {"ok":true,"task":{...},"mentions":["other-entry"]}
 
 Example:
-  lym board rename '{"slug":"old-name","to":"new-name"}'` + slugLimitNote(),
+  lym board rename '{"slug":"old-name","to":"new-name"}'` + slugLimitNote() + "\nA new slug holds only ASCII letters, digits, dashes, dots and underscores.",
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -555,7 +555,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 A "notice" names siblings to chain, touches to set, a "warning" operator or orch steps.
 
 Fields:
-  "slug"       string — unique id, required
+  "slug"       string — required; new: A-Za-z0-9._-
   "title", "brief", "body", "status" string — brief is one line, body markdown
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
   "touches", "dossiers" array — paths changed, dossiers it came from; [] clears
@@ -579,7 +579,7 @@ Fields:
   "budget", "end_pull_request", "evaluation", "goal_need" — lym board policy goal
 
 Example:
-  lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),
+  lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["bug"]}'` + slugLimitNote(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return clihelp.WrapRun(func(out io.Writer, args []string) int {
 				if len(args) == 0 {

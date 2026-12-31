@@ -108,7 +108,7 @@ The issue is commented on and closed as completed.
 
 Fields:
   "issue"  integer — issue number (required)
-  "slug"   string  — import as a new note with this slug
+  "slug"   string  — import as a new note with this slug (A-Za-z0-9._-)
   "title"  string  — note title; defaults to the issue title (with slug only)
   "brief"  string  — note brief (with slug only)
   "labels" array   — note labels replacing the carried-over ones (with slug only)

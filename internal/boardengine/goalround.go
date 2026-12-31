@@ -197,6 +197,7 @@ func (b *Board) FileEvaluation(slug string, now time.Time) (string, error) {
 // evaluationSlug returns the slug of the evaluation of the project slug filed at now, within the slug length limit.
 func evaluationSlug(slug string, now time.Time) string {
 	suffix := evaluationSlugInfix + now.UTC().Format(evaluationSlugTime)
+	slug = BranchSlug(slug)
 	return strings.TrimRight(slug[:min(len(slug), MaxSlugLength-len(suffix))], "-") + suffix
 }
 

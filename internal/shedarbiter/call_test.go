@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -1211,6 +1212,11 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 			wantResume: true, wantNote: true,
 		},
 		{
+			name:  "a task slug stored under an older rule still yields a slug a new entry takes",
+			facts: deferredBlockingRound(shedadapters.CirclingAccept), scopeClosed: true, slug: "blåbær",
+			wantResume: true, wantNote: true,
+		},
+		{
 			name:  "an accept at an open scope leaves no note",
 			facts: deferredBlockingRound(shedadapters.CirclingAccept), wantResume: true,
 		},
@@ -1260,6 +1266,9 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 			note := outcome.Notes[0]
 			if note.Slug == "" || len(note.Slug) > boardSlugLimit {
 				t.Errorf("note slug = %q; want 1 to %d characters", note.Slug, boardSlugLimit)
+			}
+			if err := boardengine.ValidateEntrySlug(note.Slug); err != nil {
+				t.Errorf("ValidateEntrySlug(%q) = %v; want the note slug admitted", note.Slug, err)
 			}
 			for _, want := range []string{"k1, k2", "F1", "needs a design change", "F2", "out of scope"} {
 				if !strings.Contains(note.Body, want) {

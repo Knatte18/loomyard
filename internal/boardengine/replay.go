@@ -747,7 +747,7 @@ func (r *replayRun) refusedDependency(entry Task) (string, bool) {
 }
 
 // addEntry appends commit's entry with a fresh id and no handle when origin holds no entry of its slug.
-// An entry whose slug breaks the slug rule is reported refused.
+// An entry whose slug breaks the rules for a stored slug is reported refused.
 // Where origin holds one, each field commit's entry carries differently is reported lost.
 // The outsider mark is no loss, since it is sticky and the commit's entry sets it on origin's.
 func (r *replayRun) addEntry(commit Task) {
@@ -775,7 +775,8 @@ func (r *replayRun) addEntry(commit Task) {
 		r.refuse(incoming.Slug, "", fmt.Errorf("names %q in depends_on or holds, whose own change was refused", dep))
 		return
 	}
-	if err := ValidateEntrySlug(incoming.Slug); err != nil {
+	// The commit may come from a build that took slugs this one refuses, and a refusal here would drop its entry.
+	if err := ValidateStoredSlug(incoming.Slug); err != nil {
 		r.refusedAdds[incoming.Slug] = true
 		r.refuse(incoming.Slug, "", err)
 		return

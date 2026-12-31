@@ -448,6 +448,10 @@ func TestFixSlug(t *testing.T) {
 		if got := fixSlugPrefix("alpha"); got != "adopt-fix-alpha" {
 			t.Errorf("fixSlugPrefix(alpha) = %q; want adopt-fix-alpha", got)
 		}
+		// A subject stored under an older rule, which no new slug may repeat.
+		if got := fixSlugPrefix("blåbær"); got != "adopt-fix-bl-b-r" {
+			t.Errorf("fixSlugPrefix(blåbær) = %q; want adopt-fix-bl-b-r", got)
+		}
 		// The longest subject that still fits with the -t999 suffix.
 		fits := strings.Repeat("a", boardengine.MaxSlugLength-len("adopt-fix-")-len("-t999"))
 		if got := fixSlugPrefix(fits); got != "adopt-fix-"+fits {

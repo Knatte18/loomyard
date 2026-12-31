@@ -388,7 +388,7 @@ func checkForeignWaits(before, after []Task, listed func(hub string) error) erro
 			if !foreign || slices.Contains(held[entry.Slug], dep) {
 				continue
 			}
-			if hub == "" || slug == "" || ValidateEntrySlug(slug) != nil {
+			if hub == "" || slug == "" || ValidateStoredSlug(slug) != nil {
 				return fmt.Errorf("entry %q depends on %q, and a dependency on another hub's entry is written <hub shortname>%s<slug>: correct it with `lym board set-deps`", entry.Slug, dep, ForeignRefSeparator)
 			}
 			if listed == nil {

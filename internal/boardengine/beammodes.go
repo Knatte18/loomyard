@@ -456,6 +456,7 @@ func (b boardView) loginsText() string {
 // A read window's line gives its use, the age of the reading, whether the reading is stale, the forecast,
 // and the time left to its reset with the reset's date and time.
 // A window the account's plan lacks, or one the account has not reported, is named as such.
+// The lines are for a reader that stays on the machine.
 func AccountUsageLines(account HubAccount, now time.Time) []string {
 	var lines []string
 	if !account.BlockedUntil.IsZero() {

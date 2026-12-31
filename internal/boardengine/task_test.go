@@ -86,24 +86,39 @@ func TestNewTask(t *testing.T) {
 		}
 	})
 
-	t.Run("slug that would name a file outside the board directory is rejected", func(t *testing.T) {
-		for _, slug := range []string{"a/b", `a\b`, "a/../../README", "..", "a..b"} {
-			_, err := boardengine.NewTask(map[string]any{"slug": slug, "kind": boardengine.KindNote}, 1)
-			if err == nil || !strings.Contains(err.Error(), "path separator") {
-				t.Errorf("NewTask(slug %q) error = %v; want one containing %q", slug, err, "path separator")
+	t.Run("slug that would name a file outside the board directory or no branch is rejected", func(t *testing.T) {
+		const pathRule, characterRule, branchRule = "path separator", "pick a slug of letters, digits and dashes", "git takes no such branch name"
+		for _, tt := range []struct{ slug, want string }{
+			{"a/b", pathRule},
+			{`a\b`, pathRule},
+			{"a/../../README", pathRule},
+			{"..", pathRule},
+			{"a..b", pathRule},
+			{"Fix Login", characterRule},
+			{"fix~login", characterRule},
+			{"fix\nlogin", characterRule},
+			{"login\n", characterRule},
+			{"blåbær", characterRule},
+			{"-login", branchRule},
+			{".login", branchRule},
+			{"login.", branchRule},
+			{"login.lock", branchRule},
+			{"HEAD", branchRule},
+		} {
+			_, err := boardengine.NewTask(map[string]any{"slug": tt.slug, "kind": boardengine.KindNote}, 1)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("NewTask(slug %q) error = %v; want one containing %q", tt.slug, err, tt.want)
 			}
 		}
 	})
 
-	t.Run("slug at MaxSlugLength is accepted", func(t *testing.T) {
-		fields := map[string]any{
-			"slug": strings.Repeat("a", 32),
-		}
-		task, err := boardengine.NewTask(fields, 1)
+	t.Run("slug at MaxSlugLength with every kind of character is accepted", func(t *testing.T) {
+		slug := "Fix_login.v2-" + strings.Repeat("a", 19)
+		task, err := boardengine.NewTask(map[string]any{"slug": slug}, 1)
 		if err != nil {
 			t.Fatalf("unexpected error for 32-character slug: %v", err)
 		}
-		if task.Slug != strings.Repeat("a", 32) {
+		if task.Slug != slug {
 			t.Errorf("expected slug to round-trip, got %q", task.Slug)
 		}
 	})

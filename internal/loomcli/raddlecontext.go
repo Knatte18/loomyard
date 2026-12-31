@@ -39,7 +39,7 @@ var noteOnlyTypes = []string{boardengine.ChoreType, boardengine.DossierType, boa
 // BoundaryProfile is the solid one an arras part crossing a trust or process boundary takes instead.
 // LivePattern answers from the committed and local PATTERN overviews at the anchor, or at the root if it holds none.
 // A worktree with neither holds no live entry.
-// ValidateSlug applies the board's length and root rules and the pair slug rule with the hub's junction names.
+// ValidateSlug applies the board's rules for a new slug and the pair slug rule with the hub's junction names.
 // ForeignDependency checks a `<hub shortname>:<slug>` wait against the board of a hub `lym creel hubs` lists.
 // For a filing it checks only the form and the hub, since a done entry may have been pruned from that board by then.
 // The filing flag goes to the context unchanged.

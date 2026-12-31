@@ -95,14 +95,16 @@ func fixRunHalted(status shedengine.Status, escalationEligible bool) bool {
 // Otherwise the prefix is `adopt-fix-`, the subject cut short, and a hyphen;
 // the tail is the first few hex digits of the full subject's SHA-256.
 // Two long subjects sharing their cut get two prefixes.
+// A subject that is no valid new slug stands in the prefix in a form a branch can take.
 func fixSlugPrefix(subject string) string {
-	if full := fixSlugPrefixHead + subject; len(full)+fixSlugNumberRoom <= boardengine.MaxSlugLength {
+	name := boardengine.BranchSlug(subject)
+	if full := fixSlugPrefixHead + name; len(full)+fixSlugNumberRoom <= boardengine.MaxSlugLength {
 		return full
 	}
 	sum := sha256.Sum256([]byte(subject))
 	tail := "-" + hex.EncodeToString(sum[:])[:fixSlugHashDigits]
 	room := boardengine.MaxSlugLength - fixSlugNumberRoom - len(fixSlugPrefixHead) - len(tail)
-	return fixSlugPrefixHead + strings.TrimRight(subject[:room], "-") + tail
+	return fixSlugPrefixHead + strings.TrimRight(name[:room], "-") + tail
 }
 
 // nextFixSlug returns `<prefix>-t<N>` with N one more than the highest N among the `<prefix>-t<N>` slugs in taken.

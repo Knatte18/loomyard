@@ -63,8 +63,6 @@
 // A remove of a project, or a change of its kind away from project, is refused while a member is not done.
 // A member is an entry the write leaves that names the project, and the refusal names each one.
 // A merge whose remove_slugs names a project is refused while any surviving entry, done or not, names it.
-// Board.ListMembersBrief lists a project's members, or the root's under RootSubject, read from the project field alone.
-// The root's members also include an entry whose project names no project on the board.
 //
 // The beam flag marks a project as a beam, and only the beam verbs write it.
 // A payload may carry beam only as the entry's stored value, which is dropped as a no-op; any other value is refused.
@@ -240,9 +238,15 @@
 //
 // # Slug rule
 //
-// ValidateEntrySlug is the length limit, file-name rule and root reservation every new slug passes, a note's included.
-// The file-name rule refuses a path separator or "..", since the board joins slugs into the names of its files.
-// A rename target passes the same three.
+// ValidateEntrySlug is the length limit, file-name rule, root reservation and branch rule every new slug passes.
+// A note's slug and a rename target are new slugs too.
+// The file-name rule refuses a path separator, a colon or "..", since the board joins slugs into the names of its files.
+// The branch rule takes only ASCII letters, digits, dashes, dots and underscores, in a form git takes as a branch name.
+// A run names its branch and folder by the slug.
+// An entry stored under a slug the branch rule refuses still reads, takes writes and can be renamed.
+// ValidateStoredSlug leaves the branch rule out, for a slug that names an entry already on a board:
+// a dossier, an entry of another hub, or an entry a replayed commit adds.
+// A note stored under such a slug is refused its promotion until it is renamed.
 // A board storing a slug from before the file-name rule takes a rename or removal of its entry.
 // That rename or removal moves or removes no decision record.
 // While that entry renders a file outside the board directory, every other write is refused before its save.
@@ -250,7 +254,7 @@
 // Config.ValidateSlug is how the board applies the pair slug rule to the task and project slugs a write makes.
 // A write makes a slug when it adds a task or project, promotes a note, or renames an entry.
 // A write that leaves an entry's slug and kind as they were is never judged,
-// so a slug the rule refuses keeps taking writes, and a note is never judged.
+// so a slug the pair slug rule refuses keeps taking writes, and a note is never judged by it.
 // A refusal names the entry, the rule's own reason and a slug the rule admits.
 //
 // # Dates
@@ -317,7 +321,6 @@
 // An account whose login end is not known reads as not known.
 // The README is pushed to the Bolt remote, which may be public,
 // so the table holds no farm address and no account usage, and the re-login row alone names the machine's accounts.
-// AccountUsageLines renders an account's usage as plain lines for a reader that stays on the machine.
 // In the beams' table, the hub's max runs is the same in every row, as a code span with no source.
 // A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.
 // The own settings of an open beam the reader leaves out read as not read on this machine,
@@ -609,7 +612,6 @@
 //
 // The run of the task writes the note's body, and that write stamps followup_written on the task.
 // A write that sets the text a note already holds counts too, once the note no longer holds the body lym filed.
-// UnfilledFollowup names the open note a run has yet to write.
 // The run's own session cannot close or remove the note, nor take its user label:
 // the operator settles it, or an orch on their word.
 // followup_stub marks a note that still holds the body lym filed.
@@ -952,9 +954,7 @@
 // SetRunStatus, a run's own status write, makes none, and neither do the pulled writes outside the section.
 // The board's pulls and pushes record each local change a Bolt replay lost or refused.
 // A change is recorded once, however many of them see it.
-// AppendReplayLosses is that writer.
 // Each such event names the replayer, and names a board entry only for a change the board's own replayer reported.
-// RecordIntakeClose records an intake close with its reason as the why.
 // A failed record is logged and never fails the write that made the event.
 //
 // # Storage

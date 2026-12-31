@@ -28,7 +28,7 @@ func CheckForeignDependency(dependency string, requireEntry bool) (foreign bool,
 	if !foreign {
 		return false, nil
 	}
-	if hub == "" || slug == "" || boardengine.ValidateEntrySlug(slug) != nil {
+	if hub == "" || slug == "" || boardengine.ValidateStoredSlug(slug) != nil {
 		return true, fmt.Errorf("a dependency on another hub's entry is written <hub shortname>%s<slug>", boardengine.ForeignRefSeparator)
 	}
 	hubPath, err := hubPathOf(hub)

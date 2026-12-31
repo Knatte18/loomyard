@@ -126,7 +126,7 @@ func freeMergeTaskSlug(tasks []boardengine.Task, held []string, beam string) str
 		if number > 1 {
 			tail += "-" + strconv.Itoa(number)
 		}
-		head := beam
+		head := boardengine.BranchSlug(beam)
 		if room := boardengine.MaxSlugLength - len(tail); len(head) > room {
 			head = head[:room]
 		}

@@ -9,16 +9,22 @@ import (
 )
 
 // checkNewSlugs returns the refusal of the first task or project slug the write makes
-// that the validate seam refuses or the raddle store holds, and nil when there is none.
+// that is no valid new slug, that the validate seam refuses or that the raddle store holds, and nil when there is none.
 // A write makes a slug when it adds a task or project, turns a note into one, or renames an entry to renamedTo.
 // An entry the write leaves with its slug and kind, or turns from a task into a project with its slug, is never judged.
 // loaded holds the entries before the write, under any rename the write made,
 // and after holds the entries the write leaves.
-// A nil validate skips the seam; the raddle store, as it stood before the write, is judged either way.
+// A nil validate skips the seam alone; the raddle store is judged as it stood before the write.
 // A made slug the store holds is refused, except the Sketch of a live raddle run
 // whose slug is that Sketch slug and whose created stamp is the recorded one.
 // storeErr is the store's read error, which refuses a write that makes a slug and no other.
 func checkNewSlugs(loaded, after []Task, renamedTo string, validate func(slug string) error, store RaddleStore, storeErr error) error {
+	admits := func(slug string) error {
+		if err := ValidateEntrySlug(slug); err != nil || validate == nil {
+			return err
+		}
+		return validate(slug)
+	}
 	loadedBySlug := make(map[string]Task, len(loaded))
 	for _, task := range loaded {
 		loadedBySlug[task.Slug] = task
@@ -33,10 +39,8 @@ func checkNewSlugs(loaded, after []Task, renamedTo string, validate func(slug st
 			continue
 		}
 		promotion := existed && before.Kind == KindNote
-		if validate != nil {
-			if err := validate(task.Slug); err != nil {
-				return newSlugError(task.Slug, err, after, validate, store, promotion)
-			}
+		if err := admits(task.Slug); err != nil {
+			return newSlugError(task.Slug, err, after, admits, store, promotion)
 		}
 		if storeErr != nil {
 			return fmt.Errorf("entry %q cannot be made while the raddle store is unreadable: %w", task.Slug, storeErr)
@@ -49,7 +53,7 @@ func checkNewSlugs(loaded, after []Task, renamedTo string, validate func(slug st
 		if held.Sketch == task.Slug {
 			reason = fmt.Errorf("the slug is the Sketch of a raddle run the raddle store holds")
 		}
-		return newSlugError(task.Slug, reason, after, validate, store, promotion)
+		return newSlugError(task.Slug, reason, after, admits, store, promotion)
 	}
 	return nil
 }
@@ -60,14 +64,15 @@ func checkNewSlugs(loaded, after []Task, renamedTo string, validate func(slug st
 // It suggests none when that suggestion is held by the store, fails the rule, or names an existing entry.
 // An upsert under an existing slug edits that entry instead of creating one.
 // promotion is true for a note made a task or project, which keeps its slug.
-// The way forward is then `lym board rename` of the note, a note's rename not being judged.
-func newSlugError(slug string, reason error, after []Task, validate func(slug string) error, store RaddleStore, promotion bool) error {
+// The way forward is then `lym board rename` of the note.
+// The pair slug rule and the raddle store do not judge a note's rename.
+func newSlugError(slug string, reason error, after []Task, admits func(slug string) error, store RaddleStore, promotion bool) error {
 	suggestion := slug + "-task"
 	if warp, paired := fabriclayout.WeftWarpSlug(slug); paired {
 		suggestion = warp
 	}
 	_, storeHolds := store.Holds(suggestion)
-	offerable := !storeHolds && (validate == nil || validate(suggestion) == nil)
+	offerable := !storeHolds && admits(suggestion) == nil
 	for _, task := range after {
 		offerable = offerable && task.Slug != suggestion
 	}
