@@ -93,6 +93,8 @@ type cancelDeps struct {
 	// WriteIntent records the cancel intent in batten's record, with the time now, this machine's name and remove.
 	// found is false when the slug has no record, which then holds no intent.
 	WriteIntent func(remove bool) (found bool, err error)
+	// DropIntent removes an unfinished cancel intent from batten's record; found is false when the slug has no record.
+	DropIntent func() (found bool, err error)
 	// CommitRecord commits batten's record with the run's other records and pushes the records side.
 	// A push that is owed leaves the commit standing.
 	// committed reports whether a records commit was made.
@@ -275,6 +277,7 @@ func cancelJudgingEndOnly(ctx context.Context, slug string, remove bool, deps ca
 // An unreachable origin makes the cancel end-only: the run's processes and strands are ended.
 // The rest of the cancel waits for it to run again once origin answers.
 // A finished cancel that kept its pair is refused instead, unless remove is set.
+// A run whose work reached its parent is refused, and an interrupted cancel of it is dropped from its record.
 func cancelRun(ctx context.Context, slug string, remove bool, deps cancelDeps) (cancelReport, error) {
 	rerun := fmt.Sprintf("%q", cancelCommand(slug, remove))
 
@@ -349,7 +352,7 @@ func endRunPhase(ctx context.Context, slug string, remove bool, rerun string, de
 		return report, probeRefusal("whether the work reached its parent", slug, rerun, err)
 	}
 	if reached {
-		return report, fmt.Errorf("the work of %s reached its parent; way forward: run \"lym batten run %s\" to finish the landing, then \"lym batten cleanup --apply\"", slug, slug)
+		return report, refuseReachedCancel(slug, rerun, status, hold, deps)
 	}
 	verdict, err := deps.Verdict()
 	if err != nil {

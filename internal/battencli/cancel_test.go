@@ -26,7 +26,7 @@ import (
 const cancelSlug = "some-slug"
 
 // destructiveCancelCalls are the seams whose call means the cancel ended, removed, cleared or lifted something.
-var destructiveCancelCalls = []string{"WriteIntent", "CommitRecord", "EndForCancel", "StopTackler", "RemovePair", "DiscardTaskBranch", "FinishCancel", "RemoveRecords", "ClearClaim", "LiftPauses", "SettleTeardown", "EndBeam"}
+var destructiveCancelCalls = []string{"WriteIntent", "CommitRecord", "EndForCancel", "StopTackler", "RemovePair", "DiscardTaskBranch", "FinishCancel", "RemoveRecords", "ClearClaim", "LiftPauses", "SettleTeardown", "EndBeam", "DropIntent"}
 
 // callsInOrder reports whether names occur in calls in that order, not necessarily adjacent.
 func callsInOrder(calls, names []string) bool {
@@ -371,6 +371,28 @@ func TestCancelRun(t *testing.T) {
 			wantErr: `way forward: run "lym batten run some-slug" to finish the landing, then "lym batten cleanup --apply"`,
 			noCalls: append([]string{"TakeMarker"}, destructiveCancelCalls...),
 			marker:  "none",
+		},
+		{
+			name: "ReachedParentLeavesALiveCancelItsIntent",
+			setup: func(f *cancelFake) {
+				f.reached = true
+				f.marker = cancelMarkerReading{Present: true, WriterAlive: true}
+			},
+			wantErr: "a cancel of some-slug is under way on this machine",
+			noCalls: append([]string{"TakeMarker"}, destructiveCancelCalls...),
+			marker:  "none",
+		},
+		{
+			name: "ReachedParentWithAFailedCommitOfTheDropNamesTheRun",
+			setup: func(f *cancelFake) {
+				f.reached, f.marker = true, cancelMarkerReading{Present: true}
+				f.commitResult, f.commitErr = false, errors.New("a merge is in progress")
+			},
+			wantErr:     "the drop could not be committed: a merge is in progress",
+			wantErrAlso: []string{`run "lym batten run some-slug" to finish the landing`},
+			wantCalls:   []string{"TakeMarker", "DropIntent", "CommitRecord"},
+			noCalls:     []string{"WriteIntent", "EndForCancel"},
+			marker:      "left",
 		},
 		{
 			name:    "EndedDoneWithRecordsRefuses",

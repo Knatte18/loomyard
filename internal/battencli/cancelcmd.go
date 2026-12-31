@@ -52,7 +52,7 @@ func (c *battenCLI) cancelCmd() *cobra.Command {
 		Use:         "cancel <slug>",
 		Short:       "end a run for good, whatever its state, and optionally remove its pair",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Gives up on a task whose run is not to be finished, so nothing goes on working on it.
+		Long: `Gives up on a task whose run is not to be finished, so nothing works on it.
 
 It runs from the prime or a beam.
 It first commits and pushes its intent in batten's record,
@@ -64,7 +64,7 @@ cancelled, and "lym batten cancel <slug> --remove" must run before the slug runs
 and deletes its task branch locally and on origin (a review's stays there), and deletes batten's record.
 
 It refuses, before it ends or removes anything, while a hub pause covers the prime, when the run's
-work reached its parent (finish the landing with "lym batten run"), when the slug
+work reached its parent (drops a cut-off cancel; it names the steps left), when the slug
 landed, when another machine owns it, when origin stopped the entry, when the cancel already finished
 with its pair kept and owes no step (run it with --remove), when another cancel is under way, and when
 nothing is left (--remove counts an unfinished teardown).
@@ -357,6 +357,7 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 			}
 			return shedrun.WriteCancelIntent(location, slug, shedengine.CancelIntent{StartedAt: time.Now().Format(time.RFC3339), Machine: machine, Remove: remove})
 		},
+		DropIntent: func() (bool, error) { return shedrun.DropCancelIntent(location, slug) },
 		CommitRecord: func() (bool, error) {
 			return commitCancelRecord(battenCommitStatusDeps(location, slug, context.Background()), slug)
 		},

@@ -979,6 +979,7 @@ func (f *cancelFake) deps() cancelDeps {
 			f.intentRemove = remove
 			return f.statusFound && f.intentErr == nil, f.intentErr
 		},
+		DropIntent:   func() (bool, error) { f.call("DropIntent"); return f.statusFound, nil },
 		CommitRecord: func() (bool, error) { f.call("CommitRecord"); return f.commitResult, f.commitErr },
 		FinishCancel: func(remove bool) (bool, error) {
 			f.call("FinishCancel")

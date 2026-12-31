@@ -234,6 +234,23 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 			t.Errorf("state derived from origin's record = %q; want %q", derived, runfsm.Cancelling)
 		}
 
+		// The run's own driver then lands the work, so another cancel drops the intent and leaves the landing to the run.
+		landed := origin
+		landed.CurrentProducer, landed.State = battenrecipe.NameWorktreeTeardown, shedengine.StateRunning
+		if err := state.WriteJSON(shedrun.StatusFile(h.Location, stopped), shedrun.StatusLock(h.Location, stopped), landed); err != nil {
+			t.Fatalf("write the landed status of %q: %v", stopped, err)
+		}
+
+		envelope.RequireErr(t, runCancel(t, h.PrimeWorktree(), stopped), `way forward: run "lym batten run `+stopped+`" to finish the landing`)
+
+		record, found = committedRecord(t, h, stopped)
+		if !found || record.Cancel != nil || record.CurrentProducer != battenrecipe.NameWorktreeTeardown || record.State != shedengine.StateRunning {
+			t.Errorf("committed record = %+v, found %v; want it running at Worktree-Teardown with no cancel intent", record, found)
+		}
+		if err := hubStartGuard(h.Location, stopped).refuse(stopped, "run", record, found, false); err != nil {
+			t.Errorf("start guard of the run = %v; want nil once the cancel dropped its intent", err)
+		}
+
 		// A cancel that stops after its finish was committed still owes the claim, which the command it names clears.
 		const halfFinished = "cancel-half-finished"
 		seedCancelRun(t, h, halfFinished, battenrecipe.NameWorktreeCreate, shedengine.StateBlocked, "running · Worktree-Create")

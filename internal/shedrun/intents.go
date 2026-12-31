@@ -68,6 +68,23 @@ func FinishCancel(l *lymcwd.Location, runID string, finish shedengine.CancelFini
 	})
 }
 
+// DropCancelIntent removes the run's cancel intent when it has no finish, and leaves a finished one as it is.
+// A run that an earlier cancel left cancelled reads running again once such an intent is removed.
+// It reports found true when the status file exists, even if no intent stood.
+// It writes nothing and reports found false when the run has no status file.
+// The caller commits the record.
+func DropCancelIntent(l *lymcwd.Location, runID string) (found bool, err error) {
+	return updateStatusIfPresent(l, runID, func(st *shedengine.Status) error {
+		if st.Cancel != nil && st.Cancel.Finish == nil {
+			st.Cancel = nil
+			if st.State == shedengine.StateCancelled {
+				st.State = shedengine.StateRunning
+			}
+		}
+		return nil
+	})
+}
+
 // WritePauseIntent records intent as the run's pause intent.
 // It reports found false and writes nothing when the run has no status file.
 // The caller commits the record.

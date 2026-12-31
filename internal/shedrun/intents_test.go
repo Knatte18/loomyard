@@ -61,6 +61,7 @@ func TestRunIntents(t *testing.T) {
 		}{
 			{"WriteCancelIntent", func() (bool, error) { return WriteCancelIntent(l, runID, cancel) }},
 			{"FinishCancel", func() (bool, error) { return FinishCancel(l, runID, finish) }},
+			{"DropCancelIntent", func() (bool, error) { return DropCancelIntent(l, runID) }},
 			{"WritePauseIntent", func() (bool, error) { return WritePauseIntent(l, runID, pause) }},
 			{"ClearPauseIntent", func() (bool, error) { return ClearPauseIntent(l, runID) }},
 		}
@@ -92,6 +93,9 @@ func TestRunIntents(t *testing.T) {
 		}
 		if found, err := FinishCancel(l, runID, finish); err != nil || !found {
 			t.Fatalf("FinishCancel() = %v, %v; want true, nil", found, err)
+		}
+		if found, err := DropCancelIntent(l, runID); err != nil || !found {
+			t.Fatalf("DropCancelIntent() over a finished cancel = %v, %v; want true, nil", found, err)
 		}
 		got, _ := readIntentStatus(t, l, runID)
 		wantCancel := cancel
@@ -132,6 +136,12 @@ func TestRunIntents(t *testing.T) {
 		}
 		if got, _ := readIntentStatus(t, l, runID); !reflect.DeepEqual(got.Cancel, &keepCancel) {
 			t.Errorf("Cancel = %+v; want %+v with no finish", got.Cancel, &keepCancel)
+		}
+		if found, err := DropCancelIntent(l, runID); err != nil || !found {
+			t.Fatalf("DropCancelIntent() = %v, %v; want true, nil", found, err)
+		}
+		if got, _ := readIntentStatus(t, l, runID); got.State != shedengine.StateRunning || got.Cancel != nil {
+			t.Errorf("status after the drop = state %q, cancel %+v; want running and no cancel", got.State, got.Cancel)
 		}
 	})
 
@@ -183,6 +193,7 @@ func TestRunIntents(t *testing.T) {
 		for _, step := range []func() (bool, error){
 			func() (bool, error) { return WriteCancelIntent(l, runID, cancel) },
 			func() (bool, error) { return FinishCancel(l, runID, finish) },
+			func() (bool, error) { return DropCancelIntent(l, runID) },
 			func() (bool, error) { return WritePauseIntent(l, runID, pause) },
 			func() (bool, error) { return ClearPauseIntent(l, runID) },
 		} {

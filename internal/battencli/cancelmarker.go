@@ -1,4 +1,5 @@
-// cancelmarker.go reads and takes the cancel of "lym batten cancel" under way: an intent in batten's record and a lock.
+// cancelmarker.go reads, takes and drops the cancel of "lym batten cancel" under way:
+// an intent in batten's record and a lock.
 // Every machine reads the intent; only this machine's cancel holds the lock, from before the intent's write to its end,
 // so an unfinished intent whose lock is free belongs to a writer that died, or to another machine.
 
@@ -154,6 +155,49 @@ func takeCancelMarker(location *lymcwd.Location, slug string, wait time.Duration
 // release drops the cancel's lock.
 func (h heldCancelMarker) release() error {
 	return h.held.Release()
+}
+
+// refuseReachedCancel refuses the cancel of slug, whose work reached its parent.
+// The refusal names the run that finishes the landing and the cleanup after it,
+// or the cleanup alone when status says the run is done.
+// An interrupted cancel's intent is first dropped from batten's record and the drop committed,
+// so the intent no longer refuses that run.
+// A cancel that is still under way keeps its intent and is waited for.
+// The cancel's lock, when taken, is left in hold.
+// rerun is the quoted command a refusal names as the step to run again.
+func refuseReachedCancel(slug, rerun string, status shedengine.Status, hold *cancelHold, deps cancelDeps) error {
+	landing := fmt.Sprintf("run \"lym batten run %s\" to finish the landing, then \"lym batten cleanup --apply\"", slug)
+	goesOn := " and the landing goes on"
+	if status.State == shedengine.StateDone {
+		landing, goesOn = `run "lym batten cleanup --apply"`, ""
+	}
+	reading, err := deps.ReadMarker()
+	if err != nil {
+		return probeRefusal("the cancel intent", slug, rerun, err)
+	}
+	if !reading.Present {
+		return fmt.Errorf("the work of %s reached its parent; way forward: %s", slug, landing)
+	}
+	if reading.WriterAlive {
+		return cancelMarkerRefusal(slug, reading)
+	}
+
+	hold.releaseMarker, err = deps.TakeMarker()
+	if err != nil {
+		hold.releaseMarker = nil
+		return err
+	}
+	if _, err := deps.DropIntent(); err != nil {
+		return fmt.Errorf("battencli: could not drop the interrupted cancel of %s, whose work reached its parent: %w; way forward: fix the cause, then run %s again", slug, err, rerun)
+	}
+	if committed, err := deps.CommitRecord(); err != nil {
+		failed := "but the drop could not be committed"
+		if committed {
+			failed = "and the drop committed, but the push of the records failed"
+		}
+		return fmt.Errorf("battencli: the interrupted cancel of %s was dropped, since its work reached its parent, %s: %w; way forward: fix the cause it names, then %s", slug, failed, err, landing)
+	}
+	return fmt.Errorf("the work of %s reached its parent, so its interrupted cancel was dropped%s; way forward: %s", slug, goesOn, landing)
 }
 
 // cancelMarkerRefusal words the refusal for the cancel reading.
