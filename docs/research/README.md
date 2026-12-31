@@ -205,6 +205,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 ## hindsight — audits of a stretch of time in the hub
 
+- [hindsight-20261228-210000](hindsight/hindsight-20261228-210000/report.md) — a day of code cuts, from 2026-12-28 08:00 to 21:00 UTC, with three proposals.
+  Outcome: open; nothing has yet acted on the three proposals.
 - [hindsight-20261229-062100](hindsight/hindsight-20261229-062100/report.md) — a night of fault fixes, from 2026-12-28 21:00 to 2026-12-29 06:21 UTC, with six proposals.
   Outcome: proposals 1, 2, 5 and 6 are built (`triage-waits-and-drafts`), and so is proposal 4 (`farm-old-faults`); proposal 3 is dropped.
 - [hindsight-20261230-050000](hindsight/hindsight-20261230-050000/report.md) — a hunt for faults in the language support and its fixes, from 2026-12-29 17:00 to 2026-12-30 05:00 UTC, with seven proposals.
