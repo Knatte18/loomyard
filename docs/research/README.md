@@ -299,8 +299,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 - [pocock-skills-2026-12-28](survey/pocock-skills-2026-12-28/report.md) — what changed in Matt Pocock's skills repository since 2026-11-19, and three candidates.
   Outcome: open; two rules for the scribe plugin are not written: a fake behaves only as the real thing is known to behave,
   and a handoff says when it was written and has its reader check the branches and issues it names.
-- [harness-gap-survey](harness-gap-survey.md) — what OpenHands, Aider, Codex cloud, Claude Code's multi-agent features and Vibe Kanban offer that lym lacks, with the gaps ranked.
-  Outcome: open; no cap on money or tokens stops a run, loops are noticed only in repeated edits, and agents get no language-server diagnostics.
+- [harness-needs-web](harness-needs-web.md) — what a harness for unattended coding agents must get right by papers, vendors and users, how well lym meets each need, and eight ranked choices.
+  Outcome: open; nothing has yet acted on the eight choices.
 
 ## testing — test practice
 
