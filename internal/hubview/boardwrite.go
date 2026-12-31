@@ -371,7 +371,8 @@ func removeAction(expecting *boardengine.Board, view boardengine.BoardView, writ
 	if entry.Kind != boardengine.KindAction {
 		return "", fmt.Errorf("entry %q is a %s, and the panel removes an action alone: way forward: remove it with lym board remove", write.slug, entry.Kind)
 	}
-	return expecting.RemoveTaskReporting(write.slug)
+	report, err := expecting.RemoveTaskReporting(write.slug)
+	return report.RenderWarning, err
 }
 
 // setEntryStatus runs release or draft of the task or action write.slug.
@@ -401,8 +402,8 @@ func setEntryStatus(expecting *boardengine.Board, view boardengine.BoardView, wr
 		draft := boardengine.StatusDraft
 		target = &draft
 	}
-	_, renderWarning, err := expecting.SetStatusReleasingProject(write.slug, target)
-	return renderWarning, err
+	_, report, err := expecting.SetStatusReleasingProject(write.slug, target)
+	return report.RenderWarning, err
 }
 
 // queuePlaceOf returns the place of a queue write: first or last, or before or after the anchor entry.

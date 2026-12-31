@@ -31,7 +31,8 @@ Answer each question for the stretch, with the moment or the figure that shows t
 - When did places or gate slots stand unused while released work waited, and what held it?
 - Which landed fixes would have spared a stop or a wait, had the installed build held them?
 - Which waits were not needed?
-  `lym board deps audit` lists the open tasks that wait for one they share no path with;
+  `lym board deps audit` lists the open tasks that wait for one they name no file in common with,
+  and marks a wait that rests on a shared directory alone with `by_directory`;
   judge each such link by what the waiting task needs.
 - Where did the orch choose wrongly, given what it could see then?
 

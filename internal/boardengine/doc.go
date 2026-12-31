@@ -669,10 +669,10 @@
 // A dobby's autonomy module, signed `<shortname>:AUTONOMY` or scoped to a beam, only removes notes:
 // the write critical section refuses its net change of anything but a note it drops.
 // The removed slugs dropped from other entries' waits count as part of that removal.
-// A dobby's board-tidy agent adds no wait to a task, and drops only one between two open tasks that share no path.
+// A dobby's board-tidy agent adds no wait to a task, and drops only one between two open tasks that name no common file.
 // The write critical section refuses such a drop when it alone orders two tasks that overlap.
-// It likewise refuses the removal of an open task that alone orders two such tasks;
-// CandidateWaits lists the waits it may drop.
+// The two tasks the dropped wait joins may be left unordered where their overlap rests on a directory alone.
+// It likewise refuses the removal of an open task that alone orders two tasks that overlap.
 // Each guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
 // The replay of a local commit never runs it.
 //
@@ -867,9 +867,9 @@
 // A write that gives an open task a depends_on entry it did not have reports its siblings:
 // the other open tasks that wait on that same entry and overlap the written task by the chaining rule.
 // A sibling judged on labels names the tasks with no paths.
-// SetDeps, UpsertTaskReporting, UpsertTasksBatch and MergeTasks return the siblings.
 // The writes that change a body or touches also return each directory in the touches whose files the body names.
-// Neither check refuses or changes a stored record, and a refused write returns neither report.
+// A reporting write that closes an entry, done, abandoned or removed, returns the open entries whose body names its slug.
+// None of these checks refuses or changes a stored record, and a refused write returns no report.
 //
 // # Steps outside a run
 //

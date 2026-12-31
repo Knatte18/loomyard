@@ -118,6 +118,8 @@ type WriteReport struct {
 	Siblings []Sibling
 	// BroadTouches are the directories in touches whose files the body names, of each entry whose body or touches changed.
 	BroadTouches []BroadTouch
+	// ClosedMentions are the entries the write closed that the body of an open entry still names.
+	ClosedMentions []ClosedMention
 	// StepsWarning names, one line per kind and task, the steps a run's session is refused and the `lym gate test` calls
 	// the hub's gate refuses a run's agents, that a task's body names.
 	// A task gets its lines when the write leaves it naming such steps or calls, and it is new,
@@ -135,6 +137,7 @@ type WriteReport struct {
 }
 
 // report returns the report of one write, from the entries as loaded and as the write left them.
+// It leaves out what only the saved write tells: the closed mentions and the render's warning.
 func (b *Board) report(before, after []Task) WriteReport {
 	return WriteReport{
 		Siblings: addedSiblings(before, after, b.vocab, b.expectedPaths()), BroadTouches: addedBroadTouches(before, after),
@@ -150,7 +153,7 @@ func (b *Board) report(before, after []Task) WriteReport {
 // A run agent's new note among them that names no project is placed in the run's project.
 func (b *Board) writeReporting(fn func(store *Store) (any, error), payloads ...map[string]any) (any, WriteReport, error) {
 	var report WriteReport
-	result, renderWarning, err := b.boardCriticalSectionRollingBack(func(store *Store) (any, error) {
+	result, saved, err := b.writeNamingClosed(func(store *Store) (any, error) {
 		loaded := cloneTasks(store.Tasks())
 		result, err := fn(store)
 		if err != nil {
@@ -160,11 +163,11 @@ func (b *Board) writeReporting(fn func(store *Store) (any, error), payloads ...m
 		report = b.report(loaded, store.Tasks())
 		report.ProjectNotice = projectNotice
 		return result, nil
-	}, nil, nil)
+	})
 	if err != nil {
 		return nil, WriteReport{}, err
 	}
-	report.RenderWarning = renderWarning
+	report.ClosedMentions, report.RenderWarning = saved.ClosedMentions, saved.RenderWarning
 	return result, report, nil
 }
 
@@ -175,6 +178,8 @@ type UpsertResult struct {
 	Siblings []Sibling
 	// BroadTouches are the directories in the task's touches whose files its body names, when either changed.
 	BroadTouches []BroadTouch
+	// ClosedMentions are the entries the write closed that the body of an open entry still names.
+	ClosedMentions []ClosedMention
 	// RecordWarning is set when the write changed the body of an entry whose decision record is stored,
 	// and the record was not stored against the new body.
 	// It is also set when the write corrected the body of a beam project whose run holds its project record.
@@ -224,6 +229,6 @@ func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error)
 	}
 	return UpsertResult{
 		Task: result.(Task), Siblings: report.Siblings, BroadTouches: report.BroadTouches, ProjectNotice: report.ProjectNotice,
-		RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
+		ClosedMentions: report.ClosedMentions, RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
 	}, nil
 }

@@ -158,7 +158,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		tasks := []TaskView{{Slug: "ready", Kind: boardengine.KindTask, Parent: "prime"}}
 		h.d.deps.Tasks = func() ([]TaskView, error) { return tasks, nil }
 		h.d.deps.PauseCovers = func(string) (bool, error) { return false, nil }
-		waits := []boardengine.CandidateWait{{Task: "b", Dependency: "a", Fingerprint: "1"}, {Task: "c", Dependency: "a", Fingerprint: "1"}}
+		waits := []boardengine.CandidateWait{{Task: "b", Dependency: "a", Fingerprint: "1"}, {Task: "c", Dependency: "a", ByDirectory: true, Fingerprint: "1"}}
 		h.d.deps.TidyWaits = func() ([]boardengine.CandidateWait, error) { return waits, nil }
 		stepTo := func(started int, state string) {
 			t.Helper()
@@ -197,7 +197,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		for i, want := range []struct {
 			held, missing []string
 		}{
-			{held: []string{"`b` waits on `a`", "`c` waits on `a`", "`e`", "--gate upkeep"}},
+			{held: []string{"- `b` waits on `a`\n", "- `c` waits on `a`, resting on a directory alone\n", "`e`", "--gate upkeep"}},
 			{held: []string{"`c` waits on `a`"}, missing: []string{"`b` waits on `a`", "`e`", "--gate upkeep"}},
 			{held: []string{"`c` waits on `a`", "`f`", "--gate upkeep"}, missing: []string{"`b` waits on `a`"}},
 		} {

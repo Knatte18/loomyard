@@ -99,6 +99,11 @@ type Config struct {
 	// The task's touches are added while it has no plan, and when a target of the plan names no path;
 	// nil returns none.
 	RunPaths func(task Task) []string `yaml:"-"`
+	// IsFile reports whether a repository-relative path is a file of the hub's prime worktree,
+	// so that two tasks that list it share a file also when its name has no extension.
+	// A file that only a branch has created reads as none;
+	// nil reports no file.
+	IsFile func(path string) bool `yaml:"-"`
 	// ActionScripts returns the scripts the hub's config names for actions;
 	// nil returns none.
 	ActionScripts func() (actionconfig.Config, error) `yaml:"-"`

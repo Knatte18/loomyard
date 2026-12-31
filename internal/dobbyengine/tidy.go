@@ -71,7 +71,11 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 		landed = append(landed, "`"+slug+"`")
 	}
 	for _, wait := range in.Waits {
-		waits = append(waits, fmt.Sprintf("`%s` waits on `%s`", wait.Task, wait.Dependency))
+		item := fmt.Sprintf("`%s` waits on `%s`", wait.Task, wait.Dependency)
+		if wait.ByDirectory {
+			item += ", resting on a directory alone"
+		}
+		waits = append(waits, item)
 	}
 	opening := agentprompt.Opening{
 		StencilsDir:     stencilsDir,

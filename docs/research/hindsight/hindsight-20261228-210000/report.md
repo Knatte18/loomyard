@@ -6,7 +6,7 @@ commit: c65337f8f
 by: hindsight-20261228-210000, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the three proposals.
+  open; proposals 1 and 3 are built (`waits-nobody-needs`), and proposal 2 is left.
 ```
 
 The stretch ran from 2026-12-28T08:00:00Z to 2026-12-28T21:00:00Z.

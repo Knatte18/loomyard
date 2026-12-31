@@ -89,7 +89,7 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 		}
 		return stopclass.Decide(stopclass.ActionReleaseDraft, reading) == stopclass.VerdictOrch
 	}
-	plan := ReleasePlan{Offers: planOffers(tasks, config.Vocabulary(), board.expectedPaths(), config.BundledFixesProject, beam, raddleFiled, offered)}
+	plan := ReleasePlan{Offers: planOffers(tasks, config.Vocabulary(), board.expectedPaths(), board.isFile, config.BundledFixesProject, beam, raddleFiled, offered)}
 	parks := NewParks(tasks)
 	for _, task := range tasks {
 		if !isDraftTask(task) {
@@ -118,15 +118,16 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 // and its draft waits the other offered drafts it is to wait on.
 // The enhancements that are to wait on it by SplitOverlaps stand in its yielding instead.
 // The overlap reads the paths pathsOf gives and the module labels vocabulary leaves.
+// isFile judges whether a path both list is a file, so that the wait rests on no directory alone.
 // A task that waits on it already is left out, since the board refuses a cycle.
 // It waits directly or through other entries, a project waiting on its member tasks and projects.
-func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
+func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string, isFile func(string) bool, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
 	bySlug := tasksBySlug(tasks)
 	units := releasableUnits(tasks, bySlug, bundledFixes, beam, raddleFiled, offered)
 	planner := waitPlanner{
 		tasks: tasks, bySlug: bySlug, waitsOn: newDependencies(tasks).WaitEdges(),
 		overlap: func(a, b Task) Overlap {
-			return ExpectedOverlap(pathsOf(a), pathsOf(b), ModuleLabels(a, vocabulary), ModuleLabels(b, vocabulary))
+			return overlapSeeingFiles(pathsOf(a), pathsOf(b), ModuleLabels(a, vocabulary), ModuleLabels(b, vocabulary), isFile)
 		},
 	}
 	for i := range units {

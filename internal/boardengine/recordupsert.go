@@ -14,8 +14,7 @@ import (
 // UpsertTaskWithRecord upserts fields onto the existing entry fields["slug"] names.
 // It replaces the entry's stored decision record with record.
 // Both land in one write under the board lock.
-// It returns the written entry and the write's report:
-// the siblings it created, the entry's steps warning and the warning of a render that failed after the save.
+// It returns the written entry and the write's report, with no project notice.
 // It refuses, with nothing written and each refusal naming its way forward:
 // a run agent's session, as the board's strand name classifies it;
 // a slug the board does not hold, an entry with no stored record and a done entry;
@@ -47,6 +46,8 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 	name := DecisionFileName(slug)
 	path := filepath.Join(b.boardPath, name)
 	var former []byte
+	var loaded []Task
+	var written *Store
 	var report WriteReport
 	recordWritten, saved := false, false
 	recording := *b
@@ -54,7 +55,7 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 		if err := b.judgeRecordReplaceIn(store, slug); err != nil {
 			return nil, err
 		}
-		loaded := cloneTasks(store.Tasks())
+		loaded, written = cloneTasks(store.Tasks()), store
 		task, err := store.UpsertTask(fields)
 		if err != nil {
 			return nil, err
@@ -75,6 +76,7 @@ func (b *Board) UpsertTaskWithRecord(fields map[string]any, record []byte, weftL
 		return task, nil
 	}, func() error {
 		saved = true
+		report.ClosedMentions = closedMentions(loaded, written.Tasks())
 		return nil
 	}, nil)
 	if err != nil {

@@ -90,6 +90,17 @@ func ExpectedOverlap(aPaths, bPaths, aModuleLabels, bModuleLabels []string) Over
 	return Overlap{Paths: shared, ByDirectory: len(shared) > 0 && !fileShared}
 }
 
+// overlapSeeingFiles returns `ExpectedOverlap` of the two tasks.
+// The result rests on no directory alone when isFile reports a file that both list.
+// A nil isFile reports none.
+func overlapSeeingFiles(aPaths, bPaths, aModuleLabels, bModuleLabels []string, isFile func(string) bool) Overlap {
+	overlap := ExpectedOverlap(aPaths, bPaths, aModuleLabels, bModuleLabels)
+	if overlap.ByDirectory && isFile != nil {
+		overlap.ByDirectory = !slices.ContainsFunc(aPaths, func(p string) bool { return slices.Contains(bPaths, p) && isFile(p) })
+	}
+	return overlap
+}
+
 // ModuleLabels returns the labels of t that v does not report as type labels, in t's order.
 func ModuleLabels(t Task, v Vocabulary) []string {
 	return slices.DeleteFunc(slices.Clone(t.Labels), v.IsType)
@@ -115,35 +126,38 @@ func (b *Board) expectedPaths() func(Task) []string {
 	}
 }
 
-// PathFreeLink is one depends_on link between two open tasks whose expected paths share none.
-type PathFreeLink struct {
+// LooseLink is one depends_on link between two open tasks whose expected paths name no file in common.
+type LooseLink struct {
 	// Task is the slug of the waiting task, and Dependency the slug of the task it waits on.
 	Task       string `json:"task"`
 	Dependency string `json:"dependency"`
 	// TaskPaths and DependencyPaths are the paths each of the two is expected to change.
 	TaskPaths       []string `json:"task_paths"`
 	DependencyPaths []string `json:"dependency_paths"`
+	// ByDirectory reports that the two overlap all the same, on a directory one of them lists and on no file.
+	ByDirectory bool `json:"by_directory,omitempty"`
 }
 
-// PathFreeLinks lists, in board order, each `Task.DependsOn` link from an open task to another open task of this board
-// whose expected paths share none.
+// LooseLinks lists, in board order, each `Task.DependsOn` link from an open task to another open task of this board
+// whose expected paths share none, or overlap on a directory alone.
 // A link is left out when either task has no expected paths, since nothing then tells the two apart.
 // Links from or to a project, a note, or a done or abandoned task are left out.
 // Links to another hub's entry are left out too.
 // A task that builds on another's result needs its link whatever paths the two share,
 // so each listed link is only a candidate to judge, and the call writes nothing.
-func (b *Board) PathFreeLinks() ([]PathFreeLink, error) {
+func (b *Board) LooseLinks() ([]LooseLink, error) {
 	tasks, err := b.ListTasksFull()
 	if err != nil {
 		return nil, err
 	}
-	return pathFreeLinks(tasks, b.expectedPaths()), nil
+	return looseLinks(tasks, b.expectedPaths(), b.isFile), nil
 }
 
-// pathFreeLinks returns the links `Board.PathFreeLinks` lists over tasks, each task's paths read through pathsOf.
-func pathFreeLinks(tasks []Task, pathsOf func(Task) []string) []PathFreeLink {
+// looseLinks returns the links `Board.LooseLinks` lists over tasks.
+// Each task's paths are read through pathsOf, and isFile judges whether a path both list is a file.
+func looseLinks(tasks []Task, pathsOf func(Task) []string, isFile func(string) bool) []LooseLink {
 	bySlug := tasksBySlug(tasks)
-	links := []PathFreeLink{}
+	links := []LooseLink{}
 	for _, task := range tasks {
 		if !isOpenTask(task) {
 			continue
@@ -154,10 +168,16 @@ func pathFreeLinks(tasks []Task, pathsOf func(Task) []string) []PathFreeLink {
 				continue
 			}
 			taskPaths, dependencyPaths := pathsOf(task), pathsOf(other)
-			if len(taskPaths) == 0 || len(dependencyPaths) == 0 || ExpectedOverlap(taskPaths, dependencyPaths, nil, nil).Found() {
+			if len(taskPaths) == 0 || len(dependencyPaths) == 0 {
 				continue
 			}
-			links = append(links, PathFreeLink{Task: task.Slug, Dependency: dependency, TaskPaths: taskPaths, DependencyPaths: dependencyPaths})
+			overlap := overlapSeeingFiles(taskPaths, dependencyPaths, nil, nil, isFile)
+			if overlap.Found() && !overlap.ByDirectory {
+				continue
+			}
+			links = append(links, LooseLink{
+				Task: task.Slug, Dependency: dependency, TaskPaths: taskPaths, DependencyPaths: dependencyPaths, ByDirectory: overlap.ByDirectory,
+			})
 		}
 	}
 	return links

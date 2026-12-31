@@ -37,7 +37,7 @@ func SessionConfig(layout *lymcwd.Location) (boardengine.Config, error) {
 }
 
 // SetSessionSeams gives cfg the calling session's strand name and the seams that judge that session's writes.
-// It also sets the reader of the paths a started run changes.
+// It also sets the readers of the paths a started run changes and of which paths are files.
 // layout is nil where no hub worktree resolves.
 // The agent listings then return an error, and the other seams stay unset.
 func SetSessionSeams(cfg *boardengine.Config, layout *lymcwd.Location) {
@@ -49,6 +49,7 @@ func SetSessionSeams(cfg *boardengine.Config, layout *lymcwd.Location) {
 	cfg.IntakeListing = intakeListing(strandName, layout)
 	cfg.TriageListing = triageListing(strandName, layout)
 	cfg.RunPaths = RunPathsReader(layout)
+	cfg.IsFile = PrimeFileReader(layout)
 }
 
 // intakeListing returns the reader of the intake record that bounds an intake session's board writes.

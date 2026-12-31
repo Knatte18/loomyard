@@ -329,7 +329,7 @@ func TestWriteSiblings(t *testing.T) {
 	}
 }
 
-func TestTouchesAndPathFreeLinks(t *testing.T) {
+func TestTouchesAndLooseLinks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -373,13 +373,14 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 		}
 	})
 
-	t.Run("PathFreeLinks", func(t *testing.T) {
+	t.Run("LooseLinks", func(t *testing.T) {
 		t.Parallel()
 		running := "running · Darn-Write"
 		config := configOver(t.TempDir())
 		config.RunPaths = func(task boardengine.Task) []string {
 			return map[string][]string{"ran": {"lymnet/farm/serve.go"}}[task.Slug]
 		}
+		config.IsFile = func(path string) bool { return path == "LICENSE" }
 		b := boardengine.New(config)
 		for _, fields := range []map[string]any{
 			siblingEntry("base", nil, map[string]any{"touches": []string{"internal/board"}}),
@@ -389,30 +390,38 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 			siblingEntry("finished", nil, map[string]any{"touches": []string{"cmd"}, "status": "done"}),
 			siblingEntry("apart", nil, map[string]any{"touches": []string{"cmd/lym"}, "depends_on": []string{"base", "ran", "unpathed", "finished"}}),
 			siblingEntry("under", nil, map[string]any{"touches": []string{"internal/board/x.go"}, "depends_on": []string{"base"}}),
+			// filed names the file under names, and waits on base only through under.
+			siblingEntry("filed", nil, map[string]any{"touches": []string{"internal/board/x.go"}, "depends_on": []string{"under"}}),
+			siblingEntry("lone", nil, map[string]any{"touches": []string{"internal/board/y.go"}, "depends_on": []string{"base"}}),
 			// top shares a path with base, and only the two waits through mid order them.
 			siblingEntry("mid", nil, map[string]any{"touches": []string{"docs"}, "depends_on": []string{"base"}}),
 			siblingEntry("top", nil, map[string]any{"touches": []string{"internal/board"}, "depends_on": []string{"mid"}}),
+			// The two share a file whose name has no extension.
+			siblingEntry("licensed", nil, map[string]any{"touches": []string{"LICENSE"}}),
+			siblingEntry("relicensed", nil, map[string]any{"touches": []string{"LICENSE"}, "depends_on": []string{"licensed"}}),
 		} {
 			if _, err := b.UpsertTask(fields); err != nil {
 				t.Fatalf("seed %v: %v", fields["slug"], err)
 			}
 		}
-		got, err := b.PathFreeLinks()
+		got, err := b.LooseLinks()
 		if err != nil {
-			t.Fatalf("PathFreeLinks: %v", err)
+			t.Fatalf("LooseLinks: %v", err)
 		}
-		want := []boardengine.PathFreeLink{
+		want := []boardengine.LooseLink{
 			{Task: "ran", Dependency: "script", TaskPaths: []string{"lymnet/farm/serve.go"}, DependencyPaths: []string{"scripts"}},
 			{Task: "apart", Dependency: "base", TaskPaths: []string{"cmd/lym"}, DependencyPaths: []string{"internal/board"}},
 			{Task: "apart", Dependency: "ran", TaskPaths: []string{"cmd/lym"}, DependencyPaths: []string{"lymnet/farm/serve.go"}},
+			{Task: "under", Dependency: "base", TaskPaths: []string{"internal/board/x.go"}, DependencyPaths: []string{"internal/board"}, ByDirectory: true},
+			{Task: "lone", Dependency: "base", TaskPaths: []string{"internal/board/y.go"}, DependencyPaths: []string{"internal/board"}, ByDirectory: true},
 			{Task: "mid", Dependency: "base", TaskPaths: []string{"docs"}, DependencyPaths: []string{"internal/board"}},
 			{Task: "top", Dependency: "mid", TaskPaths: []string{"internal/board"}, DependencyPaths: []string{"docs"}},
 		}
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("PathFreeLinks() = %+v; want %+v", got, want)
+			t.Errorf("LooseLinks() = %+v; want %+v", got, want)
 		}
 
-		// Neither the running task's wait nor one that alone orders base and top may be dropped.
+		// Neither the running task's wait nor one that alone orders base with top or with filed may be dropped.
 		candidates := func() map[string]string {
 			t.Helper()
 			listed, err := b.CandidateWaits("")
@@ -426,8 +435,8 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 			return fingerprints
 		}
 		first := candidates()
-		if keys := slices.Sorted(maps.Keys(first)); !slices.Equal(keys, []string{"apart on base", "apart on ran"}) {
-			t.Fatalf("CandidateWaits() = %v; want the waits of apart on base and on ran", keys)
+		if keys := slices.Sorted(maps.Keys(first)); !slices.Equal(keys, []string{"apart on base", "apart on ran", "lone on base"}) {
+			t.Fatalf("CandidateWaits() = %v; want the waits of apart on base and on ran, and of lone on base", keys)
 		}
 
 		config.StrandName = "ly:board-tidy"
@@ -440,6 +449,9 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 			{"ran", nil, true},
 			{"mid", nil, true},
 			{"under", nil, true},
+			{"filed", nil, true},
+			{"lone", nil, false},
+			{"relicensed", nil, true},
 			{"apart", []string{"base", "ran", "finished"}, true},
 			{"apart", []string{"base", "ran", "unpathed", "finished", "script"}, true},
 			{"apart", []string{"ran", "unpathed", "finished"}, false},

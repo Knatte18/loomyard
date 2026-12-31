@@ -28,7 +28,9 @@ These tasks landed since the last tidy:
 
 ## The waits
 
-Each of these waits stands between two open tasks known to share no path, and no tidy has judged it as the tasks now stand:
+Each of these waits stands between two open tasks that name no file in common, and no tidy has judged it as the tasks now stand.
+One marked as resting on a directory alone joins two tasks whose paths meet only at a directory one of them lists,
+so nothing shows that they change the same file:
 
 {{.waits}}
 
@@ -51,6 +53,9 @@ Where the landings hold the one item `- none`, skip steps 1 and 2.
    - Drop the wait when neither task needs the other's result.
    - Keep it when one task builds on what the other makes: code, a verb, a file, a rule, a decision or a finding.
    - Keep it when you cannot tell why it was set.
+
+   A shared directory is no reason by itself to keep a wait:
+   a wrong drop there costs a merge conflict at landing, which a run resolves.
 
    To drop one, read the waiting task's `depends_on` with `lym board get` right before the write.
    Pass that list without the one slug to `lym board set-deps`, with your reason in `why`.

@@ -14,15 +14,15 @@ import (
 // and the project and its members are released in one write, or none is.
 // A project with a run status, or one that is done, cannot be released.
 // It returns the slugs of the released members in store order, empty for any other write.
-// It also returns a warning about rendering the files after the save, empty when they were written.
-func (b *Board) SetStatusReleasingProject(idOrSlug any, status *string) ([]string, string, error) {
+// The report holds only the closed mentions and the warning of a render that failed after the save.
+func (b *Board) SetStatusReleasingProject(idOrSlug any, status *string) ([]string, WriteReport, error) {
 	var released []string
-	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
+	_, report, err := b.writeNamingClosed(func(store *Store) (any, error) {
 		var err error
 		released, err = store.setStatusReleasingProject(idOrSlug, status)
 		return nil, err
-	}, nil)
-	return released, renderWarning, err
+	})
+	return released, report, err
 }
 
 // setStatusReleasingProject sets or clears the status of the entry selector names in the store, in memory.

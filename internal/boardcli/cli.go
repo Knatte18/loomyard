@@ -189,7 +189,7 @@ Such a task takes no depends_on, since its run only splits the record and reads 
 stands: a promote that leaves it one is refused, and the parts the run files carry the waits.
 On an entry that is already a task, a "depends_on" other than its own is refused; change it with
 "lym board set-deps". An --account other than its own is refused too; change it with "lym board upsert".
-The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
+The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing, and open bodies naming a dossier it closes; a "warning" names steps left to the operator or orch.
 Demotion goes through "lym board upsert" with "kind":"note".
 
 Fields:
@@ -241,7 +241,7 @@ Examples:
 				return outputError(out, err.Error())
 			}
 			return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
-				joinNotices(accountNotice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
+				joinNotices(accountNotice, siblingNotice(result.Siblings), closedMentionNotice(result.ClosedMentions)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
 		}),
 	}
 	promoteCmd.Flags().StringVar(&promoteRecipe, "recipe", "", "set the promoted task's recipe in the same write; a Sketch takes raddle when none is given, and no other")
@@ -618,7 +618,7 @@ Example:
 				if recordFile != "" {
 					var report boardengine.WriteReport
 					result.Task, report, err = board().WithWhy(why).UpsertTaskWithRecord(fields, record, recordsBranchLive)
-					result.Siblings, result.BroadTouches, result.StepsWarning, result.RenderWarning = report.Siblings, report.BroadTouches, report.StepsWarning, report.RenderWarning
+					result.Siblings, result.BroadTouches, result.ClosedMentions, result.StepsWarning, result.RenderWarning = report.Siblings, report.BroadTouches, report.ClosedMentions, report.StepsWarning, report.RenderWarning
 				} else {
 					result, err = board().WithWhy(why).UpsertTaskReporting(fields)
 				}
@@ -626,7 +626,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
-					joinNotices(notice, result.ProjectNotice, siblingNotice(result.Siblings), broadTouchNotice(result.BroadTouches)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
+					joinNotices(notice, result.ProjectNotice, siblingNotice(result.Siblings), broadTouchNotice(result.BroadTouches), closedMentionNotice(result.ClosedMentions)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
 			})(cmd, args)
 		},
 	}
@@ -643,7 +643,7 @@ Example:
 
 An absent or empty "tasks" array is an error. Each task element uses the same fields as
 "lym board upsert".
-The "notice" names the project chosen for a run agent's new note, siblings sharing a new depends_on and paths, or labels where touches are missing, and the files to set in touches in place of a directory; a "warning" names, per task, steps left to the operator or orch.
+The "notice" names the project chosen for a run agent's new note, siblings sharing a new depends_on and paths, or labels where touches are missing, the files to set in touches in place of a directory, and open bodies naming an entry it closes; a "warning" names, per task, steps left to the operator or orch.
 
 Field:
   "tasks" array — one or more task objects (each with "slug" required)
@@ -703,7 +703,7 @@ Example:
 				return outputError(out, err.Error())
 			}
 			return outputOkWithNoticeAndWarning(out, map[string]any{"count": len(tasks)},
-				joinNotices(append(notices, report.ProjectNotice, siblingNotice(report.Siblings), broadTouchNotice(report.BroadTouches))...), joinNotices(report.StepsWarning, report.RenderWarning))
+				joinNotices(append(notices, report.ProjectNotice, siblingNotice(report.Siblings), broadTouchNotice(report.BroadTouches), closedMentionNotice(report.ClosedMentions))...), joinNotices(report.StepsWarning, report.RenderWarning))
 		}),
 	}
 
@@ -712,7 +712,7 @@ Example:
 		Short:       "set the status of a task, or release it with null",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to release a task so its work may start, hold it back, or record where it stands.
-A new task is "draft"; null releases it, leaving no status, and "" gives "draft" again. An entry that has a run refuses "draft", naming the pause and the cancel.
+A new task is "draft"; null releases it, leaving no status, and "" gives "draft" again. An entry that has a run refuses "draft", naming the pause and the cancel. When "done" or "abandoned" closes an entry, the "notice" lists the open entries whose body names it.
 Null on a project with no status also releases its draft member tasks, named in the notice. Null on a project with a run status or done is refused, naming the release of each draft member.
 Null also releases a draft or failed action, and "draft" holds back a released one; no other status write on an action passes.
 Fields:
@@ -746,7 +746,7 @@ Examples:
 				status = &s
 			}
 
-			released, renderWarning, err := board().WithWhy(why).SetStatusReleasingProject(selector, status)
+			released, report, err := board().WithWhy(why).SetStatusReleasingProject(selector, status)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -754,7 +754,7 @@ Examples:
 			if len(released) > 0 {
 				notice = "released the project's draft member tasks with it: " + strings.Join(released, ", ")
 			}
-			return outputOkWithNoticeAndWarning(out, map[string]any{}, notice, renderWarning)
+			return outputOkWithNoticeAndWarning(out, map[string]any{}, joinNotices(notice, closedMentionNotice(report.ClosedMentions)), report.RenderWarning)
 		}),
 	}
 
@@ -763,7 +763,7 @@ Examples:
 		Short:       "remove a task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to drop an entry filed by mistake or no longer wanted.
-Errors if the task is not found, and its handle's number is freed.
+Errors if the task is not found, and its handle's number is freed. The "notice" lists the open entries whose body names it.
 Removing a project is refused while a member not done names it, naming each; upsert kind changes are judged alike.
 A project removed before it landed stays in its waiters' depends_on, and they start only once set-deps takes it out.
 
@@ -787,11 +787,11 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			renderWarning, err := board().WithWhy(why).RemoveTaskReporting(selector)
+			report, err := board().WithWhy(why).RemoveTaskReporting(selector)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return outputOkWithNoticeAndWarning(out, map[string]any{}, "", renderWarning)
+			return outputOkWithNoticeAndWarning(out, map[string]any{}, closedMentionNotice(report.ClosedMentions), report.RenderWarning)
 		}),
 	}
 
@@ -984,9 +984,9 @@ Examples:
 		Use:         "merge {remove_slugs?, upsert: <task>, set_status?: {slug|id|handle, status}, why?}",
 		Short:       "remove tasks, upsert one and set a status in one atomic write, to fold entries together",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Can be used to fold entries that cover the same work into one, without losing their issues or waits.
+		Long: `Can be used to fold entries that cover the same work together in one atomic write, keeping their issues and waits.
 
-It removes the tasks, upserts one and sets the status in one atomic write. The "notice" names the project chosen for a run agent's new note, siblings sharing a new depends_on and paths, or labels where touches are missing, and the files to set in touches in place of a directory; a "warning" names steps left to the operator or orch.
+The "notice" names the project chosen for a run agent's new note, siblings sharing a new depends_on and paths, or labels where touches are missing, the files to set in touches in place of a directory, and open bodies naming an entry it closes; a "warning" names steps left to the operator or orch.
 
 Fields:
   "remove_slugs" array  — slug strings to remove (optional)
@@ -1094,7 +1094,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": task},
-					joinNotices(notice, report.ProjectNotice, siblingNotice(report.Siblings), broadTouchNotice(report.BroadTouches)), joinNotices(report.StepsWarning, report.RenderWarning))
+					joinNotices(notice, report.ProjectNotice, siblingNotice(report.Siblings), broadTouchNotice(report.BroadTouches), closedMentionNotice(report.ClosedMentions)), joinNotices(report.StepsWarning, report.RenderWarning))
 			})(cmd, args)
 		},
 	}

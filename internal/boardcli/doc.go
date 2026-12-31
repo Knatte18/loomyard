@@ -156,5 +156,9 @@
 //
 // `touches` lists the repository-relative paths an entry's change is expected to touch.
 // Where they hold a directory, a write's notice lists the files inside it the body names, and asks for them instead.
-// `deps audit` lists each open task's `depends_on` link whose two tasks share no path, and writes nothing.
+// `deps audit` lists each open task's `depends_on` link whose two tasks name no file in common, and writes nothing.
+// It marks a link whose two tasks still overlap, on a directory alone, with `by_directory`.
+//
+// A write closes an entry by a done or abandoned status, or by its removal.
+// Its notice then lists the open entries whose body still names the closed slug, so the answer can be written there.
 package boardcli

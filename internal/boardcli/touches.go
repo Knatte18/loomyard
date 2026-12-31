@@ -1,4 +1,5 @@
-// touches.go words the notices on siblings and on directories in touches, and builds `lym board deps`.
+// touches.go words the notices on siblings, on directories in touches and on bodies that name a closed entry.
+// It also builds `lym board deps`.
 
 package boardcli
 
@@ -54,21 +55,33 @@ func broadTouchNotice(broad []boardengine.BroadTouch) string {
 	return strings.Join(lines, "\n")
 }
 
+// closedMentionNotice formats mentions as one line per closed entry, joined by newlines, and is empty when none.
+// Each line names the closed entry and the open entries whose body names it, and asks for the answer in those bodies.
+func closedMentionNotice(mentions []boardengine.ClosedMention) string {
+	lines := make([]string, len(mentions))
+	for i, mention := range mentions {
+		lines[i] = fmt.Sprintf(`%q is closed, and the body of each of these open entries still names it: %s. Where a body waits for its answer, write the answer in with "lym board upsert"`,
+			mention.Closed, strings.Join(mention.NamedBy, ", "))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // depsCommand builds the `deps` group, with `audit` beneath it, over the one store board returns.
 func depsCommand(board func() *boardengine.Board) *cobra.Command {
 	group := &cobra.Command{
 		Use:   depsGroup,
 		Short: "audit the depends_on links between tasks",
-		Long:  `deps reads the depends_on links between the board's tasks. audit lists the links whose two tasks share no expected path.`,
+		Long:  `deps reads the depends_on links between the board's tasks. audit lists the links whose two tasks name no file in common.`,
 		RunE:  clihelp.GroupRunE,
 	}
 	audit := &cobra.Command{
 		Use:         "audit",
-		Short:       "list depends_on links whose two tasks share no expected path",
+		Short:       "list depends_on links whose two tasks name no file in common",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to find waits between tasks that may hold work back without need.
-A listed link joins two open tasks of this board whose expected paths share none: no path of one
-is equal to or under a path of the other. A task's expected paths
+A listed link joins two open tasks of this board whose expected paths name no file in common.
+Where a path of one is still equal to or under a path of the other, the link rests on a directory alone
+and carries "by_directory": true. A task's expected paths
 are its "` + boardengine.TouchesKey + `", or, once its run has started on this machine, the paths its branch
 changed and its plan's cards target, and also its "` + boardengine.TouchesKey + `" while it has no plan or when a
 target of the plan names no path. A link where either task has no paths is left out.
@@ -80,7 +93,7 @@ Example:
   lym board deps audit`,
 		Args: cobra.NoArgs,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			links, err := board().PathFreeLinks()
+			links, err := board().LooseLinks()
 			if err != nil {
 				return outputError(out, err.Error())
 			}

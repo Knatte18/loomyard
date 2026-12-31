@@ -56,6 +56,8 @@ type Board struct {
 	gateCallRefused func(words []string) bool
 	// runPaths reads the paths a started run is expected to change; nil reads none.
 	runPaths func(task Task) []string
+	// isFile reports whether a repository-relative path is a file; nil reports none.
+	isFile func(path string) bool
 	// actionScripts reads the hub's scripts, which a write to an action is checked against; nil reads none.
 	actionScripts func() (actionconfig.Config, error)
 	// expected is the entry revision the write section checks, nil for a board that expects none.
@@ -108,6 +110,7 @@ func New(cfg Config) *Board {
 		foreignEntries:  cfg.ForeignEntries,
 		gateCallRefused: cfg.GateCallRefused,
 		runPaths:        cfg.RunPaths,
+		isFile:          cfg.IsFile,
 		actionScripts:   cfg.ActionScripts,
 	}
 }
@@ -614,13 +617,12 @@ func (b *Board) RemoveTask(idOrSlug any) error {
 }
 
 // RemoveTaskReporting removes the entry that idOrSlug names under the write lock, and renders the outputs.
-// It returns the warning of a render that failed after the save, which names the cause and `lym board rerender`,
-// and it is empty when the render wrote the files.
-func (b *Board) RemoveTaskReporting(idOrSlug any) (string, error) {
-	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
+// The report holds only the closed mentions and the warning of a render that failed after the save.
+func (b *Board) RemoveTaskReporting(idOrSlug any) (WriteReport, error) {
+	_, report, err := b.writeNamingClosed(func(store *Store) (any, error) {
 		return nil, store.RemoveTask(idOrSlug)
-	}, nil)
-	return renderWarning, err
+	})
+	return report, err
 }
 
 // RemoveCommand returns the `lym board remove` command line that removes the entry slug names.
@@ -635,9 +637,7 @@ func RemoveCommand(slug string) string {
 // pass nil to skip the status step.
 // A status update that targets a missing task fails the entire merge.
 // A merge that would leave a decision id of a removed raddle part in no part's record is refused.
-// It also returns the merge's report: the siblings it created and the steps warning of the task it upserted.
-// The report also carries the warning of a render that failed after the save,
-// and the project the board chose for a run agent's new note that neither names one nor takes a removed entry's.
+// It also returns the write's report.
 func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatus *MergeStatusUpdate) (Task, WriteReport, error) {
 	result, report, err := b.writeReporting(func(store *Store) (any, error) {
 		if kept, ok := upsert["slug"].(string); ok {
@@ -671,9 +671,7 @@ func (b *Board) SetDeps(selector any, dependsOn []string) (WriteReport, error) {
 }
 
 // UpsertTasksBatch upserts every task in tasks in one write under the write lock.
-// It returns the write's report: the siblings it created and the steps warning of each task it left warning.
-// The report also carries the warning of a render that failed after the save,
-// and the project the board chose for each new note of a run's agent that names none.
+// It returns the write's report.
 func (b *Board) UpsertTasksBatch(tasks []map[string]any) (WriteReport, error) {
 	_, report, err := b.writeReporting(func(store *Store) (any, error) {
 		return nil, store.UpsertTasksBatch(tasks)
@@ -862,6 +860,8 @@ func (b *Board) ListTasksFull() ([]Task, error) {
 type PromoteResult struct {
 	Task     Task
 	Siblings []Sibling
+	// ClosedMentions are the dossiers the promote closed that the body of an open entry still names.
+	ClosedMentions []ClosedMention
 	// RecordWarning is set when the promoted entry was a Sketch whose body changed after its decision record was stored;
 	// it names the upsert that brings the record up to the body.
 	// It is empty otherwise, and for an entry with no record_body_sha256 stamp.
@@ -915,7 +915,7 @@ func (b *Board) PromoteTo(idOrSlug any, recipe, account string, dependsOn []stri
 		return PromoteResult{}, err
 	}
 	return PromoteResult{
-		Task: result.(Task), Siblings: report.Siblings,
+		Task: result.(Task), Siblings: report.Siblings, ClosedMentions: report.ClosedMentions,
 		RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
 	}, nil
 }

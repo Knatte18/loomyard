@@ -156,7 +156,8 @@ func TestCLI(t *testing.T) {
 // stepSiblingWarning tests the sibling warning in the success envelope's notice:
 // each write verb that sets depends_on names the sibling, the dependency and the shared paths or label,
 // and a write without a sibling prints no notice.
-// It also tests that `deps audit` lists a link whose two tasks share no path.
+// It also tests that `deps audit` lists a link whose two tasks name no file in common.
+// It marks one that rests on a directory alone.
 func stepSiblingWarning(t *testing.T, f *cliFixture) {
 	seed := func(t *testing.T, extra ...string) {
 		t.Helper()
@@ -214,10 +215,13 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 			t.Errorf("notice = %q; want %q", notice, want)
 		}
 	})
-	t.Run("deps audit lists a link whose tasks share no path", func(t *testing.T) {
-		seed(t, `{"slug":"D","touches":["internal/board"]}`, `{"slug":"X","touches":["cmd/lym"],"depends_on":["D"]}`)
+	t.Run("deps audit lists a link whose tasks name no file in common", func(t *testing.T) {
+		seed(t, `{"slug":"D","touches":["internal/board"]}`, `{"slug":"X","touches":["cmd/lym"],"depends_on":["D"]}`, `{"slug":"Y","touches":["internal/board/a.go"]}`)
 		links, _ := runJSON(t, 0, "deps", "audit")["links"].([]any)
-		want := []any{map[string]any{"task": "X", "dependency": "D", "task_paths": []any{"cmd/lym"}, "dependency_paths": []any{"internal/board"}}}
+		want := []any{
+			map[string]any{"task": "X", "dependency": "D", "task_paths": []any{"cmd/lym"}, "dependency_paths": []any{"internal/board"}},
+			map[string]any{"task": "Y", "dependency": "D", "task_paths": []any{"internal/board/a.go"}, "dependency_paths": []any{"internal/board"}, "by_directory": true},
+		}
 		if !reflect.DeepEqual(links, want) {
 			t.Errorf("deps audit links = %v; want %v", links, want)
 		}
@@ -371,9 +375,23 @@ func wantGone(slug string) func(*testing.T, map[string]any) {
 	}
 }
 
-// stepContract tests the computed fields list adds to an entry, the README rerender writes,
-// and the exit code of removing an entry the board does not hold.
+// stepContract tests the computed fields list adds to an entry and the README rerender writes.
+// It tests the exit code of removing an entry the board does not hold.
+// It also tests the notice of a write that closes an entry the body of an open one names.
 func stepContract(t *testing.T, f *cliFixture) {
+	// Of the entries that name ask, one is done already and one names only a longer slug.
+	asked := [][]string{{"upsert-batch", `{"tasks":[{"slug":"ask","title":"Ask","labels":["bug"]},` +
+		`{"slug":"waits","title":"W","labels":["bug"],"body":"Wait for ` + "`ask`" + ` first."},` +
+		`{"slug":"over","title":"O","labels":["bug"],"status":"done","body":"See ask."},` +
+		`{"slug":"longer","title":"L","labels":["bug"],"body":"See ask-again."},` +
+		`{"slug":"builds","title":"B","kind":"task","labels":["bug"],"body":"Build what ask settles."}]}`}}
+	namesAsk := func(t *testing.T, result map[string]any) {
+		t.Helper()
+		want := `"ask" is closed, and the body of each of these open entries still names it: waits, builds. Where a body waits for its answer, write the answer in with "lym board upsert"`
+		if result["notice"] != want {
+			t.Errorf("notice = %v; want %q", result["notice"], want)
+		}
+	}
 	runVerbCases(t, f, []verbCase{
 		{
 			name:  "TestCLIListTasks",
@@ -408,6 +426,10 @@ func stepContract(t *testing.T, f *cliFixture) {
 			args:      []string{"remove", `{"slug":"nonexistent"}`},
 			wantError: "not found",
 		},
+		{name: "set_status_done_names_open_mentions", given: asked, args: []string{"set-status", `{"slug":"ask","status":"done"}`}, check: namesAsk},
+		{name: "upsert_done_names_open_mentions", given: asked, args: []string{"upsert", `{"slug":"ask","status":"done"}`}, check: namesAsk},
+		{name: "remove_names_open_mentions", given: asked, args: []string{"remove", `{"slug":"ask"}`}, check: namesAsk},
+		{name: "merge_names_open_mentions", given: asked, args: []string{"merge", `{"remove_slugs":["ask"],"upsert":{"slug":"longer"}}`}, check: namesAsk},
 	})
 }
 

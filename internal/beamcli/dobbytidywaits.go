@@ -19,6 +19,7 @@ func hubTidyWaits(prime *lymcwd.Location, beam string) func() ([]boardengine.Can
 			return nil, fmt.Errorf("load the board config for the waits between tasks: %w", err)
 		}
 		cfg.RunPaths = hubboard.RunPathsReader(prime)
+		cfg.IsFile = hubboard.PrimeFileReader(prime)
 		return boardengine.New(cfg).CandidateWaits(beam)
 	}
 }

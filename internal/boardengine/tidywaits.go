@@ -13,11 +13,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
 
-// CandidateWait is one wait between two open tasks that share no path, which may be needless.
+// CandidateWait is one wait between two open tasks that name no file in common, which may be needless.
 type CandidateWait struct {
 	// Task is the slug of the waiting task, and Dependency the slug of the task it waits on.
 	Task       string
 	Dependency string
+	// ByDirectory reports that the two tasks' paths overlap on a directory alone; without it they share no path.
+	ByDirectory bool
 	// Fingerprint changes when the title, brief, body or touches of either task does.
 	// A change of either task's waits or status leaves it as it is.
 	Fingerprint string
@@ -25,8 +27,9 @@ type CandidateWait struct {
 
 // CandidateWaits lists, in board order, the waits that could be dropped among the tasks beam drives.
 // The empty beam is the prime.
-// Each is one of `Board.PathFreeLinks` whose waiting task no run holds.
+// Each is one of `Board.LooseLinks` whose waiting task no run holds.
 // Dropping it alone leaves no two open tasks that overlap without a wait between them, direct or through others.
+// The wait's own two tasks may be left so where they overlap on a directory alone.
 func (b *Board) CandidateWaits(beam string) ([]CandidateWait, error) {
 	tasks, err := b.ListTasksFull()
 	if err != nil {
@@ -35,21 +38,21 @@ func (b *Board) CandidateWaits(beam string) ([]CandidateWait, error) {
 	pathsOf := b.expectedPaths()
 	bySlug, edges := tasksBySlug(tasks), newDependencies(tasks).WaitEdges()
 	var candidates []CandidateWait
-	for _, link := range pathFreeLinks(tasks, pathsOf) {
+	for _, link := range looseLinks(tasks, pathsOf, b.isFile) {
 		task := bySlug[link.Task]
 		if IsRunStatus(task.Status) || DrivingBeam(tasks, link.Task) != beam {
 			continue
 		}
 		dropped := maps.Clone(edges)
 		dropped[link.Task] = slices.DeleteFunc(slices.Clone(edges[link.Task]), func(dep string) bool { return dep == link.Dependency })
-		if _, _, found := unorderedOverlap(tasks, edges, dropped, b.vocab, pathsOf); found {
+		if _, _, found := unorderedOverlap(tasks, edges, dropped, []LooseLink{link}, b.vocab, pathsOf, b.isFile); found {
 			continue
 		}
 		fingerprint, err := waitFingerprint(task, bySlug[link.Dependency])
 		if err != nil {
 			return nil, err
 		}
-		candidates = append(candidates, CandidateWait{Task: link.Task, Dependency: link.Dependency, Fingerprint: fingerprint})
+		candidates = append(candidates, CandidateWait{Task: link.Task, Dependency: link.Dependency, ByDirectory: link.ByDirectory, Fingerprint: fingerprint})
 	}
 	return candidates, nil
 }
@@ -68,15 +71,25 @@ func waitFingerprint(task, dependency Task) (string, error) {
 
 // unorderedOverlap returns the first two open tasks that overlap and wait on each other over before but not over after.
 // before and after hold the slugs each entry waits on, and a wait counts in either direction and through other entries.
-func unorderedOverlap(tasks []Task, before, after map[string][]string, vocab Vocabulary, pathsOf func(Task) []string) (one, other string, found bool) {
+// dropped are the links taken out between the two.
+// The two tasks of one that rests on a directory alone are passed over while they still overlap on a directory alone.
+func unorderedOverlap(tasks []Task, before, after map[string][]string, dropped []LooseLink, vocab Vocabulary, pathsOf func(Task) []string, isFile func(string) bool) (one, other string, found bool) {
 	ordered := func(edges map[string][]string, a, b string) bool { return Reaches(edges, a, b) || Reaches(edges, b, a) }
+	mayPart := func(a, b string) bool {
+		return slices.ContainsFunc(dropped, func(link LooseLink) bool {
+			return link.ByDirectory && (link.Task == a && link.Dependency == b || link.Task == b && link.Dependency == a)
+		})
+	}
 	for i, a := range tasks {
 		if !isOpenTask(a) {
 			continue
 		}
 		for _, b := range tasks[i+1:] {
-			if isOpenTask(b) && ordered(before, a.Slug, b.Slug) && !ordered(after, a.Slug, b.Slug) &&
-				ExpectedOverlap(pathsOf(a), pathsOf(b), ModuleLabels(a, vocab), ModuleLabels(b, vocab)).Found() {
+			if !isOpenTask(b) || !ordered(before, a.Slug, b.Slug) || ordered(after, a.Slug, b.Slug) {
+				continue
+			}
+			overlap := overlapSeeingFiles(pathsOf(a), pathsOf(b), ModuleLabels(a, vocab), ModuleLabels(b, vocab), isFile)
+			if overlap.Found() && !(overlap.ByDirectory && mayPart(a.Slug, b.Slug)) {
 				return a.Slug, b.Slug, true
 			}
 		}
@@ -91,9 +104,10 @@ func isTidySession(strandName string) bool {
 }
 
 // checkTidyWaits refuses a net change of the board-tidy agent that adds a wait to a task.
-// It refuses one that drops a wait `Board.PathFreeLinks` does not list.
+// It refuses one that drops a wait `Board.LooseLinks` does not list.
 // It refuses one that leaves two overlapping open tasks with no wait between them.
 // That holds for a dropped wait and for the removal of an open task.
+// The two tasks of a dropped wait that rests on a directory alone may be left so.
 // Every other session passes, and so does every other field.
 func (b *Board) checkTidyWaits(loaded, after []Task) error {
 	if !isTidySession(b.strandName) {
@@ -101,10 +115,11 @@ func (b *Board) checkTidyWaits(loaded, after []Task) error {
 	}
 	const keep = "way forward: leave the task's other waits as they stand, and keep a wait the board refuses to drop"
 	pathsOf := b.expectedPaths()
-	links := pathFreeLinks(loaded, pathsOf)
+	links := looseLinks(loaded, pathsOf, b.isFile)
 	before, kept := tasksBySlug(loaded), tasksBySlug(after)
+	var dropped []LooseLink
 	// A removed task takes its place in every order with it, also one that runs through its project.
-	dropped := slices.ContainsFunc(loaded, func(task Task) bool {
+	taskRemoved := slices.ContainsFunc(loaded, func(task Task) bool {
 		_, held := kept[task.Slug]
 		return !held && isOpenTask(task)
 	})
@@ -122,17 +137,19 @@ func (b *Board) checkTidyWaits(loaded, after []Task) error {
 			if _, held := kept[dep]; !held || slices.Contains(task.DependsOn, dep) {
 				continue
 			}
-			if !slices.ContainsFunc(links, func(link PathFreeLink) bool { return link.Task == task.Slug && link.Dependency == dep }) {
-				return fmt.Errorf("the board-tidy agent %s cannot drop the wait of %q on %q, which is no wait between two open tasks known to share no path; %s",
+			i := slices.IndexFunc(links, func(link LooseLink) bool { return link.Task == task.Slug && link.Dependency == dep })
+			if i < 0 {
+				return fmt.Errorf("the board-tidy agent %s cannot drop the wait of %q on %q, which is no wait between two open tasks known to name no file in common; %s",
 					b.strandName, task.Slug, dep, keep)
 			}
-			dropped = true
+			dropped = append(dropped, links[i])
 		}
 	}
-	if !dropped {
+	if !taskRemoved && len(dropped) == 0 {
 		return nil
 	}
-	if one, other, found := unorderedOverlap(after, newDependencies(loaded).WaitEdges(), newDependencies(after).WaitEdges(), b.vocab, pathsOf); found {
+	// A reader keeps what it first read of a started run, whose paths the write's touches may change.
+	if one, other, found := unorderedOverlap(after, newDependencies(loaded).WaitEdges(), newDependencies(after).WaitEdges(), dropped, b.vocab, b.expectedPaths(), b.isFile); found {
 		return fmt.Errorf("the board-tidy agent %s cannot drop this wait, since it alone orders %q and %q, which overlap; %s", b.strandName, one, other, keep)
 	}
 	return nil
