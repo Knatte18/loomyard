@@ -243,17 +243,17 @@ func boardJSONWithHolds(t *testing.T, tasks []Task, prime string, holds []Hold, 
 	return data
 }
 
-// withForeignWaits returns the board.json data with waits as its foreign_waits, and data itself when waits is empty.
-func withForeignWaits(t *testing.T, data []byte, waits map[string]ForeignEntry) []byte {
+// withBoardMap returns the board.json data with values under the top-level key, and data itself when values is empty.
+func withBoardMap[V any](t *testing.T, data []byte, key string, values map[string]V) []byte {
 	t.Helper()
-	if len(waits) == 0 {
+	if len(values) == 0 {
 		return data
 	}
 	var file map[string]any
 	if err := json.Unmarshal(data, &file); err != nil {
 		t.Fatalf("unmarshal board.json: %v", err)
 	}
-	file["foreign_waits"] = waits
+	file[key] = values
 	data, err := json.Marshal(file)
 	if err != nil {
 		t.Fatalf("marshal board.json: %v", err)
@@ -314,7 +314,9 @@ type replayRow struct {
 	// originForeign, parentForeign and commitForeign are each side's record of other hubs' entries.
 	// wantForeign is held afterwards.
 	originForeign, parentForeign, commitForeign, wantForeign map[string]ForeignEntry
-	wantLost                                                 []fabriclayout.ReplayFinding
+	// originFreed, parentFreed and commitFreed are each side's handle_freed.
+	originFreed, parentFreed, commitFreed map[string]time.Time
+	wantLost                              []fabriclayout.ReplayFinding
 	// wantRefused maps an entry to a substring of its refusal reason.
 	wantRefused map[string]string
 	// wantEntries maps a slug to the title the board holds afterwards, "" meaning the entry is absent.
@@ -356,6 +358,21 @@ func TestFabricReplay(t *testing.T) {
 	monthly := func(task *Task) { task.Recur = RecurMonthly }
 	filesBugs := func(task *Task) { task.RecurType = "bug" }
 	bugChore := []Task{replayEntry("a", asNote, weekly, withLabels(ChoreType), filesBugs)}
+	longFree := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	justFreed := entryTime(time.Now().Add(-time.Hour))
+	// storedFreed returns the free times the board file in dir holds.
+	storedFreed := func(t *testing.T, dir string) map[string]time.Time {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, boardFile))
+		if err != nil {
+			t.Fatalf("ReadFile(%s) = %v; want nil", boardFile, err)
+		}
+		var file storeFile
+		if err := json.Unmarshal(data, &file); err != nil {
+			t.Fatalf("unmarshal %s: %v", boardFile, err)
+		}
+		return file.HandleFreed
+	}
 	rows := []replayRow{
 		{
 			name:        "AClearedRecurReplayedOntoNewLabelsLeavesTheNoteItsFormerType",
@@ -807,6 +824,56 @@ func TestFabricReplay(t *testing.T) {
 				if got["b"].Handle != "T2" || got["c"].Handle != "T8" || got["d"].Handle != "T7" {
 					t.Errorf("handles b %q, c %q, d %q; want origin's T2 kept, T7 kept as origin never gave it out, and c on the next, T8",
 						got["b"].Handle, got["c"].Handle, got["d"].Handle)
+				}
+			},
+		},
+		{
+			name:        "AnAddedEntryKeepsAFreedNumberOnlyWhereOriginCanGiveItOut",
+			base:        []Task{replayEntry("a", withHandle("T1"))},
+			origin:      []Task{replayEntry("a", withHandle("T1")), replayEntry("b", withHandle("T2"))},
+			parent:      []Task{replayEntry("a", withHandle("T1"))},
+			commit:      []Task{replayEntry("a", withHandle("T1")), replayEntry("c", withHandle("T2")), replayEntry("d", withHandle("T3")), replayEntry("e", withHandle("T4"))},
+			originFreed: map[string]time.Time{"T3": longFree, "T4": justFreed},
+			parentFreed: map[string]time.Time{"T2": longFree, "T3": longFree, "T4": longFree},
+			wantEntries: map[string]string{"a": "a", "b": "b", "c": "c", "d": "d", "e": "e"},
+			check: func(t *testing.T, dir string, got map[string]Task) {
+				if got["b"].Handle != "T2" || got["c"].Handle != "T5" || got["d"].Handle != "T3" || got["e"].Handle != "T6" {
+					t.Errorf("handles b %q, c %q, d %q, e %q; want T2, T5, T3, T6: origin holds T2 and freed T4 within the day",
+						got["b"].Handle, got["c"].Handle, got["d"].Handle, got["e"].Handle)
+				}
+				if freed := storedFreed(t, dir); len(freed) != 1 || !freed["T4"].Equal(justFreed) {
+					t.Errorf("handle_freed = %v; want T4 alone, at origin's time %v", freed, justFreed)
+				}
+			},
+		},
+		{
+			name:        "ANumberTheLocalSideFreedStaysWithTheEntryOriginGaveItTo",
+			base:        []Task{replayEntry("a", withHandle("T1")), replayEntry("t", withHandle("T2"))},
+			origin:      []Task{replayEntry("a", withHandle("T1")), replayEntry("b", withHandle("T2"))},
+			parent:      []Task{replayEntry("a", withHandle("T1")), replayEntry("t", withHandle("T2"))},
+			commit:      []Task{replayEntry("a", withHandle("T1")), replayEntry("n", withHandle("T3"))},
+			commitFreed: map[string]time.Time{"T2": justFreed},
+			wantEntries: map[string]string{"a": "a", "b": "b", "n": "n", "t": ""},
+			check: func(t *testing.T, dir string, got map[string]Task) {
+				if got["b"].Handle != "T2" || got["n"].Handle != "T3" {
+					t.Errorf("handles b %q, n %q; want T2, T3", got["b"].Handle, got["n"].Handle)
+				}
+				if freed := storedFreed(t, dir); len(freed) != 0 {
+					t.Errorf("handle_freed = %v; want none, since an entry holds T2", freed)
+				}
+			},
+		},
+		{
+			name:        "TheTimeARemovalFreedANumberSurvives",
+			base:        []Task{replayEntry("a", withHandle("T1")), replayEntry("t", withHandle("T2")), replayEntry("c", withHandle("T3"))},
+			origin:      []Task{replayEntry("a", withTitle("A"), withHandle("T1")), replayEntry("t", withHandle("T2")), replayEntry("c", withHandle("T3"))},
+			parent:      []Task{replayEntry("a", withHandle("T1")), replayEntry("t", withHandle("T2")), replayEntry("c", withHandle("T3"))},
+			commit:      []Task{replayEntry("a", withHandle("T1")), replayEntry("c", withHandle("T3"))},
+			commitFreed: map[string]time.Time{"T2": justFreed},
+			wantEntries: map[string]string{"a": "A", "t": "", "c": "c"},
+			check: func(t *testing.T, dir string, _ map[string]Task) {
+				if freed := storedFreed(t, dir); len(freed) != 1 || !freed["T2"].Equal(justFreed) {
+					t.Errorf("handle_freed = %v; want T2 at the commit's time %v", freed, justFreed)
 				}
 			},
 		},
@@ -1634,7 +1701,10 @@ func TestFabricReplay(t *testing.T) {
 					t.Fatalf("WriteFile(%q) = %v; want nil", configFile, err)
 				}
 			}
-			originBoard := withForeignWaits(t, boardJSONWithHolds(t, tt.origin, tt.originPrime, tt.originHolds, tt.originMachines), tt.originForeign)
+			withMaps := func(data []byte, foreign map[string]ForeignEntry, freed map[string]time.Time) []byte {
+				return withBoardMap(t, withBoardMap(t, data, "foreign_waits", foreign), "handle_freed", freed)
+			}
+			originBoard := withMaps(boardJSONWithHolds(t, tt.origin, tt.originPrime, tt.originHolds, tt.originMachines), tt.originForeign, tt.originFreed)
 			if err := os.WriteFile(filepath.Join(dir, "board.json"), originBoard, 0o644); err != nil {
 				t.Fatalf("WriteFile(board.json) = %v; want nil", err)
 			}
@@ -1650,8 +1720,8 @@ func TestFabricReplay(t *testing.T) {
 			boardFileSides := fabriclayout.ReplayFile{
 				Path:   boardFile,
 				Base:   boardJSONWithHolds(t, tt.base, tt.basePrime, tt.baseHolds, tt.baseMachines),
-				Before: withForeignWaits(t, boardJSONWithHolds(t, tt.parent, tt.parentPrime, tt.parentHolds, tt.parentMachines), tt.parentForeign),
-				After:  withForeignWaits(t, boardJSONWithHolds(t, tt.commit, tt.commitPrime, tt.commitHolds, tt.commitMachines), tt.commitForeign),
+				Before: withMaps(boardJSONWithHolds(t, tt.parent, tt.parentPrime, tt.parentHolds, tt.parentMachines), tt.parentForeign, tt.parentFreed),
+				After:  withMaps(boardJSONWithHolds(t, tt.commit, tt.commitPrime, tt.commitHolds, tt.commitMachines), tt.commitForeign, tt.commitFreed),
 			}
 			result, err := FabricReplay{}.Apply(fabriclayout.ReplayRequest{
 				Dir:   dir,

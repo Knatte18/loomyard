@@ -171,12 +171,12 @@
 //
 // # Handles
 //
-// Every entry carries a handle, a letter and a number such as T4, B2 or E7, stored in board.json as the handle key.
+// Every entry carries a handle only the board assigns, a letter and a number such as T4, B2 or E7.
 // The letter is T for a task, P for a project, A for an action, and for a note the upper-cased first of its type label.
 // LoadConfig refuses type labels that do not begin with a letter, whose letter is T, P or A, or that share a first one.
-// The board alone assigns handles, and an upsert payload carrying one is refused.
-// A number is given out once: handle_marks holds each letter's highest, and a promote or a type change takes the next.
-// The handles a promote, type change or merge replaces stay in the entry's former_handles, and Board.GetTask reads them.
+// A new handle takes the lowest number that no entry holds and that has been free for a day, else one above handle_marks.
+// handle_freed holds when each free number up to the mark became free; one with no time counts from the next write.
+// A handle a promote, type change or merge replaces stays in former_handles and leads to its entry until given out again.
 // A handle is not scope: the run lock and the revised date ignore it.
 // Every Board and Store method that takes a selector takes a Handle beside a slug and a numeric id.
 //
@@ -986,7 +986,7 @@
 // A link the replay adds to a dossier whose report origin no longer stores is dropped and reported lost.
 // The promotion, park, task-creation, dossier link and raddle store rules run only on a direct write.
 // The one exception is the release of a raddle-filed draft whose park the replay leaves lifted.
-// An added entry takes the next id of origin's board.json, and keeps only the local handles origin never gave out.
+// An added entry takes the next id of origin's board.json, and keeps only the local handles origin can give out.
 // A decision record the commit writes for an entry origin does not hold is reported lost and not written.
 // A path of any other shape is refused.
 // The commit's `store.json` may record as filed an entry whose add the replay refused or lost.

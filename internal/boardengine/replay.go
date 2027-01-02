@@ -509,8 +509,9 @@ func (r *replayRun) changeRegistry() {
 // an add also meets the slug rule, and a removal or a change of a project's kind the project rule.
 // So is a later change that depends on an entry a refused change added.
 // The rest of the commit still lands.
-// An added entry keeps each handle and former handle that origin's board never gave out.
-// It takes a new handle in place of one origin gave out.
+// An added entry keeps each handle and former handle that origin's board can give to a new entry.
+// It takes a new handle in place of any other.
+// The time the commit records for a handle that became free lands too, unless origin records a later one.
 // A changed entry keeps origin's handle unless its letter changed.
 // A removed entry's handles, as origin holds them, pass to the entry the commit merged it into or renamed it to.
 // The commit's holds and machine registry replay too.
@@ -707,6 +708,9 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 	if run.applied {
 		// The merge of two machines' changes can meet checks that neither side's write met.
 		startPolishRounds(run.origin, store.tasks, time.Now())
+		if err := store.takeFreedTimes(parentJSON, commitJSON); err != nil {
+			return fabriclayout.ReplayResult{}, err
+		}
 		store.assignHandles()
 		if err := store.Save(); err != nil {
 			return fabriclayout.ReplayResult{}, fmt.Errorf("save store: %w", err)
@@ -750,7 +754,7 @@ func (r *replayRun) refusedDependency(entry Task) (string, bool) {
 }
 
 // addEntry appends commit's entry with a fresh id when origin holds no entry of its slug.
-// The entry comes without its handle and former handles that origin's board may have given out.
+// The entry comes without the handle and former handles that origin's board cannot give to a new entry.
 // An entry whose slug breaks the rules for a stored slug is reported refused.
 // Where origin holds one, each field commit's entry carries differently is reported lost.
 // The outsider mark is no loss, since it is sticky and the commit's entry sets it on origin's.
@@ -771,10 +775,10 @@ func (r *replayRun) addEntry(commit Task) {
 	}
 	incoming := cloneTasks([]Task{commit})[0]
 	incoming.ID = r.store.nextID()
-	if r.store.gaveOut(incoming.Handle) {
+	if !r.store.canGiveOut(incoming.Handle) {
 		incoming.Handle = ""
 	}
-	incoming.FormerHandles = slices.DeleteFunc(incoming.FormerHandles, r.store.gaveOut)
+	incoming.FormerHandles = slices.DeleteFunc(incoming.FormerHandles, func(former string) bool { return !r.store.canGiveOut(former) })
 	incoming.Labels, incoming.Issues, incoming.DependsOn = orEmpty(incoming.Labels), orEmpty(incoming.Issues), orEmpty(incoming.DependsOn)
 	if dep, refused := r.refusedDependency(incoming); refused {
 		r.refusedAdds[incoming.Slug] = true

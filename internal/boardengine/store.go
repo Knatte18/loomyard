@@ -49,7 +49,8 @@ const (
 // Machines is the machine registry and Holds the adopt holds, each omitted while empty.
 // ForeignWaits records the other hubs' entries this board's entries wait on, as the reads of those boards found them.
 // It is keyed by depends_on value and omitted while empty.
-// HandleMarks is the highest handle number ever given out, by letter, so a removed entry's number stays retired.
+// HandleMarks is the number, by letter, above which every handle number can be given out at once.
+// HandleFreed is when each handle up to its letter's mark that no entry holds became free.
 // Unknown holds the top-level keys this binary does not know, written back after the known ones in key order.
 type storeFile struct {
 	Version      int                        `json:"version"`
@@ -59,6 +60,7 @@ type storeFile struct {
 	Holds        []Hold                     `json:"holds,omitempty"`
 	ForeignWaits map[string]ForeignEntry    `json:"foreign_waits,omitempty"`
 	HandleMarks  map[string]int             `json:"handle_marks,omitempty"`
+	HandleFreed  map[string]time.Time       `json:"handle_freed,omitempty"`
 	Unknown      map[string]json.RawMessage `json:"-"`
 }
 
@@ -112,8 +114,10 @@ type Store struct {
 	machines Registry
 	// holds is the board.json adopt holds, kept and written back unchanged.
 	holds []Hold
-	// handleMarks is the highest handle number ever given out, by upper-case letter.
+	// handleMarks is the board.json handle_marks, by upper-case letter.
 	handleMarks map[string]int
+	// handleFreed is the board.json handle_freed, by handle.
+	handleFreed map[string]time.Time
 	// unknown is the top-level keys of board.json this binary does not know, kept raw and written back by Save.
 	unknown  map[string]json.RawMessage
 	boardDir string
@@ -129,6 +133,7 @@ type Store struct {
 	// It can also hold this machine's unread marks.
 	foreign ForeignRecord
 	// now returns the time a listing reads the chores' next filings as of, and at which a status write ends a project.
+	// A handle becomes free, and its wait is judged, at that time too.
 	now func() time.Time
 	// bodyGiven holds the slugs of the entries a payload patched with a body since the last Load.
 	bodyGiven map[string]bool
@@ -154,7 +159,7 @@ func (s *Store) Load() error {
 	s.primeOwner = ""
 	s.machines = nil
 	s.holds = nil
-	s.handleMarks = nil
+	s.handleMarks, s.handleFreed = nil, nil
 	s.foreign = ForeignRecord{}
 	s.unknown = nil
 	s.bodyGiven = nil
@@ -186,7 +191,7 @@ func (s *Store) Load() error {
 			entries, unknown = file.Entries, file.Unknown
 			primeOwner = file.PrimeOwner
 			machines, holds = file.Machines, file.Holds
-			s.handleMarks = file.HandleMarks
+			s.handleMarks, s.handleFreed = file.HandleMarks, file.HandleFreed
 			s.foreign = ForeignRecord{Entries: file.ForeignWaits}
 		}
 	}
@@ -279,6 +284,7 @@ func (s *Store) Save() error {
 		Holds:        s.holds,
 		ForeignWaits: s.foreign.stored(),
 		HandleMarks:  s.handleMarks,
+		HandleFreed:  s.handleFreed,
 		Unknown:      s.unknown,
 	})
 }

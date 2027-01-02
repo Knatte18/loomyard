@@ -179,7 +179,7 @@ requiring a git repo.
 		Long: `Can be used to move an idea or observation on the board into work that a run can take on.
 
 A task is returned unchanged, and nothing is written.
-The promoted entry drops the note's priority and takes a new T handle; "lym board get" still finds it by the old one.
+The promoted entry drops the note's priority and takes a new T handle; "lym board get" finds it by the old one until that is given out again, a day later at the earliest.
 --account is judged as an upsert's "account" is; without it the task keeps the note's own.
 The task keeps the note's own depends_on, and a "depends_on" in the payload replaces it.
 A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe
@@ -759,7 +759,7 @@ Examples:
 		Short:       "remove a task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to drop an entry filed by mistake or no longer wanted.
-Errors if the task is not found. No other entry ever gets its handle. The "notice" lists the open entries whose body names it.
+Errors if the task is not found. A new entry can get its handle a day later. The "notice" lists the open entries whose body names it.
 Removing a project is refused while a member not done names it, naming each; upsert kind changes are judged alike.
 A project removed before it landed stays in its waiters' depends_on, and they start only once set-deps takes it out.
 
@@ -797,7 +797,7 @@ Examples:
 		Short:       "fetch a single task, or its body or decision record alone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to read an entry in full before acting on it, or to take its body out to edit as a file.
-The result is the envelope {"task": {...}}, and {"task":null} if not found (not an error). A handle the entry held before finds it too, and a "notice" names its present one.
+The result is the envelope {"task": {...}}, and {"task":null} if not found (not an error). A handle the entry held before finds it too until it is given out again, and a "notice" names its present one.
 A task's "owner_machine" is the machine that owns it: the owner it reads as through its beam, or through root.
 A chore also has "recur_text", its line, and "recur_next", its next filing (RFC 3339), if it will file one.
 A project's envelope also carries "members", the entries whose project is this one, in README order:

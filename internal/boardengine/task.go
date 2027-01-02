@@ -28,6 +28,7 @@ type Task struct {
 	// It stays empty until a load or write of the board assigns it.
 	Handle string `json:"handle,omitempty"`
 	// FormerHandles are the handles that led to the entry before a promote, a type change or a merge, oldest first.
+	// One that another entry holds now is not among them.
 	// Only the board writes them, and a payload naming the key is refused as an unknown field.
 	FormerHandles []string `json:"former_handles,omitempty"`
 	Slug          string   `json:"slug"`
