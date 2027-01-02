@@ -177,15 +177,19 @@ type Task struct {
 	// MotifReason is the stated reason a bug or enhancement task runs the motif recipe, empty when none is stated.
 	// A bug or enhancement task on that recipe needs one, and no run's agent sets, changes or clears it.
 	MotifReason string `json:"motif_reason,omitempty"`
-	// Recur is the period a recurring note files a task for: RecurDaily, RecurWeekly or RecurMonthly; empty for none.
-	// Only a note carries it.
+	// Recur is how often a recurring note acts: RecurDaily, RecurWeekly, RecurMonthly, or an interval such as `36h`.
+	// It is empty for a note that does not recur, and only a note carries it.
 	Recur string `json:"recur,omitempty"`
-	// RecurFiled is the key of the last period a task was filed for from the recurring note, empty before the first.
-	// Only the write that files that task stamps it, and a payload naming it is refused as an unknown field.
+	// RecurKind is what a recurring note does when it is due: RecurMail, or empty for one that files a task.
+	RecurKind string `json:"recur_kind,omitempty"`
+	// RecurTo is the full name of the strand a note of kind RecurMail mails, empty for the orch that serves the note.
+	RecurTo string `json:"recur_to,omitempty"`
+	// RecurFiled is the key of the last task filed or mail sent from the recurring note, empty before the first.
+	// Only the write that files or records it stamps it, and a payload naming it is refused as an unknown field.
 	RecurFiled string `json:"recur_filed,omitempty"`
-	// RecurFiledAt is when the last task was filed from the recurring note, in whole UTC seconds.
+	// RecurFiledAt is when the last task was filed or mail sent from the recurring note, in whole UTC seconds.
 	// It is zero before the first, and for a note whose last task a build that stored no time filed.
-	// Only the write that files that task stamps it, and a payload naming it is refused as an unknown field.
+	// Only the write that files or records it stamps it, and a payload naming it is refused as an unknown field.
 	RecurFiledAt time.Time `json:"recur_filed_at,omitzero"`
 	// RecurAt is the day and clock time within Recur's period the task is filed at, empty for the period's first check.
 	// It reads `06:00` for a daily note, `Monday 06:00` for a weekly one and `15 06:00` for a monthly one.
@@ -382,8 +386,8 @@ func CheckAccount(value string) error {
 // A park's reason, a note's triage skip reason and a motif reason are stored trimmed.
 // Touches are stored cleaned, each once, and a malformed path is refused; so are the dossiers it names.
 // An entry that is not a note holds no triage skip.
-// One that does not recur holds no filing time and no record of a filing.
-// A filing time that reads is stored in one form.
+// One that does not recur holds no filing time, kind, receiver or record of a filing.
+// An interval and a filing time that read are stored in one form each.
 // The owner, beam color and root-driven mark are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
@@ -427,6 +431,13 @@ func normalizeTask(t *Task) error {
 	if t.Recur == "" {
 		t.RecurFiled, t.RecurFiledAt = "", time.Time{}
 		t.RecurAt, t.RecurSet = "", time.Time{}
+		t.RecurKind, t.RecurTo = "", ""
+	}
+	if t.RecurKind == RecurTask {
+		t.RecurKind = ""
+	}
+	if interval, reads := parseRecurInterval(t.Recur); reads {
+		t.Recur = recurIntervalText(interval)
 	}
 	if at, reads := parseRecurAt(t.Recur, t.RecurAt); reads {
 		t.RecurAt = at.text(t.Recur)

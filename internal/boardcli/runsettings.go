@@ -36,7 +36,7 @@ type entrySettingsChecks struct {
 
 // prepareEntrySettings validates the run_settings, profile and account of one task payload before the store write.
 // It replaces run_settings with its validated form and account with its text, so the board stores those.
-// A payload with none of the three fields passes untouched.
+// A payload with none of the three fields stays as it is.
 // run_settings is an object of module name to keys, or null.
 // profile is empty or the name of a run profile of the hub, and account is text or a whole number in an account form.
 // A changed account letter the hub lacks is refused,
@@ -44,12 +44,14 @@ type entrySettingsChecks struct {
 // A change of the stored values from a session that may not make it is refused.
 // That check reads outside the board's write lock: it guards a mistaken write, not a determined one.
 // It returns a notice for a change that a run holding the entry takes up only later.
+// A chore's interval too short to be kept gets one too.
 func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandName string, checks entrySettingsChecks) (string, error) {
 	settingsValue, settingsPresent := fields["run_settings"]
 	profileValue, profilePresent := fields["profile"]
 	accountValue, accountPresent := fields["account"]
+	intervalNotice := boardengine.ShortIntervalNotice(fields)
 	if !settingsPresent && !profilePresent && !accountPresent {
-		return "", nil
+		return intervalNotice, nil
 	}
 	var validated map[string]any
 	if settingsPresent {
@@ -101,7 +103,7 @@ func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandNam
 	settingsChanged := runSettingsChanged || (profilePresent && profile != stored.Profile)
 	accountChanged := accountPresent && account != stored.Account
 	if !settingsChanged && !accountChanged {
-		return "", nil
+		return intervalNotice, nil
 	}
 	var profileAlone *profileWrite
 	if !runSettingsChanged && !accountChanged {
@@ -123,7 +125,7 @@ func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandNam
 	if accountChanged && running {
 		accountNotice = fmt.Sprintf("the account change of %q reaches the running pair at its next fresh Claude launch; a running session keeps its account, and a resume stays on the registered account recorded for its session; a pair pinned with `lym claude account set <letter>` keeps its pin until `lym claude account set auto` is run in the anchored directory of the pair's worktree", slug)
 	}
-	return joinNotices(settingsNotice, accountNotice), nil
+	return joinNotices(settingsNotice, accountNotice, intervalNotice), nil
 }
 
 // accountText returns a payload's account value as the board stores it, as text.

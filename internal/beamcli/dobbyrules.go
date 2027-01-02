@@ -18,7 +18,7 @@ type noteFacts struct {
 }
 
 // noteTriaged reports whether the triage covers the entry, which it does for an open note that does not recur.
-// A recurring note's work is the tasks it files.
+// A recurring note's work is the tasks it files or the mail it sends.
 func noteTriaged(f noteFacts) bool {
 	return f.kind == boardengine.KindNote && !boardengine.IsDoneStatus(f.status) && f.recur == ""
 }

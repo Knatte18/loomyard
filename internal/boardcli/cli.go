@@ -548,7 +548,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, dossiers?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, recur_kind?, recur_to?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, dossiers?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to add work or an idea to the board, or change an entry.
@@ -574,7 +574,7 @@ Fields:
   "order", "issues" array — a project's member slugs, hub issues
   "lane"      string — "fast" starts its tasks first; "" clears
   "parked", "triage_skip", "motif_reason" string — a reason; "" clears
-  "recur", "recur_at" string — daily, weekly or monthly, at "Monday 06:00"; "" clears
+  "recur", "recur_at", "recur_kind", "recur_to" — a chore: lym board policy notes
   "script", "holds" — an action's script and held slugs
   "budget", "end_pull_request", "evaluation", "goal_need" — lym board policy goal
 
@@ -799,7 +799,7 @@ Examples:
 		Long: `Can be used to read an entry in full before acting on it, or to take its body out to edit as a file.
 The result is the envelope {"task": {...}}, and {"task":null} if not found (not an error). A handle the entry held before finds it too until it is given out again, and a "notice" names its present one.
 A task's "owner_machine" is the machine that owns it: the owner it reads as through its beam, or through root.
-A chore also has "recur_text", its line, and "recur_next", its next filing (RFC 3339), if it will file one.
+A chore also has "recur_text", its line, and "recur_next", when it next files a task or sends its mail (RFC 3339), if it will.
 A project's envelope also carries "members", the entries whose project is this one, in README order:
 "open" holds those not done and "done" the done ones, each member as its handle, slug, kind and status.
 --body writes nothing for an empty body, and errors for an absent target: there is no task:null to print.

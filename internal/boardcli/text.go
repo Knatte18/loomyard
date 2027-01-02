@@ -39,7 +39,7 @@ const choresHeading = "chores:"
 // An entry under its own park then ends with "parked:" and the park's reason.
 // An entry under its project's park ends with "parked by" and the project's slug instead.
 // An action's line ends with "script" and the name of its script.
-// The line of a task a chore filed ends with "from chore" and the chore's slug, and a chore's with when it files.
+// The line of a task a chore filed ends with "from chore" and the chore's slug, and a chore's with what it does and when.
 // The Sketches follow the other entries, in the order given, under a sketches: line.
 // The chores come last, in the order given, under a chores: line.
 // The priority column holds high or low and is blank for a normal entry.

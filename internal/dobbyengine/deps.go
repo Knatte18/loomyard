@@ -300,6 +300,8 @@ type Deps struct {
 	// It is set on the prime's dobby alone.
 	// A nil FileRecurring files none.
 	FileRecurring func(now time.Time) (filed []string, refused []boardengine.RefusedFiling, err error)
+	// Reminders are the seams of the reminders chores send by mail, set beside FileRecurring.
+	Reminders ReminderDeps
 	// Goals are the seams of the approved goals, set on every dobby.
 	Goals GoalDeps
 	// Triage are the seams of the covered-note triage, set on every dobby.

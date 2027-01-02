@@ -47,7 +47,7 @@ type boardRow struct {
 type boardState struct {
 	// Word is the state the filter and the colour go by.
 	Word string
-	// Text is what the row shows of it: the word, or when a chore files next.
+	// Text is what the row shows of it: the word, or when a chore files a task or sends its mail next.
 	Text string
 	// Row is the recipe row a run stands at, and URL the page of that run, empty where there is none.
 	Row, URL string
@@ -178,7 +178,7 @@ func (c boardContext) detail(e boardengine.ViewEntry) (boardDetail, error) {
 		{"slug", e.Slug}, {"labels", strings.Join(slices.Concat(e.Types, e.Areas), ", ")}, {"priority", e.Priority},
 		{"status", status}, {"at", e.At}, {"parked", parkText(e)},
 		{"script", e.Script}, {"last run", e.Settled}, {"waited on by", strings.Join(e.WaitedOnBy, ", ")},
-		{"recipe", e.Recipe}, {"profile", e.Profile}, {"files", e.Recurrence}, {"chore", e.Chore},
+		{"recipe", e.Recipe}, {"profile", e.Profile}, {"recurs", e.Recurrence}, {"chore", e.Chore},
 		{"owner", e.Owner}, {"account", e.Account},
 		{"waits on", strings.Join(e.WaitsOn, ", ")}, {"depends on", strings.Join(e.DependsOn, ", ")}, {"beam", e.ParentBeam},
 		{"age", boardengine.FormatAge(parseStamp(e.Created), c.request.Now)}, {"created", e.Created}, {"revised", e.Revised},

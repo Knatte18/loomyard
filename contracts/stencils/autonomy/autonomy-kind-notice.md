@@ -23,3 +23,5 @@ A `[dobby action]` line about a released action that never starts names what hol
 mend it as the line says, since nothing goes on by itself.
 A line about a chore that could not file its task names why, and the dobby files the task once that cause is gone.
 Mend only a cause that does not end by itself, such as a missing motif reason, and leave a project held by a run alone.
+A line about a chore whose reminder had no receiver asks for no step while that strand is only down for a time.
+Where the strand is gone for good, name the chore in your next report to the operator, who picks another receiver.

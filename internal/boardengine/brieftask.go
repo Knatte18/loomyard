@@ -54,7 +54,7 @@ type BriefTask struct {
 	TriageSkip string `json:"triage_skip,omitempty"`
 	// GoalNeed says whether the goal a note stands under is reached without its work; empty for no mark.
 	GoalNeed string `json:"goal_need,omitempty"`
-	// Recur is the period a recurring note files a task for; empty for every other entry.
+	// Recur is the period or interval at which a recurring note files a task or sends mail; empty for every other entry.
 	Recur string `json:"recur,omitempty"`
 	// RecurText is the text of that note's Recurrence; empty for every other entry.
 	RecurText string `json:"recur_text,omitempty"`

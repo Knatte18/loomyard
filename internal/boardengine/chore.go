@@ -8,13 +8,13 @@ import (
 )
 
 // ChoreType is the built-in type label of a chore:
-// a note that files a released task each period its recur field names.
+// a note that files a released task, or sends itself as mail, each period or interval its recur field names.
 // A note with recur is a chore, and a chore always has a recur.
 // Every board's vocabulary carries it, and its handle letter is C.
 const ChoreType = "chore"
 
 // choreTypeDescription is the description of the built-in chore type label when `board.yaml` does not list it.
-const choreTypeDescription = "a note that files a released task each day, week or month; a note given recur becomes one by itself, and the type it had goes to its tasks"
+const choreTypeDescription = "a note that files a released task, or mails a reminder, each day, week, month or interval such as 2h; a note given recur becomes one by itself, and the type it had goes to its tasks"
 
 // The board.json keys of Task.RecurType and Task.Chore.
 const (
@@ -106,8 +106,8 @@ func checkChoreLabel(t Task) error {
 	case t.Kind != KindNote:
 		return fmt.Errorf("%s %q carries the %s type label, and a chore never runs, so it stays a note; way forward: replace the label with another type label", t.Kind, t.Slug, ChoreType)
 	case t.Recur == "":
-		return fmt.Errorf("note %q carries the %s type label and no %s, and a chore files a task each period; way forward: set %q to daily, weekly or monthly, or replace the label with another type label",
-			t.Slug, ChoreType, recurKey, recurKey)
+		return fmt.Errorf("note %q carries the %s type label and no %s, and a chore acts by its %s; way forward: set %q to %s, or replace the label with another type label",
+			t.Slug, ChoreType, recurKey, recurKey, recurKey, recurForms)
 	}
 	return nil
 }

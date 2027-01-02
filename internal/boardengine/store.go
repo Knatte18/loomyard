@@ -132,7 +132,7 @@ type Store struct {
 	// foreign is the board.json record of the other hubs' entries that the board's entries wait on.
 	// It can also hold this machine's unread marks.
 	foreign ForeignRecord
-	// now returns the time a listing reads the chores' next filings as of, and at which a status write ends a project.
+	// now returns the time a listing reads when the chores next act as of, and at which a status write ends a project.
 	// A handle becomes free, and its wait is judged, at that time too.
 	now func() time.Time
 	// bodyGiven holds the slugs of the entries a payload patched with a body since the last Load.

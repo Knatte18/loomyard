@@ -1,5 +1,5 @@
-// recurschedule.go decides when a chore files its tasks.
-// It reads the day and clock time a chore names, and gives the period it owes a task for, its next filing and its line.
+// recurschedule.go decides when a chore files a task or sends its mail.
+// It reads the day and clock time a chore names, and gives what it owes, when it next acts and its line.
 
 package boardengine
 
@@ -19,7 +19,7 @@ const (
 	recurClockLayout = "15:04"
 )
 
-// recurTime is the day and local clock time a chore files at within its period.
+// recurTime is the day and local clock time a chore acts at within its period.
 // Weekday counts for a weekly chore alone, and day, a day of the month, for a monthly one alone.
 type recurTime struct {
 	weekday      time.Weekday
@@ -145,7 +145,7 @@ func recurKeyStart(key string) (string, time.Time, bool) {
 // A filing under another recur counts for the period its time falls in, read in location.
 func lastRecurPeriodStart(chore Task, location *time.Location) (time.Time, bool) {
 	period, start, known := recurKeyStart(chore.RecurFiled)
-	if !known || period == chore.Recur {
+	if period == chore.Recur || (!known && chore.RecurFiledAt.IsZero()) {
 		return start, known
 	}
 	if !chore.RecurFiledAt.IsZero() {
@@ -154,19 +154,25 @@ func lastRecurPeriodStart(chore Task, location *time.Location) (time.Time, bool)
 	return recurPeriodStart(chore.Recur, start), true
 }
 
-// recurClock returns now as chore reads it: in now's own location when chore names a filing time, and in UTC otherwise.
+// recurClock returns now as chore reads it.
+// That is in now's own location when chore names a filing time or an interval, and in UTC otherwise.
 func recurClock(chore Task, now time.Time) time.Time {
-	if chore.RecurAt == "" {
-		return now.UTC()
+	if _, interval := parseRecurInterval(chore.Recur); interval || chore.RecurAt != "" {
+		return now
 	}
-	return now
+	return now.UTC()
 }
 
-// recurOwed returns the key of the period chore owes a task for at now, and whether it owes one.
+// recurOwed returns the key of the task or mail chore owes at now, and whether it owes one.
+// A chore with an interval owes one once the interval has passed since its last filing, and before its first.
 // A chore with no filing time owes the period that holds now.
 // One with a filing time owes the period of the last such time that is not after now.
 // A time from before that filing time was set owes nothing, and neither does a period up to the last one with a task.
 func recurOwed(chore Task, now time.Time) (string, bool) {
+	if interval, reads := parseRecurInterval(chore.Recur); reads {
+		owed := chore.RecurFiledAt.IsZero() || !now.Before(chore.RecurFiledAt.Add(interval))
+		return recurIntervalKey(now), owed
+	}
 	now = recurClock(chore, now)
 	start := recurPeriodStart(chore.Recur, now)
 	if start.IsZero() {
@@ -190,12 +196,15 @@ func recurOwed(chore Task, now time.Time) (string, bool) {
 	return recurPeriodKey(chore.Recur, start), true
 }
 
-// nextRecurFiling returns when chore files its next task, now when it owes one already.
+// nextRecurFiling returns when chore files its next task or sends its next mail, now when it owes one already.
 // It returns the zero time for a recur or a filing time this build cannot read.
 func nextRecurFiling(chore Task, now time.Time) time.Time {
 	now = recurClock(chore, now)
 	if _, owed := recurOwed(chore, now); owed {
 		return now
+	}
+	if interval, reads := parseRecurInterval(chore.Recur); reads {
+		return chore.RecurFiledAt.Add(interval).In(now.Location())
 	}
 	start := recurPeriodStart(chore.Recur, now)
 	at, reads := parseRecurAt(chore.Recur, chore.RecurAt)
@@ -215,52 +224,67 @@ func nextRecurFiling(chore Task, now time.Time) time.Time {
 	}
 }
 
-// Recurrence is when a chore files its tasks, as a reader of the board sees it.
+// Recurrence is when a chore files its tasks or sends its mail, as a reader of the board sees it.
 type Recurrence struct {
-	// Text is the chore's line, with its period, its filing time, its last filing and its next.
-	// An example is `weekly on Monday 06:00, last 2026-12-26, next 2026-12-28 06:00`.
+	// Text is the chore's line: whether it files a task or mails whom, its period or interval, its last time and its next.
+	// An example is `task, weekly on Monday 06:00, last 2026-12-26, next 2026-12-28 06:00`.
 	Text string
 	// NextText is the part of Text after `next`: a date, none and why, or unknown.
-	// The date has a clock time for a chore that names one.
+	// The date has a clock time for a chore that names one and for one with an interval.
 	NextText string
-	// Next is when it files its next task.
-	// It is zero while something keeps it from filing, and for a recur or filing time this build cannot read.
+	// Next is when it next acts.
+	// It is zero while something keeps it from that, and for a recur or filing time this build cannot read.
 	Next time.Time
 }
 
+// recurPeriodText returns how often chore acts as its line says it, with the filing time it names.
+func recurPeriodText(chore Task) string {
+	_, interval := parseRecurInterval(chore.Recur)
+	switch {
+	case interval:
+		return "every " + chore.Recur
+	case chore.RecurAt == "":
+		return chore.Recur
+	case chore.Recur == RecurDaily:
+		return chore.Recur + " at " + chore.RecurAt
+	case chore.Recur == RecurMonthly:
+		return chore.Recur + " on day " + chore.RecurAt
+	}
+	return chore.Recur + " on " + chore.RecurAt
+}
+
+// recurLastText returns the last time chore acted as its line says it, in location.
+// A time the board never stored is named by its key.
+func recurLastText(chore Task, location *time.Location) string {
+	switch {
+	case !chore.RecurFiledAt.IsZero():
+		layout := recurDateLayout
+		if _, interval := parseRecurInterval(chore.Recur); interval {
+			layout += " " + recurClockLayout
+		}
+		return "last " + chore.RecurFiledAt.In(location).Format(layout)
+	case chore.RecurFiled != "":
+		return "last " + chore.RecurFiled
+	case chore.RecurKind == RecurMail:
+		return "never sent"
+	}
+	return "never filed"
+}
+
 // recurrenceOf returns the recurrence of chore at now, the zero value for an entry with no recur.
-// A last filing whose date the board never stored is named by its period's key.
-// Next is zero for a recur or filing time this build cannot read.
 func recurrenceOf(chore Task, parks Parks, goals Goals, now time.Time) Recurrence {
 	if chore.Recur == "" {
 		return Recurrence{}
 	}
 	now = recurClock(chore, now)
-	text := chore.Recur
-	switch {
-	case chore.RecurAt == "":
-	case chore.Recur == RecurDaily:
-		text += " at " + chore.RecurAt
-	case chore.Recur == RecurMonthly:
-		text += " on day " + chore.RecurAt
-	default:
-		text += " on " + chore.RecurAt
-	}
-	switch {
-	case !chore.RecurFiledAt.IsZero():
-		text += ", last " + chore.RecurFiledAt.In(now.Location()).Format(recurDateLayout)
-	case chore.RecurFiled != "":
-		text += ", last " + chore.RecurFiled
-	default:
-		text += ", never filed"
-	}
+	text := recurKindText(chore) + ", " + recurPeriodText(chore) + ", " + recurLastText(chore, now.Location())
 	var next time.Time
 	nextText := "unknown"
 	if held := recurHeld(chore, parks, goals); held != "" {
 		nextText = "none " + held
 	} else if next = nextRecurFiling(chore, now); !next.IsZero() {
 		layout := recurDateLayout
-		if chore.RecurAt != "" {
+		if _, interval := parseRecurInterval(chore.Recur); interval || chore.RecurAt != "" {
 			layout += " " + recurClockLayout
 		}
 		nextText = next.Format(layout)
@@ -268,7 +292,7 @@ func recurrenceOf(chore Task, parks Parks, goals Goals, now time.Time) Recurrenc
 	return Recurrence{Text: text + ", next " + nextText, NextText: nextText, Next: next}
 }
 
-// Recurrence returns when the chore slug files its tasks, as of now.
+// Recurrence returns when the chore slug files its tasks or sends its mail, as of now.
 // It returns the zero value for an entry that is absent or has no recur.
 func (b *Board) Recurrence(slug string) (Recurrence, error) {
 	store, err := b.loadStore()
@@ -297,10 +321,14 @@ func stampRecurSet(loaded, after []Task, now time.Time) {
 	}
 }
 
-// checkRecurAt refuses a filing time that does not take the form t's recur calls for.
+// checkRecurAt refuses a filing time beside an interval, and one that does not take the form t's period calls for.
 func checkRecurAt(t Task) error {
 	if t.RecurAt == "" {
 		return nil
+	}
+	if _, interval := parseRecurInterval(t.Recur); interval {
+		return fmt.Errorf("note %q has %s %q with recur %q, and an interval counts from the last filing, at no set time; way forward: set %s to \"\" in the same write, or set recur to daily, weekly or monthly",
+			t.Slug, recurAtKey, t.RecurAt, t.Recur, recurAtKey)
 	}
 	if _, reads := parseRecurAt(t.Recur, t.RecurAt); !reads {
 		return fmt.Errorf("note %q has %s %q with recur %q, and %s is %s; way forward: set one of those, or \"\" to file at the first check of each period",

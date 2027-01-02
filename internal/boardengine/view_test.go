@@ -234,7 +234,7 @@ func TestRenderBoardData(t *testing.T) {
 		if bug := entries["bugnote"]; !slices.Equal(bug.Types, []string{"bug"}) || !slices.Equal(bug.Areas, []string{"area"}) {
 			t.Errorf("bugnote types, areas = %v, %v; want [bug], [area]", bug.Types, bug.Areas)
 		}
-		const wantRecurrence = "weekly, last 2026-10-12, next 2026-10-19"
+		const wantRecurrence = "task, weekly, last 2026-10-12, next 2026-10-19"
 		if got := entries["upkeep"].Recurrence; got != wantRecurrence || !strings.Contains(files["README.md"], wantRecurrence) {
 			t.Errorf("upkeep recurrence = %q; want %q there and in README.md", got, wantRecurrence)
 		}

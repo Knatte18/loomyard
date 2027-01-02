@@ -58,7 +58,7 @@ func readTriageNotes(prime, worktree *lymcwd.Location, boardDir string, reads *l
 }
 
 // triageNotes reads every open note on the board at boardDir with its triage reading, whatever its labels.
-// It leaves out a recurring note, whose work is the tasks it files.
+// It leaves out a recurring note, whose work is the tasks it files or the mail it sends.
 // A note's module labels are those vocabulary reports as no type.
 // The tasks that overlap a note run or stand released, and do not wait on it or its project.
 // A setup step's wait on another hub's entry is over once the board has recorded that entry done.

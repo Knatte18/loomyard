@@ -1,5 +1,5 @@
 // getoutput.go writes the envelope `get` prints.
-// It holds the entry, the beam it belongs to, how a beam project is driven, when a chore files, and a project's members.
+// It holds the entry, the beam it belongs to, how a beam project is driven, when a chore acts, and a project's members.
 
 package boardcli
 
@@ -18,8 +18,8 @@ import (
 // A beam project's task also writes `driven`, with the value `root-driven` or `self-driven`.
 // A task's own fields are written as they are, except that `discussed` is written only as `true`,
 // when its run's Discussion was approved; otherwise there is no `discussed` key.
-// A chore read from board also writes `recur_text`, the line that says when it files its tasks.
-// It writes `recur_next`, the time of its next filing in RFC 3339, when it will file one.
+// A chore read from board also writes `recur_text`, the line that says what it does and when.
+// It writes `recur_next`, the time it next files a task or sends its mail in RFC 3339, when it will.
 // A non-nil `members` is written under the `members` key.
 // A nil one writes no `members` key.
 // A non-empty notice is written under the `notice` key.

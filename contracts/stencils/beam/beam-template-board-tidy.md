@@ -45,7 +45,7 @@ Where the landings hold the one item `- none`, skip steps 1 and 2.
    List a note whose whole work a landed task's commit already did in the report's removal list, and remove it no further:
    whether it goes is decided after your turn.
    List only an entry of kind `note`: never a task, a project, a Sketch, a dossier, a parked entry or one carrying `outsider_text`.
-   Never list a chore, a note carrying `recur`, either: no landing finishes its work, since it files a task each period.
+   Never list a chore, a note carrying `recur`, either: no landing finishes its work, since it acts again each time it is due.
    A note whose work is only partly done is not listed; the report names it apart.
 {{.upkeep}}
 4. Judge each wait listed above, and skip this step where the list holds the one item `- none`.

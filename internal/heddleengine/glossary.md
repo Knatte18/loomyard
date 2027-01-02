@@ -24,7 +24,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **support log**: Discussion's interview, rejected alternatives and review rounds, beside the decision record.
 - **Sketch**: a decision record kept on the board as a note, for an entry discussed before it runs.
 - **dossier**: the report of a finished `groundwork` run, kept on the board as a note until the operator has judged whether to build what it studied; its report is kept while an entry that came from it is on the board. Never: Sketch, report for the note.
-- **chore**: a note that files a released task each day, week or month its `recur` names, at the time its `recur_at` names if it has one; it never runs itself. Never: recurring task, cron job.
+- **chore**: a note that files a released task, or mails its text as a reminder, each day, week, month or interval its `recur` names, at the time its `recur_at` names if it has one; it never runs itself. Never: recurring task, cron job.
 - **recipe**: the rows a run walks in order, such as tapestry, darn or sampler. Never: profile, profil, pipeline.
 - **arras**: the recipe that builds a task from its stored decision record: tapestry's rows after Discussion.
 - **row**: one step of a recipe, run by one producer and checked by its gates. Never: stage.

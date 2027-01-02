@@ -172,7 +172,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It keeps the facts of each project's goal, and refuses every session but the operator's a change to an approved goal.
 // From any such session it also refuses a task made of a note that can wait.
 // It judges what the write does to the actions, and stamps the operator's release on them.
-// From any such session it also refuses making a note recur, reopening a done recurring note and changing what one files.
+// From any such session it also refuses making a note recur, reopening a done one and changing what one files or sends.
+// It refuses a new receiver of another hub for a chore's mail.
 // It refuses an intake strand's net change its listing does not allow.
 // It refuses a triage strand's net change its record does not allow.
 // The strand its record names may then make the one task of its create write.
@@ -375,6 +376,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	if err := checkRecurChanges(b.strandName, loaded, store.Tasks()); err != nil {
+		return nil, "", err
+	}
+	if err := checkRecurReceivers(b.hubShortname, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
 	if err := checkMotifReasons(b.strandName, loaded, store.Tasks(), b.out.recipeOf); err != nil {

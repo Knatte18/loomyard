@@ -27,18 +27,21 @@
 // `list` carries it too.
 // `upsert` takes `motif_reason`, why a bug or enhancement task runs the motif recipe; a run's agent may not set it.
 //
-// `upsert` takes `recur` on a note: `daily`, `weekly` or `monthly`, the period of the tasks filed from it.
+// `upsert` takes `recur` on a note: `daily`, `weekly`, `monthly` or an interval such as `2h`.
 // The note is then a chore, and its type label goes to its tasks.
-// `recur_at` beside it is the local day and clock time it files at: `06:00`, `Monday 06:00` or `15 06:00`.
-// Only the operator or an orch strand sets or changes either, or reopens a done note that has them;
-// any session clears `recur`, which clears both.
+// A write that sets an interval shorter than the gap between two of the dobby's checks says so in its `notice`.
+// `recur_at` beside a period is the local day and clock time it acts at: `06:00`, `Monday 06:00` or `15 06:00`.
+// `recur_kind` is `task`, the default, or `mail`, which sends the note as mail and files no task.
+// `recur_to` is the strand of this hub that mail goes to, the orch that serves the note when it is not set.
+// Only the operator or an orch strand sets or changes any of them, or reopens a done note that has them;
+// any session clears `recur`, which clears them all.
 // `upsert` takes `script` on an action: the name of the configured script it runs.
 // `upsert` takes `origin_branch`, a string, and `review_pull_request`, an integer: what a sampler task reviews;
 // `lym review` files a task with them.
 // `list` carries `recur`, `recur_text`, `chore` and `script`.
 // `--text` shows the last three, the chores in a group of their own after every other entry.
-// `recur_text` is when a chore files, and `chore` the slug of the chore that filed a task.
-// `get` carries a chore's `recur_text` too, and its next filing as `recur_next`.
+// `recur_text` is what a chore does and when, and `chore` the slug of the chore that filed a task.
+// `get` carries a chore's `recur_text` too, and as `recur_next` when it next files a task or sends its mail.
 //
 // `upsert` takes `budget` on a project, the limits its goal is worked under, and `evaluation` on a task.
 // `goal` prints the goal and checks a project's body states, what is used of the budget and what is accepted.

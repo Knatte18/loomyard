@@ -47,7 +47,7 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 		write map[string]any
 		// want is the slug filed, empty for none.
 		want string
-		// wantText is the chore's line after the step, unchecked when empty.
+		// wantText is the chore's line after the step, behind its leading `task, `, unchecked when empty.
 		wantText string
 	}
 	chore := func(period, at string) map[string]any {
@@ -132,6 +132,21 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 			{"2026-12-29T01:59:00+02:00", nil, "", ""},
 			{"2026-12-29T02:00:00+02:00", nil, "upkeep-20261229", ""},
 		}},
+		{"Interval_OneTaskAfterADowntimeAndNoneWhileOneIsOpen", []step{
+			{"2026-12-14T12:00:00+02:00", recurringNote("upkeep", "120m"), "upkeep-ttq1540", "every 2h, last 2026-12-14 12:00, next none until upkeep-ttq1540 is done"},
+			{"2026-12-14T15:00:00+02:00", nil, "", ""},
+			{"2026-12-14T15:30:00+02:00", map[string]any{"slug": "upkeep-ttq1540", "status": boardengine.StatusDone}, "upkeep-ttq1eu0", ""},
+			{"2026-12-14T16:00:00+02:00", map[string]any{"slug": "upkeep-ttq1eu0", "status": boardengine.StatusDone}, "",
+				"every 2h, last 2026-12-14 15:30, next 2026-12-14 17:30"},
+			{"2026-12-16T09:00:00+02:00", nil, "upkeep-ttq4m40", ""},
+			{"2026-12-16T09:10:00+02:00", map[string]any{"slug": "upkeep-ttq4m40", "status": boardengine.StatusDone}, "", ""},
+			{"2026-12-16T09:40:00+02:00", map[string]any{"slug": "upkeep", "recur": "30m"}, "upkeep-ttq4nyo", ""},
+		}},
+		{"Interval_MadeDailyFilesNoSecondTaskThatDay", []step{
+			{"2026-12-14T10:00:00Z", recurringNote("upkeep", "2h"), "upkeep-ttq1540", ""},
+			{"2026-12-14T13:00:00Z", map[string]any{"slug": "upkeep", "recur": boardengine.RecurDaily}, "", "daily, last 2026-12-14, next 2026-12-15"},
+			{"2026-12-15T00:00:00Z", nil, "upkeep-20261215", ""},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,8 +182,8 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 				if err != nil || len(refused) != 0 || strings.Join(filed, " ") != step.want {
 					t.Errorf("FileRecurring(%s) = %v, %v, %v; want %q, none refused and nil", step.at, filed, refused, err, step.want)
 				}
-				if got, err := b.Recurrence("upkeep"); err != nil || (step.wantText != "" && got.Text != step.wantText) {
-					t.Errorf("Recurrence(upkeep) at %s = %q, %v; want %q", step.at, got.Text, err, step.wantText)
+				if got, err := b.Recurrence("upkeep"); err != nil || (step.wantText != "" && got.Text != "task, "+step.wantText) {
+					t.Errorf("Recurrence(upkeep) at %s = %q, %v; want \"task, \" and %q", step.at, got.Text, err, step.wantText)
 				}
 			}
 
@@ -264,7 +279,25 @@ func TestRecurRuleRefusesWrites(t *testing.T) {
 		{"UnknownPeriod", func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(recurringNote("upkeep", "hourly"))
 			return err
-		}, "a period is one of daily, weekly, monthly"},
+		}, `recur is daily, weekly, monthly or an interval such as "30m"`},
+		{"ATimeBesideAnInterval", func(b *boardengine.Board) error {
+			payload := recurringNote("upkeep", "2h")
+			payload["recur_at"] = "06:00"
+			_, err := b.UpsertTask(payload)
+			return err
+		}, `set recur_at to ""`},
+		{"AReceiverOnATaskChore", func(b *boardengine.Board) error {
+			payload := recurringNote("upkeep", "2h")
+			payload["recur_to"] = "ly:orch"
+			_, err := b.UpsertTask(payload)
+			return err
+		}, `set recur_kind to "mail"`},
+		{"AReceiverOfAnotherHub", func(b *boardengine.Board) error {
+			payload := recurringNote("upkeep", "2h")
+			payload["recur_kind"], payload["recur_to"] = boardengine.RecurMail, "ten:orch"
+			_, err := b.UpsertTask(payload)
+			return err
+		}, "name a strand of ly"},
 		{"SlugAtTheLimit", func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(recurringNote("abcdefghijklmnopqrstuvw", boardengine.RecurDaily))
 			return err
@@ -308,7 +341,7 @@ func TestRecurRuleRefusesWrites(t *testing.T) {
 		{"AChoreWithNoRecur", func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "upkeep", "title": "Upkeep", "labels": []string{boardengine.ChoreType}})
 			return err
-		}, `set "recur" to daily, weekly or monthly`},
+		}, `set "recur" to daily, weekly, monthly or an interval`},
 		{"ATimeWithNoRecur", func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "upkeep", "title": "Upkeep", "labels": bugLabels, "recur_at": "06:00"})
 			return err
@@ -329,7 +362,7 @@ func TestRecurRuleRefusesWrites(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, _ := newTestBoard(t, withChoreTypes)
+			b, _ := newTestBoard(t, withChoreTypes, func(cfg *boardengine.Config) { cfg.HubShortname = "ly" })
 			err := tt.write(b)
 			switch {
 			case tt.wantErr == "" && err != nil:

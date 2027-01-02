@@ -205,7 +205,7 @@ The state is the first of these that fits:
 | the run's state, such as `running` or `halted` | a task a run holds, or an action whose script runs |
 | `parked` | a parked one, with the park reason on hover |
 | the stored status, such as `draft` or `failed` | one with any other status |
-| when it files next | a chore; the filter names it `scheduled` |
+| when it files or mails next, or the open task it waits for | a chore; the filter names it `scheduled` |
 | `waiting` | one that waits on another |
 | `ready` | every other one |
 

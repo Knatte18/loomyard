@@ -148,7 +148,7 @@ func TestBoardPanel(t *testing.T) {
 			{"A1", `<td title="action">action</td><td title="Ship it">Ship it</td><td><span class="state-waiting">waiting</span></td><td title="T2">T2</td>`},
 			{"A2", `<td title="commit 1a2b3c4d5e · settled 2029-12-30 10:20 UTC"><span class="state-done">done</span></td>`},
 			{"A3", `<td title="after the review"><span class="state-parked">parked</span></td>`},
-			{"C1", `<td title="weekly, last 2026w51, next `},
+			{"C1", `<td title="task, weekly, last 2026w51, next `},
 			{"C1", `<span class="state-scheduled">20`},
 		} {
 			_, rest, _ := strings.Cut(page, ">"+tt.handle+"</a>")

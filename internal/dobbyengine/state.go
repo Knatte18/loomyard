@@ -128,10 +128,12 @@ type State struct {
 	// ActionsTold is the prime's dobby's memory of what it told about each action that someone must hear of.
 	// It is keyed by the action's slug.
 	ActionsTold map[string]ActionTold `json:"actions_told,omitempty"`
-	// ChoresTold maps each refused recurring note to the reason the orch was told.
-	// A note leaves it once it is refused no longer.
+	// ChoresTold maps each chore that is due and cannot act to the reason the orch was told.
+	// A chore leaves it once nothing stops it.
 	// A reason reads the same at every check while its cause stands.
 	ChoresTold map[string]string `json:"chores_told,omitempty"`
+	// RemindersSent holds the last reminder of each chore that sends mail, keyed by the chore's slug.
+	RemindersSent map[string]SentReminder `json:"reminders_sent,omitempty"`
 }
 
 // ToldLock names one hold of a lock by its lock file, its holder's pid and the time the holder took it.

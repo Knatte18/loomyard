@@ -1,4 +1,5 @@
-// recur.go files the tasks the board's recurring notes owe, one per period, and judges the recur field a write sets.
+// recur.go files the tasks the board's recurring notes owe, one per period or interval.
+// It also judges the recur field a write sets.
 
 package boardengine
 
@@ -45,11 +46,11 @@ const (
 // Only a note slug that is no valid new slug is hashed.
 const recurNoteHashDigits = 6
 
-// recurPeriods lists every period a recurring note may name, in the order a refusal names them.
+// recurPeriods lists every period a recurring note may name.
 var recurPeriods = []string{RecurDaily, RecurWeekly, RecurMonthly}
 
-// recurSuffixLength is the most characters a filed task's slug appends to its note's: a dash and the longest period key.
-var recurSuffixLength = 1 + len(recurPeriodKey(RecurDaily, time.Time{}))
+// recurSuffixLength is the most characters a filed task's slug appends to its note's: a dash and the longest key.
+const recurSuffixLength = 1 + max(len(recurDailyKeyLayout), recurIntervalKeyLength)
 
 // recurPeriodKey returns the key of the period named period that holds at, read in at's location, in slug characters:
 // the date for daily, the ISO week-numbering year and week for weekly, and the year and month for monthly.
@@ -67,7 +68,7 @@ func recurPeriodKey(period string, at time.Time) string {
 	return ""
 }
 
-// recurringTaskSlug returns the slug of the task the recurring note noteSlug files for the period key.
+// recurringTaskSlug returns the slug of the task the recurring note noteSlug files under key.
 // A note slug that is no valid new slug stands in it in a form that is one, followed by a hash of the note slug,
 // so that two such notes file two slugs.
 // The form is cut to leave room for what follows it.
@@ -82,14 +83,14 @@ func recurringTaskSlug(noteSlug, key string) string {
 	return strings.TrimRight(head[:min(len(head), room)], "-") + tail
 }
 
-// recurGuardedFields names the board.json fields that decide how often a recurring note files a task and what it holds.
-var recurGuardedFields = []string{recurKey, recurAtKey, recurTypeKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", "account", "project", DossiersKey, followupOffKey}
+// recurGuardedFields names the board.json fields that decide when a recurring note acts and what it then files or sends.
+var recurGuardedFields = []string{recurKey, recurAtKey, recurKindKey, recurToKey, recurTypeKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", "account", "project", DossiersKey, followupOffKey}
 
 // checkRecurChanges returns nil when the session strandName may make every change in after,
 // else an error for the first note in after it may not change.
-// A session may not set or change the recur or recur_at of a note, take a recurring note out of done,
-// or change a field that the task it files copies.
-// Such a note files a released task each period with no further act.
+// A session may not set or change when a note recurs, its kind of chore or its receiver.
+// Nor may it take a recurring note out of done, or change a field that the task it files or the mail it sends copies.
+// Such a note acts each time it is due with no further word.
 // The operator, who writes with no strand name, and an orch thread may make any change.
 // Clearing recur passes for every session.
 func checkRecurChanges(strandName string, loaded, after []Task) error {
@@ -110,29 +111,32 @@ func checkRecurChanges(strandName string, loaded, after []Task) error {
 		if existed && !reopened && !slices.ContainsFunc(changedFields(before, task), guarded) {
 			continue
 		}
-		return fmt.Errorf("the session %s cannot set recur on note %q, reopen it or change what it files: "+
-			"only the operator, or an orch on the operator's word, does that, since the note files a released task each period; "+
+		return fmt.Errorf("the session %s cannot set recur on note %q, reopen it or change what it files or sends: "+
+			"only the operator, or an orch on the operator's word, does that, since the note files a released task or sends its mail each time it is due; "+
 			"way forward: leave the note as it stands, and name the change to the operator", strandName, task.Slug)
 	}
 	return nil
 }
 
-// checkRecur returns nil for a task with no recur, and for a note whose recur names a known period.
-// Such a note is neither a Sketch nor a dossier, its recur_at takes the form of that period,
+// checkRecur returns nil for a task with no recur, and for a note whose recur is a known period or an interval.
+// Such a note is neither a Sketch nor a dossier, its recur_at takes the form of its period, its kind and receiver fit,
 // and its slug leaves room within the slug length limit for the slug of a task it files.
 func checkRecur(t Task) error {
 	if t.Recur == "" {
 		return nil
 	}
 	if t.Kind != KindNote {
-		return fmt.Errorf("%s %q has recur %q, and only a note recurs, filing a task each period; way forward: set \"recur\": \"\" to clear it, or file a note that recurs",
+		return fmt.Errorf("%s %q has recur %q, and only a note recurs; way forward: set \"recur\": \"\" to clear it, or file a note that recurs",
 			t.Kind, t.Slug, t.Recur)
 	}
-	if !slices.Contains(recurPeriods, t.Recur) {
-		return fmt.Errorf("note %q has recur %q, and a period is one of %s; way forward: set one of those, or \"\" to clear it",
-			t.Slug, t.Recur, strings.Join(recurPeriods, ", "))
+	if _, interval := parseRecurInterval(t.Recur); !interval && !slices.Contains(recurPeriods, t.Recur) {
+		return fmt.Errorf("note %q has recur %q, and recur is %s; way forward: set one of those, or \"\" to clear it",
+			t.Slug, t.Recur, recurForms)
 	}
 	if err := checkRecurAt(t); err != nil {
+		return err
+	}
+	if err := checkRecurKind(t); err != nil {
 		return err
 	}
 	if IsSketch(t.Kind, t.Labels) {
@@ -144,14 +148,14 @@ func checkRecur(t Task) error {
 			t.Slug, t.Recur)
 	}
 	if limit := MaxSlugLength - recurSuffixLength; len(t.Slug) > limit {
-		return fmt.Errorf("note %q recurs, and its slug leaves no room for the period a task it files appends: a recurring note's slug holds at most %d characters; way forward: rename it with `lym board rename`",
+		return fmt.Errorf("note %q recurs, and its slug leaves no room for what the slug of a task it files appends: a recurring note's slug holds at most %d characters; way forward: rename it with `lym board rename`",
 			t.Slug, limit)
 	}
 	return nil
 }
 
-// recurDue returns the key of the period note owes a task for at now, and whether it owes one.
-// It owes none while the note is done, parked or waiting for its goal.
+// recurDue returns the key of the task or mail note owes at now, and whether it owes one.
+// It owes none while something holds the note.
 func recurDue(note Task, parks Parks, goals Goals, now time.Time) (string, bool) {
 	if note.Kind != KindNote || recurHeld(note, parks, goals) != "" {
 		return "", false
@@ -159,9 +163,10 @@ func recurDue(note Task, parks Parks, goals Goals, now time.Time) (string, bool)
 	return recurOwed(note, now)
 }
 
-// recurHeld says what keeps note from filing tasks, "" for nothing.
-// A done note files none, and neither does one under a park in parks.
-// A note that goals reads as one that can wait files none until the goal above it is reached.
+// recurHeld says what keeps note from filing tasks or sending mail, "" for nothing.
+// A done note does neither, and nor does one under a park in parks.
+// A note that goals reads as one that can wait does neither until the goal above it is reached.
+// A note that files tasks by an interval files none while the last one it filed is open.
 func recurHeld(note Task, parks Parks, goals Goals) string {
 	if isDone(note) {
 		return "once it is done"
@@ -171,6 +176,11 @@ func recurHeld(note Task, parks Parks, goals Goals) string {
 	}
 	if goals.waitsForUnreachedGoal(note) {
 		return "until its goal is reached"
+	}
+	if _, interval := parseRecurInterval(note.Recur); interval && note.RecurKind != RecurMail {
+		if task, open := goals.openTaskOf(note.Slug); open {
+			return "until " + task + " is done"
+		}
 	}
 	return ""
 }
@@ -204,9 +214,10 @@ func (r RefusedFiling) Reason() string {
 	return temporaryFileName.ReplaceAllString(strings.ReplaceAll(r.Err.Error(), r.Task, r.Note), fsx.TempPrefix)
 }
 
-// FileRecurring files the task each recurring note owes at now.
+// FileRecurring files the task each recurring note owes at now, and passes over a note that sends mail.
 // It returns the slugs of the tasks it filed and the filings that failed; the error is that of reading the board.
 // A note that names a filing time reads it in now's location, and one that names none reads its period in UTC.
+// A note with an interval owes one task once the interval has passed since its last filing.
 // A period that no call falls in gets no task, unless its note's filing time in it is the last one before now.
 // A note whose write is refused stays owed for the next call.
 func (b *Board) FileRecurring(now time.Time) (filed []string, refused []RefusedFiling, err error) {
@@ -217,7 +228,7 @@ func (b *Board) FileRecurring(now time.Time) (filed []string, refused []RefusedF
 	parks, goals := NewParks(tasks), newGoals(tasks)
 	for _, note := range tasks {
 		key, due := recurDue(note, parks, goals, now)
-		if !due {
+		if !due || note.RecurKind == RecurMail {
 			continue
 		}
 		slug, err := b.fileRecurringTask(note.Slug, now)
@@ -248,7 +259,7 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 		}
 		note := store.tasks[index]
 		key, due := recurDue(note, NewParks(store.tasks), store.goals(), now)
-		if !due {
+		if !due || note.RecurKind == RecurMail {
 			return noWrite{}, nil
 		}
 		store.tasks[index].RecurFiled = key

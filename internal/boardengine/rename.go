@@ -84,7 +84,7 @@ func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 		return RenameResult{}, fmt.Errorf("%w: pick a shorter target slug", err)
 	}
 	if limit := MaxSlugLength - recurSuffixLength; current.Recur != "" && len(to) > limit {
-		return RenameResult{}, fmt.Errorf("entry %q recurs, and a recurring note's slug holds at most %d characters, leaving room for the period a task it files appends: pick a shorter target slug",
+		return RenameResult{}, fmt.Errorf("entry %q recurs, and a recurring note's slug holds at most %d characters, leaving room for what the slug of a task it files appends: pick a shorter target slug",
 			current.Slug, limit)
 	}
 	if err := ValidateEntrySlug(to); err != nil {

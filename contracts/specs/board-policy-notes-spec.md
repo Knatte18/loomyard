@@ -39,11 +39,19 @@
   such as an approval that now passes.
   When a decision's note closes, and what a yes becomes, is `lym board entry-types`'s.
   `lym board list --text --label user` lists what the operator can do now, and the research notes still waiting on a run.
-- A note of type `chore` files a released task each period: `recur` is `daily`, `weekly` or `monthly`.
+- A note of type `chore` files a released task, or mails a reminder, each time it is due:
+  `recur` is `daily`, `weekly`, `monthly`, or an interval such as `30m`, `2h` or `36h`.
   Give the note the type label its tasks are to carry and set `recur`; the board makes it a chore by itself.
-  `recur_at` sets the local time it files at: `06:00` for daily, `Monday 06:00` for weekly, `15 06:00` for monthly.
-  With no `recur_at` it files at the first check of each period, read in UTC.
-  Only the operator or an orch sets either, and triage and sweeps leave a chore alone.
+  `recur_at` sets the local time a period acts at: `06:00` for daily, `Monday 06:00` for weekly, `15 06:00` for monthly.
+  With no `recur_at` it acts at the first check of each period, read in UTC.
+  An interval takes no `recur_at`: it acts at the first check, then each time the interval has passed since the last time,
+  once however long the machine slept, and files no new task while the last one it filed is open.
+  `recur_kind` is `task`, the default, or `mail`, which sends the note's title and body as mail and files no task.
+  A mail chore goes to the orch of the note's worktree, or to the strand of this hub that `recur_to` names in full.
+  The note's worktree, for a note under a root-driven beam, is the one that drives the beam.
+  It sends no second mail while that receiver has not read the last one, and starts no agent that is not live:
+  the orch gets a line, and the mail goes once the receiver is live.
+  Only the operator or an orch sets any of these, and triage and sweeps leave a chore alone.
   End a chore by closing it done, or by clearing `recur`, which makes it a note of its former type again.
 - Never file a note whose work is to record a case from a live session or to replace a rebuilt stand-in with a recording.
   A rebuilt stand-in stays, marked as rebuilt with its source, until its kind's contract test records it again.

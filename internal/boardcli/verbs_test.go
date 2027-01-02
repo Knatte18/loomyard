@@ -509,6 +509,7 @@ func stepListAndFindText(t *testing.T, f *cliFixture) {
 // whatever its board.yaml lists,
 // and that list --text lists it with handle S1.
 // It pins too that a note given recur is listed as a chore, last and with when it files, and that get returns both times.
+// A write that sets an interval below the gap between two checks says how often the chore acts.
 func stepListShowsASketch(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"sketched","title":"Sketched thing","kind":"note","labels":["sketch"]}`)
 	mustUpsert(t, `{"slug":"upkeep","title":"Upkeep","kind":"note","labels":["bug"],"recur":"weekly","recur_at":"monday 6:00"}`)
@@ -517,7 +518,7 @@ func stepListShowsASketch(t *testing.T, f *cliFixture) {
 	if exitCode != 0 {
 		t.Fatalf("list --text: exit %d, stdout %q", exitCode, stdout)
 	}
-	const wantText = "weekly on Monday 06:00, never filed, next "
+	const wantText = "task, weekly on Monday 06:00, never filed, next "
 	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
 	if last := lines[len(lines)-1]; lines[len(lines)-2] != "chores:" || !strings.HasPrefix(last, "C1 ") || !strings.Contains(last, wantText) {
 		t.Errorf("list --text = %q; want it to end with a chores: line and a C1 row holding %q", stdout, wantText)
@@ -529,6 +530,10 @@ func stepListShowsASketch(t *testing.T, f *cliFixture) {
 	}
 	if task, _ := got["task"].(map[string]any); task["recur_at"] != "Monday 06:00" {
 		t.Errorf("get: recur_at = %v; want Monday 06:00", task["recur_at"])
+	}
+	short := runJSON(t, 0, "upsert", `{"slug":"upkeep","recur":"30s","recur_at":""}`)
+	if notice, _ := short["notice"].(string); !strings.Contains(notice, "at most once every 1m") {
+		t.Errorf("upsert of a 30s interval: notice = %q; want it to say how often the chore acts", notice)
 	}
 	for _, line := range lines {
 		if strings.HasPrefix(line, "S1 ") && strings.Contains(line, "sketched") {

@@ -28,8 +28,9 @@
   make a new task of the type the decided work has, whose body holds the decision and names the report it came from, if any.
   Close the note done once each of its decisions is answered and each yes has its task.
   A study's follow-up note that asks for no decision is closed on the operator's word that they have read it.
-- `chore`: never a task itself. The board files a released task from it each period its `recur` names,
+- `chore`: never a task itself. The board files a released task from it each time its `recur` has it due,
   with the chore's own recipe and profile, and under the type the note had before it became a chore.
+  One whose `recur_kind` is `mail` sends its text as mail instead and becomes no task.
 - Any other type the hub adds: a `darn` task, unless the type's description, which `lym board labels` prints, says otherwise.
 
 A `motif` task runs Discussion alone:

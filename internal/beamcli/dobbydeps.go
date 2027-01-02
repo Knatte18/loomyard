@@ -588,7 +588,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 		deps.Tick = primeTick(prime, programs, carrier, startPusher)
 		deps.CheckBinary, deps.Reexec = holdReexec(carrier.HoldsReexec, deps.CheckBinary), holdReexec(carrier.HoldsReexec, deps.Reexec)
-		deps.PushSummary, deps.FileRecurring, deps.Actions = hubPushSummary(prime, parents), hubFileRecurring(prime), hubActions(prime, programs.relay)
+		deps.PushSummary, deps.Actions = hubPushSummary(prime, parents), hubActions(prime, programs.relay)
+		deps.FileRecurring, deps.Reminders = hubFileRecurring(prime), hubReminders(prime)
 		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {
 			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake is off", "error", err)
 		} else {
