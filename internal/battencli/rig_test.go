@@ -664,6 +664,8 @@ type cleanupFixture struct {
 	scratchAge time.Duration
 	// freshLocks leaves the scratch lock files modified at cleanupNow, whatever scratchAge is.
 	freshLocks bool
+	// locksOnly leaves every file but the lock files out of the scratch directory.
+	locksOnly bool
 	// committedStatus is the state the records HEAD holds for the slug; empty means none.
 	committedStatus string
 	// committedSeed reports whether the records HEAD holds the slug's seed.
@@ -757,6 +759,9 @@ func buildCleanupFixture(t *testing.T, location *lymcwd.Location, stubs *cleanup
 	}
 	scratch := shedrun.ScratchDir(location, slug)
 	for _, name := range []string{"run.lock", "status.json.lock", "last-commit", "steps/loop.lock", "steps/record.json", "steps/sub/note.txt"} {
+		if fixture.locksOnly && !strings.HasSuffix(name, lockFileSuffix) {
+			continue
+		}
 		writeCleanupFile(t, filepath.Join(scratch, filepath.FromSlash(name)), []byte("x"))
 	}
 	modTime := cleanupNow.Add(-fixture.scratchAge)

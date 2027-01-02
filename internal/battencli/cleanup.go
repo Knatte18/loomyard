@@ -47,7 +47,7 @@ type CleanupReport struct {
 	Applied bool
 	// Removed lists the slugs whose records run directory was removed.
 	Removed []string
-	// Emptied lists the slugs whose scratch contents were emptied, beside their lock files.
+	// Emptied lists the slugs whose scratch held a file to remove; a scratch that holds only lock files is not listed.
 	Emptied []string
 	// Skipped lists every slug left alone, with its reason.
 	Skipped []CleanupSkip
@@ -423,6 +423,7 @@ func cleanupSlug(location *lymcwd.Location, slug string, apply bool, deps cleanu
 	}
 
 	if candidate {
+		holdsFiles, scanErr := emptyScratch(scratchDir, false)
 		if apply {
 			committed, err = removeRunRecords(location, slug, "batten cleanup: remove the run directory of "+slug, deps)
 			var commitErr removalCommitError
@@ -440,7 +441,9 @@ func cleanupSlug(location *lymcwd.Location, slug string, apply bool, deps cleanu
 			}
 		}
 		report.Removed = append(report.Removed, slug)
-		if scratchErr == nil {
+		if scanErr != nil {
+			skip("empty scratch directory: " + scanErr.Error())
+		} else if holdsFiles {
 			report.Emptied = append(report.Emptied, slug)
 		}
 		return committed, nil
@@ -458,11 +461,14 @@ func cleanupSlug(location *lymcwd.Location, slug string, apply bool, deps cleanu
 		skip(fmt.Sprintf("orphan scratch modified %s ago, newer than %s", age.Round(time.Minute), orphanScratchAge))
 		return false, nil
 	}
-	if err := emptyScratch(scratchDir, apply); err != nil {
+	holdsFiles, err := emptyScratch(scratchDir, apply)
+	if err != nil {
 		skip("empty scratch directory: " + err.Error())
 		return false, nil
 	}
-	report.Emptied = append(report.Emptied, slug)
+	if holdsFiles {
+		report.Emptied = append(report.Emptied, slug)
+	}
 	return false, nil
 }
 
@@ -512,7 +518,7 @@ func removeRunRecords(location *lymcwd.Location, slug, msg string, deps cleanupD
 			return committed, removalCommitError{fmt.Errorf("battencli: commit the removal of %s: %w", slug, err)}
 		}
 	}
-	if err := emptyScratch(shedrun.ScratchDir(location, slug), true); err != nil {
+	if _, err := emptyScratch(shedrun.ScratchDir(location, slug), true); err != nil {
 		return committed, scratchEmptyError{fmt.Errorf("empty scratch directory: %w", err)}
 	}
 	return committed, nil
@@ -646,12 +652,10 @@ func newestScratchModTime(dir string) (time.Time, error) {
 // It then removes every directory left empty below dir.
 // Lock files, their directories and dir itself stay, so no lock is deleted while held or recreated beside a held one.
 // With apply false, or when dir is absent, it removes nothing.
-func emptyScratch(dir string, apply bool) error {
-	if !apply {
-		return nil
-	}
+// holdsFiles reports whether dir held a file to remove, whether or not apply is set.
+func emptyScratch(dir string, apply bool) (holdsFiles bool, err error) {
 	var directories []string
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -664,26 +668,30 @@ func emptyScratch(dir string, apply bool) error {
 		if strings.HasSuffix(entry.Name(), lockFileSuffix) {
 			return nil
 		}
+		holdsFiles = true
+		if !apply {
+			return nil
+		}
 		return os.Remove(path)
 	})
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return holdsFiles, nil
 	}
-	if err != nil {
-		return err
+	if err != nil || !apply {
+		return holdsFiles, err
 	}
 	for i := len(directories) - 1; i >= 0; i-- {
 		entries, err := os.ReadDir(directories[i])
 		if err != nil {
-			return err
+			return holdsFiles, err
 		}
 		if len(entries) == 0 {
 			if err := os.Remove(directories[i]); err != nil {
-				return err
+				return holdsFiles, err
 			}
 		}
 	}
-	return nil
+	return holdsFiles, nil
 }
 
 // cleanupCmd builds "lym batten cleanup [--apply]", which removes finished runs' records and scratch.

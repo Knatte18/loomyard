@@ -355,8 +355,10 @@ func TestCleanup_DryRunListsExactlyWhatApplyRemovesAndChangesNothing(t *testing.
 	fixtures := []cleanupFixture{
 		{slug: "done-one", runState: "done"},
 		{slug: "done-two", runState: "done", scratchAge: time.Hour},
+		{slug: "done-with-only-locks", runState: "done", scratchAge: time.Hour, locksOnly: true},
 		{slug: "gone", committedStatus: "done", scratchAge: time.Hour},
 		{slug: "old-orphan", scratchAge: 48 * time.Hour},
+		{slug: "old-orphan-with-only-locks", scratchAge: 48 * time.Hour, locksOnly: true},
 		{slug: "fresh-orphan", scratchAge: time.Hour},
 		{slug: "running", runState: "running", scratchAge: time.Hour},
 	}
@@ -386,7 +388,7 @@ func TestCleanup_DryRunListsExactlyWhatApplyRemovesAndChangesNothing(t *testing.
 	if len(dryStubs.commits) != 0 || dryStubs.spawns != 0 {
 		t.Errorf("a dry run committed %v and spawned %d pushes", dryStubs.commits, dryStubs.spawns)
 	}
-	if want := []string{"done-one", "done-two", "gone"}; !slices.Equal(applyReport.Removed, want) {
+	if want := []string{"done-one", "done-two", "done-with-only-locks", "gone"}; !slices.Equal(applyReport.Removed, want) {
 		t.Errorf("apply Removed = %v, want %v", applyReport.Removed, want)
 	}
 	if want := []string{"done-two", "gone", "old-orphan"}; !slices.Equal(applyReport.Emptied, want) {
