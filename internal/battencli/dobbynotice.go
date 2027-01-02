@@ -5,6 +5,7 @@
 package battencli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -217,7 +219,7 @@ func ChildDriverLocked(prime *lymcwd.Location, slug string) (bool, error) {
 	if err != nil || !found {
 		return false, err
 	}
-	return childDriverLockHeld(slug, taskLocation), nil
+	return childDriverLockHeld(slug, taskLocation, 0), nil
 }
 
 // DeclaredWait reports whether the records of the task worktree of slug declare a wait of its child running at row.
@@ -336,6 +338,24 @@ func recordedHalt(slug, recordPath, lockPath string, status shedengine.Status) (
 	return dobbyengine.HaltReading{Class: facts.Class, Settle: facts.Settle, HaltsAtRow: facts.HaltsAtRow, Key: facts.Halt}, false
 }
 
+// runLockHeld reports whether the run lock at lockPath is held, without keeping it.
+// The lock's directory is created first, since a child that never started has none.
+// Another caller's passing probe of the lock reads as not held.
+// A held lock is waited on for grace, and zero means lock.ProbeGrace.
+func runLockHeld(lockPath string, grace time.Duration) (bool, error) {
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		return false, err
+	}
+	probe, free, err := lock.AcquireWriteLockWithin(lockPath, cmp.Or(grace, lock.ProbeGrace))
+	if err != nil {
+		return false, err
+	}
+	if free {
+		_ = probe.Release()
+	}
+	return !free, nil
+}
+
 // noticeDriverAlive reports whether the child of slug has a live driver: a held driver, run or bootstrap lock.
 // A lock that cannot be read reads as held, since a lock read must not make a working driver look dead.
 func noticeDriverAlive(slug string, locateTask func() (*lymcwd.Location, error)) (bool, error) {
@@ -343,15 +363,16 @@ func noticeDriverAlive(slug string, locateTask func() (*lymcwd.Location, error))
 	if err != nil {
 		return false, err
 	}
-	return childDriverLockHeld(slug, taskLocation), nil
+	return childDriverLockHeld(slug, taskLocation, 0), nil
 }
 
 // childDriverLockHeld reports whether the driver, run or loom bootstrap lock of the child in taskLocation is held.
+// A held lock is waited on for grace, and zero means lock.ProbeGrace.
 // The bootstrap lock counts, since it is held from before the driver is spawned until the driver holds its own lock.
 // A lock that cannot be read reads as held, since a lock read must not make a working driver look dead.
-func childDriverLockHeld(slug string, taskLocation *lymcwd.Location) bool {
+func childDriverLockHeld(slug string, taskLocation *lymcwd.Location, grace time.Duration) bool {
 	for _, lockPath := range []string{shedrun.DriverLock(taskLocation, shedrun.SelfRunID), shedrun.RunLock(taskLocation, shedrun.SelfRunID), loomengine.LoomBootstrapLock(taskLocation)} {
-		held, err := runLockHeld(lockPath)
+		held, err := runLockHeld(lockPath, grace)
 		if err != nil {
 			logger.Debug("battencli: a child lock is unreadable; the driver reads as alive", "slug", slug, "lock", lockPath, "error", err)
 			return true

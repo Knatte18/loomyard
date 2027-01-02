@@ -191,6 +191,7 @@ func newDriverReceiver(t *testing.T) (*loomCLI, string) {
 		runDeps:    weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
 		runID:      "self",
 		parentName: "hub:orch",
+		probeGrace: time.Millisecond,
 		cfg:        loomengine.Config{},
 		registry:   modelspec.Registry{},
 		midMerge: func(*lymcwd.Location) (fabriclayout.MidMergeState, error) {
@@ -246,6 +247,7 @@ func newHaltFixture(t *testing.T) *haltFixture {
 
 	c := &loomCLI{
 		location:    loc,
+		probeGrace:  time.Millisecond,
 		frictionDir: frictionDir,
 		runDeps:     weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
 		shedPaths: shedbuild.ShedPaths{

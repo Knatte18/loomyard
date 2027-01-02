@@ -663,7 +663,7 @@ func (c *battenCLI) battenPreStepUnmarked(ctx context.Context) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(c.shedPaths.LockPath), 0o755); err != nil {
 		return refused(preStepRunLockProbe, err)
 	}
-	held, err := lock.HeldPastProbe(c.shedPaths.LockPath)
+	held, err := lock.HeldPastProbe(c.shedPaths.LockPath, c.probeGrace)
 	if err != nil {
 		return refused(preStepRunLockProbe, err)
 	}

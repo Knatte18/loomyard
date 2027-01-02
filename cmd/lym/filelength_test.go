@@ -25,7 +25,7 @@ var fileLengthRoots = scankit.SourceRoots()
 // A listed file may only shrink: its entry is lowered to its new count as it does,
 // and the entry goes once the file is at or under the cap, or the file is gone.
 var fileLengthRatchet = map[string]int{
-	"internal/battencli/wire.go":              1357,
+	"internal/battencli/wire.go":              1341,
 	"internal/boardcli/cli.go":                1243,
 	"internal/creelengine/verbs.go":           1175,
 	"internal/driftengine/verify.go":          1268,

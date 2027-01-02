@@ -545,7 +545,7 @@ func (c *loomCLI) loomPreStepUnmarked(ctx context.Context) (string, error) {
 		return shedverbs.KindBootstrap, err
 	}
 	// Without this early probe, step would seed, commit and bring up reed against a task a live driver owns.
-	held, err := lock.HeldPastProbe(c.shedPaths.LockPath)
+	held, err := lock.HeldPastProbe(c.shedPaths.LockPath, c.probeGrace)
 	if err != nil {
 		return shedverbs.KindBootstrap, err
 	}

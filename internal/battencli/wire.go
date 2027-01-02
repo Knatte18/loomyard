@@ -67,22 +67,6 @@ import (
 // Tests replace it, since a detached push forks the running binary.
 var spawnPairPush = fabricengine.SpawnPairPush
 
-// runLockHeld reports whether the run lock at lockPath is held, without keeping it.
-// The lock's directory is created first, since a child that never started has none.
-func runLockHeld(lockPath string) (bool, error) {
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return false, err
-	}
-	probe, free, err := lock.TryAcquireWriteLock(lockPath)
-	if err != nil {
-		return false, err
-	}
-	if free {
-		_ = probe.Release()
-	}
-	return !free, nil
-}
-
 // taskWorktreeLocation returns the *lymcwd.Location of the managed task worktree for slug, resolved from prime.
 // The caller need not stand inside that worktree.
 // It does not create the worktree.
@@ -1104,7 +1088,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return false, err
 				}
-				return runLockHeld(shedrun.RunLock(taskLocation, shedrun.SelfRunID))
+				return runLockHeld(shedrun.RunLock(taskLocation, shedrun.SelfRunID), c.probeGrace)
 			},
 			// ChildDriverLockHeld probes the driver's lock, which the driver holds for life.
 			// The run lock is free between the child's steps.
@@ -1113,7 +1097,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return false, err
 				}
-				return runLockHeld(shedrun.DriverLock(taskLocation, shedrun.SelfRunID))
+				return runLockHeld(shedrun.DriverLock(taskLocation, shedrun.SelfRunID), c.probeGrace)
 			},
 			// ChildBuildChanged compares the lym on disk with the build the child's last step recorded.
 			// A deploy replaces that lym under this running batten.

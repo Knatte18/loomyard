@@ -294,7 +294,7 @@ func TestAcquireWriteLockWithin(t *testing.T) {
 			}
 			// Each row that keeps its holder keeps it past the grace too.
 			synctest.Test(t, func(t *testing.T) {
-				if held, err := lock.HeldPastProbe(lockPath); err != nil || held == tt.wantLocked {
+				if held, err := lock.HeldPastProbe(lockPath, 0); err != nil || held == tt.wantLocked {
 					t.Errorf("HeldPastProbe() = %v, %v; want %v, nil", held, err, !tt.wantLocked)
 				}
 			})

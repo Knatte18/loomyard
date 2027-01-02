@@ -105,6 +105,9 @@ type battenCLI struct {
 	// recordsDeps, when non-nil, replaces the calls that commit the run's records.
 	// It makes the run verb testable without a git pair.
 	recordsDeps func() commitStatusDeps
+	// probeGrace is how long a probe of a run or driver lock waits on its holder; zero means lock.ProbeGrace.
+	// Tests that keep a lock held shorten it.
+	probeGrace time.Duration
 	// spec is what the verbs read at run time.
 	// It is always non-nil after construction,
 	// and is filled in place, since the verbs hold the pointer before the pre-run first runs.

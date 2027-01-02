@@ -90,6 +90,7 @@ func TestBattenDriverDeps(t *testing.T) {
 	}
 
 	// A driver that took a passing probe for another driver would leave its stop without a hand-back.
+	c.probeGrace = 0
 	synctest.Test(t, func(t *testing.T) {
 		probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
 		if err != nil || !free {

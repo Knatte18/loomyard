@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -143,6 +144,7 @@ func TestStepCmd_BusyRefusal_BeforeBootstrap(t *testing.T) {
 	c := &loomCLI{
 		location:    &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."},
 		frictionDir: filepath.Join(dir, "friction"),
+		probeGrace:  time.Millisecond,
 		shedPaths: shedbuild.ShedPaths{
 			LockPath:       lockPath,
 			StatusPath:     filepath.Join(dir, "status.json"),

@@ -5,6 +5,7 @@
 package lock
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,15 +64,16 @@ func Held(lockPath string) (bool, error) {
 	return false, probe.Release()
 }
 
-// HeldPastProbe reports whether any holder, exclusive or shared, keeps the lock at lockPath for ProbeGrace or longer.
+// HeldPastProbe reports whether any holder, exclusive or shared, keeps the lock at lockPath for grace or longer.
+// A zero grace means ProbeGrace.
 // A holder that releases it sooner, as a read-only probe does, reads as none.
 // A lock file or directory that does not exist reads as not held and is not created.
 // A free lock is taken for an instant, so another caller that tries it then finds it held.
-func HeldPastProbe(lockPath string) (bool, error) {
+func HeldPastProbe(lockPath string, grace time.Duration) (bool, error) {
 	if _, err := os.Stat(lockPath); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	probe, acquired, err := AcquireWriteLockWithin(lockPath, ProbeGrace)
+	probe, acquired, err := AcquireWriteLockWithin(lockPath, cmp.Or(grace, ProbeGrace))
 	if err != nil || !acquired {
 		return err == nil, err
 	}

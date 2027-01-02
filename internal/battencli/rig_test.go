@@ -67,6 +67,8 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 	c := &battenCLI{
 		location: &lymcwd.Location{RepoName: "example", HubPath: dir, WorktreeName: "hub-repo", AnchorRel: "."},
 		slug:     "some-slug",
+		// A test that keeps a lock held needs no longer wait than this.
+		probeGrace: time.Millisecond,
 	}
 	// The driver reads fabric's push timing, so the fake hub keeps a fabric config in its Bolt checkout.
 	// A config load takes that checkout as its base layer once the directory exists, which a pause record alone brings about.

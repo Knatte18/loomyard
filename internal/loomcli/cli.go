@@ -68,6 +68,9 @@ type loomCLI struct {
 	// parentName is the name of the session that spawned this worktree's run.
 	// It is empty when the worktree has no resolvable parent.
 	parentName string
+	// probeGrace is how long a probe of the run or driver lock waits on its holder; zero means lock.ProbeGrace.
+	// Tests that keep a lock held shorten it.
+	probeGrace time.Duration
 	// lymBinary resolves this lym binary for the loop's step children; nil means selfexec.LymBinary.
 	// A test sets it to a stand-in path.
 	lymBinary func() (string, error)

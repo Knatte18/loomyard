@@ -289,7 +289,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		Step:               c.driverStep,
 		Goto:               c.driverGoto,
 		ReadStatus:         c.readRunStatus,
-		RunLockHeld:        func() (bool, error) { return lock.HeldPastProbe(c.shedPaths.LockPath) },
+		RunLockHeld:        func() (bool, error) { return lock.HeldPastProbe(c.shedPaths.LockPath, c.probeGrace) },
 		SaveEnvelope:       func(raw []byte) (string, error) { return sheddriver.SaveEnvelope(reportsDir, time.Now(), raw) },
 		SettlePath:         shedrun.SettleRecords(location, slug),
 		RecordSettlement:   recordSettlement,

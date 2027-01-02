@@ -687,7 +687,7 @@ func TestChildDriverLockHeld(t *testing.T) {
 			t.Parallel()
 			taskLocation := locationkit.Location(t.TempDir(), slug, ".")
 			tt.arrange(t, taskLocation)
-			if got := childDriverLockHeld(slug, taskLocation); got != tt.want {
+			if got := childDriverLockHeld(slug, taskLocation, time.Millisecond); got != tt.want {
 				t.Errorf("childDriverLockHeld() = %v; want %v", got, tt.want)
 			}
 		})

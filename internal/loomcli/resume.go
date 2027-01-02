@@ -217,13 +217,13 @@ func (c *loomCLI) awaitingResumability(row string) (resumeRefusal, bool) {
 // runLockHeld reports whether a driver holds the run's lock, probing it without keeping it.
 // Another caller's passing probe of the lock reads as no driver.
 func (c *loomCLI) runLockHeld() (bool, error) {
-	return lock.HeldPastProbe(c.shedPaths.LockPath)
+	return lock.HeldPastProbe(c.shedPaths.LockPath, c.probeGrace)
 }
 
 // driverLockHeld reports whether a Go driver holds the run's driver lock, probing it without keeping it.
 // Another caller's passing probe of the lock reads as no driver.
 func (c *loomCLI) driverLockHeld() (bool, error) {
-	return lock.HeldPastProbe(shedrun.DriverLock(c.location, c.runID))
+	return lock.HeldPastProbe(shedrun.DriverLock(c.location, c.runID), c.probeGrace)
 }
 
 // tryHoldLockAt takes the lock at lockPath when no other holder has it, and returns the release of the taken lock.
