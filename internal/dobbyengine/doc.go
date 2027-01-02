@@ -23,7 +23,7 @@
 //     Its `beam.autonomy_cells` key holds the operator's overrides of single settlement-table cells,
 //     one `<action>@<level>` entry each, and a load passes over it.
 //     CheckAutonomyCells refuses an entry its row does not allow, in any config layer.
-//   - Run is the daemon loop, with every seam it reads in Deps.
+//   - Run is the daemon loop, with every seam it reads in Deps, and each probe tick of it keeps the message daemon up.
 //   - `dobby.log` holds the dobby's own lines only, and only the holder of the dobby lock rotates it.
 //     ReadLog reads it back into dated entries, the rotated file included.
 //   - BuildView is the View of one dobby a reader outside its process sees, built from what it is told.
@@ -49,7 +49,6 @@
 //     A failed step logs once per episode and keeps the dobby up to retry.
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
-//   - Each probe tick starts the hub's message daemon when none answers, since an agent in a tent cannot.
 //   - No remote call sleeps the machine's wait on a host while the loop works between two sleeps of its own.
 //     Such a call is refused, and a later probe or catch-up tries again.
 //     A pass in flight runs in the same process, so its calls are refused too meanwhile.
