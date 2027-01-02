@@ -7,7 +7,10 @@
 // An import statement in a comment or a string literal is not read.
 // One continued over several lines by a backslash or an open bracket is read whole.
 // It reads every `import a.b` and `from a.b import c` statement anywhere in a file, nested blocks included.
+// The `lazy` form of either statement counts the same.
 // It also reads the string items of a `pytest_plugins` assignment, each split at commas.
+// The string items of `__all__` in an `__init__.py` count as imports of the package's submodules.
+// A star import of the package loads them, and every other import of the package reaches them too.
 // A relative import resolves against the importing file's directory.
 //
 // An imported module `a.b.c` names every file whose worktree-relative path ends in `a/b/c.py` or `a/b/c/__init__.py`.
@@ -33,10 +36,15 @@
 // It returns the Whole scope, with the reason, when a seed's module names no scanned file.
 //
 // ChangedTests reads the changed test files of two trees through readers the caller gives, and reads no git.
-// A test is a function named `test*` at module level or in a class named `Test*`, as pytest collects by default.
+// A test is a function named `test*` at module level or in a test class, as pytest collects by default.
+// A test class is one named `Test*`, or one with a base whose name ends in `TestCase`, as unittest's does.
+// A fixture is no test, whatever its name.
+// Nor is a function where pytest collects none:
+// in a class or module that sets `__test__ = False`, or in a class with a constructor and no unittest base.
 // A test changed when the base lacks it or the tokens of its definition, decorators included, differ.
 // Bound: the defaults name the tests even where pytest's configuration collects other names.
-// A test class with `__init__`, which pytest skips, still counts.
+// A class is judged by its own lines alone, so what it inherits, such as a constructor, is not seen.
+// A unittest case whose base has another name than `*TestCase` counts only when its own name opens with `Test`.
 //
 // Bound: the closure misses a module named only in a computed string, such as one `importlib.import_module` takes.
 // It also misses a plugin entry point, a file a test reads by path, and a test file outside pytest's default names.

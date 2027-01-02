@@ -38,8 +38,10 @@ A tier is of that row when `gate.languages` lists `python` alone or the tier's `
 from Python source alone.
 It runs no interpreter and reads no pytest configuration.
 A test file is a `.py` file named `test_*.py` or `*_test.py`, pytest's default.
-The derivation reads every `import` and `from ... import` statement of a file, wherever it stands,
+The derivation reads every `import` and `from ... import` statement of a file, wherever it stands and `lazy` or not,
 and the items of a `pytest_plugins` list.
+It also reads the names in the `__all__` of an `__init__.py` as imports of the package's submodules,
+since `from package import *` loads them.
 It resolves a relative import against the importing file's directory.
 A module `a.b.c` names every file whose path ends in `a/b/c.py` or `a/b/c/__init__.py`.
 It names its parents `a.b` and `a` likewise, since importing a submodule runs its packages' `__init__.py`.
@@ -142,6 +144,9 @@ A unittest or doctest suite runs through pytest's own collection.
 
 Under the python scoper `lym gate red-first` runs the test functions the diff adds or changes, by node id.
 It runs them in a checkout of the merge base.
+A test function is one named `test*` at module level, in a class named `Test*`,
+or in a class with a base whose name ends in `TestCase`, such as `unittest.TestCase`.
+A fixture is none, and neither is a function in a class pytest skips for its constructor or for `__test__ = False`.
 The checkout keeps the head's text of:
 
 - each changed test file and `conftest.py`;
@@ -167,6 +172,7 @@ Bound:
 - The base runs with the head's dependencies, since the checkout uses the worktree's `.venv`.
 - A named test's file that fails to import on the base counts red, and stops the other files' named tests from running.
 - A change only to a fixture or helper names no test, so red-first finds none.
+- A unittest case whose base has another name than `*TestCase` is seen only when its own name opens with `Test`.
 - A source module in a test-side directory keeps the head's text.
   The fix then runs on the base, and red-first refuses the run.
 
