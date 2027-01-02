@@ -156,8 +156,8 @@ type record struct {
 	// OrigAt is the time a carried entry was first recorded, and ReceiverAt the time its returned message ended unread.
 	OrigAt     time.Time `json:"orig_at,omitzero"`
 	ReceiverAt time.Time `json:"receiver_at,omitzero"`
-	// SendingHub is the path of the hub that sent an inbound or dropped message,
-	// and SendingShortname the shortname it claimed.
+	// SendingHub is the path of the hub that sent an inbound or dropped message, as it was when the message came.
+	// SendingShortname is the shortname the sender of a dropped message claimed.
 	SendingHub       string `json:"sending_hub,omitempty"`
 	SendingShortname string `json:"sending_shortname,omitempty"`
 	// SendingRepository is the repository name, owner/repo, of the hub that sent an inbound message,
@@ -165,7 +165,8 @@ type record struct {
 	SendingRepository string `json:"sending_repository,omitempty"`
 	// SendingID is the id the sending hub gave an inbound message.
 	SendingID int64 `json:"sending_id,omitempty"`
-	// ReceivingHub is the path of the hub an outbound message goes to.
+	// ReceivingHub is the path the receiving hub of an outbound message had when the message was posted.
+	// For a reply, it is the path that hub had when the answered message came.
 	ReceivingHub string `json:"receiving_hub,omitempty"`
 	// RemoteID is the id the receiving hub gave an outbound message.
 	RemoteID int64 `json:"remote_id,omitempty"`

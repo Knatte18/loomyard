@@ -194,6 +194,28 @@ func endsWithTheReceiver(readFirst bool, want creelengine.OutcomeKind, phrase st
 	}
 }
 
+// answeredAfterAMove returns a row in which a question is answered after the hub that moved picks was moved.
+// The answer must reach the asker as mail.
+func answeredAfterAMove(moved func(p *hubPair) *rig) func(t *testing.T, p *hubPair) {
+	return func(t *testing.T, p *hubPair) {
+		p.unpark()
+		p.startSending()
+		p.startReceiving()
+		mustCall(t, p.client(p.sending), creelengine.Request{Verb: creelengine.VerbPost, Receiver: rcvAlpha, Text: "question", ExpectReply: true})
+		p.awaitEvents(p.sending, "remote-delivered", 1)
+		asked := mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbRead}).Messages
+		if len(asked) != 1 {
+			t.Fatalf("the receiver read %+v; want the question", asked)
+		}
+		p.move(moved(p))
+		mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbReply, ID: asked[0].ID, Text: "answer"})
+		p.awaitEvents(p.receiving, "remote-delivered", 1)
+		if mail := mustCall(t, p.client(p.sending), creelengine.Request{Verb: creelengine.VerbRead}).Messages; len(mail) != 1 || mail[0].Body != "answer" {
+			t.Errorf("the asker read %+v; want the answer", mail)
+		}
+	}
+}
+
 // hubAnswer is the script of a fake hub: the response, or a raw line written in its place.
 type hubAnswer = func(creelengine.Request) (creelengine.Response, string)
 
@@ -562,6 +584,31 @@ func TestScheduler_Outbound(t *testing.T) {
 				t.Errorf("the receiver read %+v; want the message posted before the restart", resp.Messages)
 			}
 		}},
+		{"AnAnswerReachesAnAskingHubThatMoved", answeredAfterAMove(func(p *hubPair) *rig { return p.sending })},
+		{"AnAnswerArrivesFromAnAskedHubThatMoved", answeredAfterAMove(func(p *hubPair) *rig { return p.receiving })},
+		{"AMessageThatWaitedReachesAReceivingHubThatMoved", func(t *testing.T, p *hubPair) {
+			p.startSending()
+			p.startReceiving()
+			p.pending("waited")
+			p.move(p.receiving)
+			p.awaitEvents(p.sending, "remote-delivered", 1)
+			if mail := mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbRead}).Messages; len(mail) != 1 || mail[0].Body != "waited" {
+				t.Errorf("the receiver read %+v; want the message posted before the move", mail)
+			}
+		}},
+		{"ASendingHubThatMovedIsToldOfItsWaitingMailAndItsRepeatedMessageIsKnownAsHeld", func(t *testing.T, p *hubPair) {
+			p.unpark()
+			p.startSending()
+			p.startReceiving()
+			mail := p.pending("the order")
+			held := p.awaitEvents(p.sending, "remote-delivered", 1)[0].RemoteID
+			p.move(p.sending)
+			p.sweepPastTheLimit()
+			p.awaitEvents(p.receiving, "overdue-told", 1)
+			if got := wantAccepted(t, p.deliver(mail)); got != held {
+				t.Errorf("the repeated message got id %d; want the held id %d", got, held)
+			}
+		}},
 		{"AReceivingDaemonThatExitsAtEachStartIsStartedThreeTimesAndTheMessageReturnsWithStartCapped", func(t *testing.T, p *hubPair) {
 			p.unpark()
 			p.startSending()
@@ -693,21 +740,23 @@ func TestScheduler_Outbound(t *testing.T) {
 			}
 		}},
 		{"ADeliveredReplyNamingAnIdThatWasNeverSentToItsSenderOrIsNoLongerKeptIsRefusedWithNoDrop", func(t *testing.T, p *hubPair) {
-			outbound := func(id int, from, hub string) string {
-				return fmt.Sprintf(`{"event":"outbound","at":"2026-10-01T11:00:00Z","id":%d,"from":%q,"to":%q,"receiving_hub":%q,"kind":"mail","body":"q"}`, id, from, alpha, hub)
+			const elsewhere = "zz:alpha:driver"
+			outbound := func(id int, from, to, hub string) string {
+				return fmt.Sprintf(`{"event":"outbound","at":"2026-10-01T11:00:00Z","id":%d,"from":%q,"to":%q,"receiving_hub":%q,"kind":"mail","body":"q"}`, id, from, to, hub)
 			}
 			delivered := func(id int) string {
 				return fmt.Sprintf(`{"event":"remote-delivered","at":"2026-10-01T11:00:01Z","id":%d,"remote_id":9}`, id)
 			}
 			p.receiving.writeJournal("2026-10-01",
-				outbound(5, rcvAlpha, "/hubs/elsewhere"), delivered(5),
-				outbound(6, rcvBeta, p.sending.geom.HubPath), delivered(6))
+				outbound(5, rcvAlpha, elsewhere, "/hubs/elsewhere"), delivered(5),
+				outbound(6, rcvBeta, alpha, p.sending.geom.HubPath), delivered(6))
 			p.startReceiving()
 			for _, tt := range []struct {
-				name    string
-				replyTo int64
-			}{{"SentToAnotherHub", 5}, {"SentBySomeoneElse", 6}, {"DroppedByRetention", 99}} {
-				mail := creelengine.HubMail{SendingID: 20, Sender: alpha, Receiver: rcvAlpha, ReplyTo: tt.replyTo, Posted: epoch, Body: "reply"}
+				name        string
+				replyTo     int64
+				deliveredTo string
+			}{{"SentToAnotherHub", 5, ""}, {"SentToAnotherHubWhoseStrandTheReplyNames", 5, elsewhere}, {"SentBySomeoneElse", 6, ""}, {"DroppedByRetention", 99, ""}} {
+				mail := creelengine.HubMail{SendingID: 20, Sender: alpha, Receiver: rcvAlpha, ReplyTo: tt.replyTo, DeliveredTo: tt.deliveredTo, Posted: epoch, Body: "reply"}
 				wantRefused(t, p.deliver(mail), fmt.Sprintf("#%d", tt.replyTo))
 			}
 			if got := p.count(p.receiving, "dropped") + p.count(p.receiving, "inbound"); got != 0 {

@@ -211,7 +211,7 @@ func (s *Store) takeInbound(mail HubMail) (DeliverAnswer, error) {
 				answer = &DeliverAnswer{Delivery: deliveryRefused, Reason: err.Error()}
 			} else if mail.ReplyTo != 0 {
 				holder := cmp.Or(mail.DeliveredTo, mail.Sender)
-				if sent := s.state.outbound[mail.ReplyTo]; sent == nil || sent.ReceivingHub != sendingHub || sent.From != mail.Receiver || sent.To != holder {
+				if sent := s.state.outbound[mail.ReplyTo]; sent == nil || hubOf(holder) != senderName.Shortname || sent.From != mail.Receiver || sent.To != holder {
 					answer = &DeliverAnswer{Delivery: deliveryRefused, Reason: fmt.Sprintf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"", mail.ReplyTo, mail.Receiver, holder, mail.Receiver)}
 				}
 			}
@@ -280,32 +280,38 @@ func (s *Store) refuseDeliveredNames(mail HubMail) (agentname.Name, string) {
 	return senderName, ""
 }
 
-// heldLocked returns the message this hub holds from the hub at sendingHub under mail's sending id, if it matches mail.
-// A match has the same sender, receiver, reply-to id, expect-reply flag, post time to the nanosecond and body hash.
-// A difference returns clash, the reason, which names the ids this hub holds from that hub.
+// isDeliveryOf reports whether this message is the one from another hub that mail carries.
+// The two share their sending id, sender, receiver, reply-to id, expect-reply flag and body hash.
+// Their post times are equal to the nanosecond.
+func (m *Message) isDeliveryOf(mail HubMail) bool {
+	return m.SendingHub != "" && m.SendingID == mail.SendingID && m.From == mail.Sender && m.DeliveredTo == mail.Receiver &&
+		m.ReplyTo == mail.ReplyTo && m.ExpectReply == mail.ExpectReply && m.RemotePosted.Equal(mail.Posted) && bodyHash(m.Body) == mail.BodyHash
+}
+
+// heldLocked returns the message this hub already holds for mail, whatever path its sending hub had when it came.
+// A clash, and the ids its reason names, count only messages from a hub with the sender's shortname at sendingHub.
+// When it holds none for mail but one of those has the sending id, mail cannot be stored, and clash is the reason.
+// Another path does not count: a new hub that takes over a shortname there starts its ids anew.
 func (s *Store) heldLocked(sendingHub string, mail HubMail) (held *Message, clash string) {
 	var (
-		found    *Message
+		taken    bool
 		low, top int64
 	)
 	for _, msg := range s.state.messages {
-		if msg.SendingHub != sendingHub {
+		if msg.isDeliveryOf(mail) {
+			return msg, ""
+		}
+		if msg.SendingHub != sendingHub || hubOf(msg.From) != hubOf(mail.Sender) {
 			continue
 		}
-		if msg.SendingID == mail.SendingID {
-			found = msg
-		}
+		taken = taken || msg.SendingID == mail.SendingID
 		if low == 0 || msg.SendingID < low {
 			low = msg.SendingID
 		}
 		top = max(top, msg.SendingID)
 	}
-	if found == nil {
+	if !taken {
 		return nil, ""
-	}
-	if found.From == mail.Sender && found.DeliveredTo == mail.Receiver && found.ReplyTo == mail.ReplyTo && found.ExpectReply == mail.ExpectReply &&
-		found.RemotePosted.Equal(mail.Posted) && bodyHash(found.Body) == mail.BodyHash {
-		return found, ""
 	}
 	return nil, fmt.Sprintf("creel: id clash: this hub holds ids %d-%d from that hub; a post succeeds once its ids pass %d or those messages pass the seven-day retention", low, top, top)
 }

@@ -74,9 +74,9 @@ type Store struct {
 	// dropWindows maps the path of a sending hub to its window of drop notices.
 	// It is kept in memory alone.
 	dropWindows map[string]*dropWindow
-	// outboundHook takes a hub path when a message to that hub is queued.
-	// outboundWakes holds paths until it runs.
-	outboundHook  func(hubPath string)
+	// outboundHook takes a hub's shortname when a message to that hub is queued.
+	// outboundWakes holds shortnames until it runs.
+	outboundHook  func(shortname string)
 	outboundWakes []string
 	// bridge tells the store this machine's names and whether an orch may post to another machine.
 	// It also takes word of each message journaled for another machine.
@@ -215,10 +215,10 @@ func (s *Store) do(fn func() error) error {
 	}
 	if outboundHook != nil {
 		seen := map[string]bool{}
-		for _, hubPath := range outboundWakes {
-			if !seen[hubPath] {
-				seen[hubPath] = true
-				outboundHook(hubPath)
+		for _, shortname := range outboundWakes {
+			if !seen[shortname] {
+				seen[shortname] = true
+				outboundHook(shortname)
 			}
 		}
 	}

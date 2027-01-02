@@ -1,4 +1,5 @@
 // hubs.go declares the told seam to the other hubs of the machine and the recording of this engine's hub.
+// It also finds another hub by the shortname its strands' names carry.
 
 package creelengine
 
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -52,6 +54,24 @@ func (e hubUnresolved) Is(target error) bool { return target == ErrHubUnresolved
 
 // NewHubUnresolved returns an error with the given text that matches the unresolved-hub sentinel under errors.Is.
 func NewHubUnresolved(text string) error { return hubUnresolved(text) }
+
+// hubOf returns the shortname of the hub the strand called name belongs to, and "" when name is no strand's full name.
+func hubOf(name string) string {
+	parsed, err := agentname.Parse(name)
+	if err != nil {
+		return ""
+	}
+	return parsed.Shortname
+}
+
+// presentGeometry returns the geometry of the one hub that recorded shortname, at the path the hub has now.
+func presentGeometry(hubs HubDirectory, shortname string) (Geometry, error) {
+	hubPath, err := hubs.Lookup(shortname)
+	if err != nil {
+		return Geometry{}, err
+	}
+	return hubs.Geometry(hubPath)
+}
 
 // hubRecordInterval is how soon after a record that succeeded the engine records its hub again at a served local verb.
 const hubRecordInterval = time.Minute

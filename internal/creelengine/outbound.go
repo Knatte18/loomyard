@@ -74,18 +74,18 @@ func quoteAnswer(text string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
 }
 
-// SetOutboundHook sets the function called with a receiving hub's path.
+// SetOutboundHook sets the function called with a receiving hub's shortname.
 // The hook is called whenever an outbound message to that hub is queued.
 // It runs after the verb has released the store's mutex, so it may call back into the store.
-func (s *Store) SetOutboundHook(hook func(hubPath string)) {
+func (s *Store) SetOutboundHook(hook func(shortname string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.outboundHook = hook
 }
 
-// wakeOutboundLocked signals that an outbound message to the hub at hubPath is queued.
-func (s *Store) wakeOutboundLocked(hubPath string) {
-	s.outboundWakes = append(s.outboundWakes, hubPath)
+// wakeOutboundLocked signals that an outbound message to the hub shortname is queued.
+func (s *Store) wakeOutboundLocked(shortname string) {
+	s.outboundWakes = append(s.outboundWakes, shortname)
 }
 
 // hubDirectory returns the directory of the other hubs, or nil when this engine serves no other hub.
@@ -95,13 +95,13 @@ func (s *Store) hubDirectory() HubDirectory {
 	return s.hubs
 }
 
-// pendingOutbound returns the outbound messages to the hub at hubPath that are not yet settled, oldest first.
-func (s *Store) pendingOutbound(hubPath string) []outboundEntry {
+// pendingOutbound returns the outbound messages to the hub shortname that are not yet settled, oldest first.
+func (s *Store) pendingOutbound(shortname string) []outboundEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var pending []outboundEntry
 	for _, entry := range s.state.outbound {
-		if entry.ReceivingHub == hubPath && entry.State == outboundPending {
+		if entry.ReceivingHub != "" && entry.State == outboundPending && hubOf(entry.To) == shortname {
 			pending = append(pending, *entry)
 		}
 	}
@@ -109,16 +109,19 @@ func (s *Store) pendingOutbound(hubPath string) []outboundEntry {
 	return pending
 }
 
-// outboundHubs returns the paths of the hubs with an unsettled outbound message, in path order.
+// outboundHubs returns the shortnames of the hubs with an unsettled outbound message, in order.
 func (s *Store) outboundHubs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	seen := map[string]bool{}
 	var hubs []string
 	for _, entry := range s.state.outbound {
-		if entry.ReceivingHub != "" && entry.State == outboundPending && !seen[entry.ReceivingHub] {
-			seen[entry.ReceivingHub] = true
-			hubs = append(hubs, entry.ReceivingHub)
+		if entry.ReceivingHub == "" || entry.State != outboundPending {
+			continue
+		}
+		if shortname := hubOf(entry.To); !seen[shortname] {
+			seen[shortname] = true
+			hubs = append(hubs, shortname)
 		}
 	}
 	sort.Strings(hubs)
@@ -206,62 +209,64 @@ func (s *Store) postNoticeLocked(notice record, listing strandListing) error {
 	return s.deliverMailLocked(id, notice.To)
 }
 
-// wakeOutbound starts the worker of the hub at hubPath when the hub has a pending outbound message and no worker runs.
+// wakeOutbound starts the worker of the hub shortname when the hub has a pending outbound message and no worker runs.
 // A running worker is left alone.
 // A wake never hastens its retry.
 // Without a directory of the other hubs, no worker starts.
-func (s *Scheduler) wakeOutbound(hubPath string) {
+func (s *Scheduler) wakeOutbound(shortname string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopping || s.store.hubDirectory() == nil || s.outbound[hubPath] != nil {
+	if s.stopping || s.store.hubDirectory() == nil || s.outbound[shortname] != nil {
 		return
 	}
-	if len(s.store.pendingOutbound(hubPath)) == 0 {
+	if len(s.store.pendingOutbound(shortname)) == 0 {
 		return
 	}
-	started := &outboundWorker{scheduler: s, hubPath: hubPath}
-	s.outbound[hubPath] = started
+	started := &outboundWorker{scheduler: s, shortname: shortname}
+	s.outbound[shortname] = started
 	s.wg.Add(1)
 	go started.run()
 }
 
-// countHubStart counts one successful start of the daemon of the hub at hubPath.
-func (s *Scheduler) countHubStart(hubPath string) {
+// countHubStart counts one successful start of the daemon of the hub shortname.
+func (s *Scheduler) countHubStart(shortname string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hubStarts[hubPath]++
+	s.hubStarts[shortname]++
 }
 
-// hubStartsCapped reports whether the daemon of the hub at hubPath was started maxHubStarts times without answering a call since.
-func (s *Scheduler) hubStartsCapped(hubPath string) bool {
+// hubStartsCapped reports whether the daemon of the hub shortname was started too often:
+// maxHubStarts times without answering a call since.
+func (s *Scheduler) hubStartsCapped(shortname string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.hubStarts[hubPath] >= maxHubStarts
+	return s.hubStarts[shortname] >= maxHubStarts
 }
 
-// hubAnswered resets the start count and the cap warning of the hub at hubPath, because it has answered a call.
-func (s *Scheduler) hubAnswered(hubPath string) {
+// hubAnswered resets the start count and the cap warning of the hub shortname, because it has answered a call.
+func (s *Scheduler) hubAnswered(shortname string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.hubStarts, hubPath)
-	delete(s.hubCapWarned, hubPath)
+	delete(s.hubStarts, shortname)
+	delete(s.hubCapWarned, shortname)
 }
 
-// firstCapWarning reports whether this is the first cap warning for the hub at hubPath in the current episode.
-func (s *Scheduler) firstCapWarning(hubPath string) bool {
+// firstCapWarning reports whether this is the first cap warning for the hub shortname in the current episode.
+func (s *Scheduler) firstCapWarning(shortname string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.hubCapWarned[hubPath] {
+	if s.hubCapWarned[shortname] {
 		return false
 	}
-	s.hubCapWarned[hubPath] = true
+	s.hubCapWarned[shortname] = true
 	return true
 }
 
 // outboundWorker delivers the outbound messages to one receiving hub, one at a time, oldest first.
 type outboundWorker struct {
 	scheduler *Scheduler
-	hubPath   string
+	// shortname names the receiving hub, whose folder may change between two attempts.
+	shortname string
 	// journalWarned is true from the warning for a failed journal write until a journal write succeeds.
 	journalWarned bool
 }
@@ -283,7 +288,7 @@ func (w *outboundWorker) run() {
 			return
 		default:
 		}
-		pending := store.pendingOutbound(w.hubPath)
+		pending := store.pendingOutbound(w.shortname)
 		if len(pending) == 0 {
 			if w.retire() {
 				return
@@ -315,10 +320,10 @@ func (w *outboundWorker) retire() bool {
 	s := w.scheduler
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.store.pendingOutbound(w.hubPath)) > 0 && !s.stopping {
+	if len(s.store.pendingOutbound(w.shortname)) > 0 && !s.stopping {
 		return false
 	}
-	delete(s.outbound, w.hubPath)
+	delete(s.outbound, w.shortname)
 	return true
 }
 
@@ -339,7 +344,7 @@ func (w *outboundWorker) conclude(entry outboundEntry, answer deliverOutcome) bo
 	if err != nil {
 		if !w.journalWarned {
 			w.journalWarned = true
-			logger.Warn("creel outbound: could not journal the settling of a message to another hub, so it is tried again", "id", entry.ID, "hub", w.hubPath, "error", err)
+			logger.Warn("creel outbound: could not journal the settling of a message to another hub, so it is tried again", "id", entry.ID, "hub", w.shortname, "error", err)
 		}
 		return false
 	}
@@ -353,19 +358,19 @@ func (w *outboundWorker) conclude(entry outboundEntry, answer deliverOutcome) bo
 func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	scheduler := w.scheduler
 	hubs := scheduler.store.hubDirectory()
-	geometry, err := hubs.Geometry(w.hubPath)
+	geometry, err := presentGeometry(hubs, w.shortname)
 	if err != nil {
 		return deliverOutcome{reason: codeHubUnreadable}
 	}
-	capped := scheduler.hubStartsCapped(w.hubPath)
+	capped := scheduler.hubStartsCapped(w.shortname)
 	spawnFailed := false
 	var spawn func() (Spawn, error)
 	if !capped {
 		spawn = func() (Spawn, error) {
-			started, err := hubs.Spawn(w.hubPath, geometry.DaemonLogPath)
+			started, err := hubs.Spawn(geometry.HubPath, geometry.DaemonLogPath)
 			spawnFailed = err != nil
 			if err == nil {
-				scheduler.countHubStart(w.hubPath)
+				scheduler.countHubStart(w.shortname)
 			}
 			return started, err
 		}
@@ -381,7 +386,7 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	)
 	switch {
 	case errors.As(err, &refusal):
-		scheduler.hubAnswered(w.hubPath)
+		scheduler.hubAnswered(w.shortname)
 		return deliverOutcome{reason: quoteAnswer(refusal.Error())}
 	case errors.Is(err, ErrWaitTimeout):
 		return deliverOutcome{reason: codeTimeout}
@@ -389,8 +394,8 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 		return deliverOutcome{reason: codeConnectFailed}
 	case errors.As(err, &lost):
 		if capped {
-			if scheduler.firstCapWarning(w.hubPath) {
-				logger.Warn("creel outbound: the daemon of another hub was started too often without answering, so it is not started again until it answers; see its daemon log", "hub", w.hubPath, "daemon_log", geometry.DaemonLogPath)
+			if scheduler.firstCapWarning(w.shortname) {
+				logger.Warn("creel outbound: the daemon of another hub was started too often without answering, so it is not started again until it answers; see its daemon log", "hub", w.shortname, "daemon_log", geometry.DaemonLogPath)
 			}
 			return deliverOutcome{reason: codeStartCapped}
 		}
@@ -398,7 +403,7 @@ func (w *outboundWorker) attempt(entry outboundEntry) (answer deliverOutcome) {
 	case err != nil:
 		return deliverOutcome{reason: codeBadAnswer}
 	}
-	scheduler.hubAnswered(w.hubPath)
+	scheduler.hubAnswered(w.shortname)
 	switch resp.Delivery {
 	case deliveryAccepted:
 		return deliverOutcome{delivery: deliveryAccepted, remoteID: resp.ID, waits: parseWaitReason(string(resp.WaitReason))}

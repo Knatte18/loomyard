@@ -88,7 +88,7 @@ func (s *Store) postOtherHub(sender Sender, receiver, shortname, body string, op
 		}); err != nil {
 			return err
 		}
-		s.wakeOutboundLocked(hubPath)
+		s.wakeOutboundLocked(shortname)
 		var err error
 		switch {
 		case opts.Wait:
@@ -123,6 +123,6 @@ func (s *Store) replyOtherHubLocked(sender Sender, original *Message, answers in
 	}); err != nil {
 		return 0, err
 	}
-	s.wakeOutboundLocked(original.SendingHub)
+	s.wakeOutboundLocked(hubOf(original.From))
 	return id, nil
 }

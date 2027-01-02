@@ -435,6 +435,10 @@
 // The engine reaches the other hubs only through the told HubDirectory;
 // a daemon with a nil HubDirectory serves no other hub, and a failed record of this hub never stops it serving its own.
 //
+// Another hub is known by the shortname in its strands' names, and its path is looked up at every call to it.
+// The paths in the journal say where a hub stood, and no call goes to them.
+// Mail, a reply, `overdue` and `ended` so reach a hub that was moved after the post.
+//
 // With a HubDirectory set, a post to a name of another hub is accepted only from a strand to a strand,
 // to a shortname that resolves to one hub in the machine record.
 // Each refusal carries its own way forward.

@@ -386,12 +386,31 @@ func newHubPair(t *testing.T) *hubPair {
 	receivingAlpha := creelfake.LiveStrand(rcvAlpha)
 	receivingAlpha.PanePID = os.Getpid()
 	receiving.del.SetStrands(receivingAlpha, creelfake.LiveStrand(rcvBeta), creelfake.LiveStrand(rcvOrch), creelfake.LiveStrand("lyt:orch-2"))
-	for _, r := range []*rig{sending, receiving} {
+	pair := &hubPair{t: t, sending: sending, receiving: receiving}
+	pair.recordHubs()
+	sending.hubs.SetGeometryError(receiving.geom.HubPath, errors.New("the receiving hub's daemon is parked"))
+	return pair
+}
+
+// recordHubs gives each rig a new hub directory that knows both hubs as they now stand.
+func (p *hubPair) recordHubs() {
+	for _, r := range []*rig{p.sending, p.receiving} {
 		hubs := creelfake.NewHubs()
-		hubs.Add("ly", sending.geom)
-		hubs.Add("lyt", receiving.geom)
+		hubs.Add("ly", p.sending.geom)
+		hubs.Add("lyt", p.receiving.geom)
 		r.hubs, r.goos = hubs, "linux"
 	}
-	sending.hubs.SetGeometryError(receiving.geom.HubPath, errors.New("the receiving hub's daemon is parked"))
-	return &hubPair{t: t, sending: sending, receiving: receiving}
+}
+
+// move gives the rig's hub another path while both daemons are down, and starts them again.
+// Both daemons must run.
+// Afterwards each hub reaches the other.
+func (p *hubPair) move(r *rig) {
+	p.t.Helper()
+	must(p.t, p.sendingRun.stop())
+	must(p.t, p.receivingRun.stop())
+	r.geom.HubPath += "-moved"
+	p.recordHubs()
+	p.startReceiving()
+	p.startSending()
 }

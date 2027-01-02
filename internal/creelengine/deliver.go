@@ -54,9 +54,10 @@ type Scheduler struct {
 	wg       sync.WaitGroup
 	// sweepWake tells the removed-holder sweep that the pool changed.
 	sweepWake chan struct{}
-	// outbound holds the one worker of each receiving hub path with a pending outbound message.
+	// outbound holds the one worker of each receiving hub's shortname with a pending outbound message.
 	outbound map[string]*outboundWorker
-	// hubStarts counts starts per hub path since its daemon last answered; hubCapWarned marks paths warned this episode.
+	// hubStarts counts starts per hub shortname since its daemon last answered;
+	// hubCapWarned marks the shortnames warned this episode.
 	hubStarts    map[string]int
 	hubCapWarned map[string]bool
 	// machineWake tells the machine hour loop that a message to another machine was journaled.
@@ -89,8 +90,8 @@ func (s *Scheduler) Start() {
 	for _, holder := range s.store.chaseSubjects() {
 		s.wake(holder)
 	}
-	for _, hubPath := range s.store.outboundHubs() {
-		s.wakeOutbound(hubPath)
+	for _, shortname := range s.store.outboundHubs() {
+		s.wakeOutbound(shortname)
 	}
 }
 

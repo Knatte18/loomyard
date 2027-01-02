@@ -254,7 +254,7 @@ type hubWord struct {
 // tellSendingHub gives the hub that sent msg the word about it, with reason as a code.
 // It journals the word's event once that hub took it, and starts no daemon.
 func (s *Store) tellSendingHub(msg Message, word hubWord, reason string) error {
-	geometry, err := s.hubDirectory().Geometry(msg.SendingHub)
+	geometry, err := presentGeometry(s.hubDirectory(), hubOf(msg.From))
 	if err != nil {
 		return fmt.Errorf("creel: cannot reach the sending hub: %w", err)
 	}
@@ -274,7 +274,8 @@ func (s *Store) tellSendingHub(msg Message, word hubWord, reason string) error {
 	})
 }
 
-// tellSendingHubs gives tell each of messages, all from other hubs, and returns the last error per sending hub.
+// tellSendingHubs gives tell each of messages, all from other hubs.
+// It returns the last error of each sending hub, by shortname.
 // A hub that takes no word is left until the next sweep.
 // Its failure is logged with what the word is about, unless lastErrors holds the same error for that hub.
 // Without a directory of the other hubs it tells nothing.
@@ -289,14 +290,15 @@ func (s *Scheduler) tellSendingHubs(messages []Message, tell func(Message) error
 			return failed
 		default:
 		}
-		if failed[msg.SendingHub] != "" {
+		shortname := hubOf(msg.From)
+		if failed[shortname] != "" {
 			continue
 		}
 		if err := tell(msg); err != nil {
-			failed[msg.SendingHub] = err.Error()
-			if lastErrors[msg.SendingHub] != err.Error() {
+			failed[shortname] = err.Error()
+			if lastErrors[shortname] != err.Error() {
 				logger.Warn("creel sweep: could not tell a sending hub about its mail here, so it is told again later",
-					"about", about, "id", msg.ID, "hub", msg.SendingHub, "error", err)
+					"about", about, "id", msg.ID, "hub", shortname, "error", err)
 			}
 		}
 	}

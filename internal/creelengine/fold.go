@@ -70,7 +70,8 @@ type Message struct {
 	// both are empty otherwise.
 	EndedUnreadBy string
 	EndedUnreadAt time.Time
-	// SendingHub is the path of the hub that sent the message, empty for every local message.
+	// SendingHub is the path the hub that sent the message had when it came, empty for every local message.
+	// The hub may have moved since; the shortname in From still names it.
 	SendingHub string
 	// SendingRepository is the repository name, owner/repo, of the hub that sent the message, empty when it had none.
 	SendingRepository string
@@ -149,7 +150,8 @@ type outboundEntry struct {
 	ID   int64
 	From string
 	// To is the receiver's name, which for another machine is the full <machine>::<name> address.
-	To               string
+	To string
+	// ReceivingHub is a path the receiving hub had, and the hub may have moved since; the shortname in To still names it.
 	ReceivingHub     string
 	ReceivingMachine string
 	Kind             string

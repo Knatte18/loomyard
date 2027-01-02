@@ -36,12 +36,13 @@ type LogEntry struct {
 	ReplyTo int64
 	// Chase is the chase number a chased entry records, 0 for every other entry.
 	Chase int
-	// SendingHub and SendingID are the hub path and the id on it of an inbound message;
+	// SendingHub is the path the sending hub had when an inbound message came, and SendingID the id that hub gave it;
 	// a dropped entry carries SendingHub and SendingShortname.
 	SendingHub       string
 	SendingShortname string
 	SendingID        int64
-	// ReceivingHub is the hub path an outbound message goes to.
+	// ReceivingHub is the path journaled for the receiving hub of an outbound message.
+	// The hub may have moved since.
 	ReceivingHub string
 	// RemoteID is the id the receiving hub gave a delivered outbound message.
 	RemoteID int64
