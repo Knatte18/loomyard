@@ -169,6 +169,7 @@
 //     the refusal of a `defer` does not restart that clock, and the refusal of a note's size does, once it is read.
 //   - clearing: `/clear` is injected once the resume prompt has rendered; creel types it at the orch's next idle.
 //   - compacting: LastHandoff moves to the note, and `/compact` is injected with a focus stencil as its argument.
+//     The focus asks for a summary within a fixed number of characters; no check measures the summary.
 //     A compaction ends without a turn end; a compaction boundary in the transcript after the phase was entered
 //     completes the phase, and the reload sequence follows.
 //     A boundary found while the `/compact` inject is still queued means the session compacted itself;

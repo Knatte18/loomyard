@@ -6,15 +6,14 @@ package stencils
 // A key is the set's text names, sorted and joined by " + ".
 // An entry is only ever lowered or removed: a change that merges a job's copies takes its lines off.
 var repeatedLineList = map[string]int{
-	"autonomy-kind-notice + orch-role":                                          1,
-	"autonomy-verdict-info + autonomy-verdict-operator + autonomy-verdict-orch": 1,
-	"autonomy-verdict-operator + autonomy-verdict-orch":                         1,
-	"beam-template-describe + landing-template-describe":                        1,
-	"bouncer-fragment-decide-capped + bouncer-fragment-decide-open":             1,
-	"bouncer-fragment-parent-review + burler-parent-consolidation":              1,
-	"bouncer-template-judge + bouncer-template-seed + harden-template-seed":     2,
-	"bouncer-template-judge + bouncer-template-seed":                            1,
-	"burler-fix-self-check + twill-directive":                                   3,
+	"autonomy-verdict-info + autonomy-verdict-operator + autonomy-verdict-orch":                                                               1,
+	"autonomy-verdict-operator + autonomy-verdict-orch":                                                                                       1,
+	"beam-template-describe + landing-template-describe":                                                                                      1,
+	"bouncer-fragment-decide-capped + bouncer-fragment-decide-open":                                                                           1,
+	"bouncer-fragment-parent-review + burler-parent-consolidation":                                                                            1,
+	"bouncer-template-judge + bouncer-template-seed + harden-template-seed":                                                                   2,
+	"bouncer-template-judge + bouncer-template-seed":                                                                                          1,
+	"burler-fix-self-check + twill-directive":                                                                                                 3,
 	"burler-template-assist-reviewer + burler-template-assist-reviewer-fanned + burler-template-reviewer + burler-template-reviewer-assisted": 2,
 	"burler-template-assist-reviewer + burler-template-assist-reviewer-fanned":                                                                1,
 	"burler-template-reviewer + burler-template-reviewer-assisted":                                                                            4,

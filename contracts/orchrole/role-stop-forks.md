@@ -1,6 +1,15 @@
-<!-- This is the orch role's on-demand file for sending a stop to a one-shot fork and acting on its report.
+<!-- This is the orch role's on-demand file for telling a stall from a suspend,
+     and for sending a stop to a one-shot fork and acting on its report.
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
-# A stop's fork
+# A stall, and a stop's fork
+
+## Before you read a gap as a stall
+
+Before reading an idle notice, a transcript gap or a long phase as a stall, check the system log for a suspend window.
+On Linux, read it with `journalctl -o short-iso | grep -E "Performing sleep operation|System returned from sleep"`.
+A gap that matches a sleep window is no fault.
+
+## A stop's fork
 
 The fork only reads: it runs only read-only `lym` commands and reads files, sends no message and edits nothing.
 It reads what the stop left behind:

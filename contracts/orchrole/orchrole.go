@@ -14,6 +14,8 @@ import _ "embed"
 var Role []byte
 
 var (
+	//go:embed role-away.md
+	away []byte
 	//go:embed role-beams.md
 	beams []byte
 	//go:embed role-benches.md
@@ -26,10 +28,16 @@ var (
 	hibernate []byte
 	//go:embed role-intake.md
 	intake []byte
+	//go:embed role-knock-offs.md
+	knockOffs []byte
 	//go:embed role-landing-halts.md
 	landingHalts []byte
+	//go:embed role-landings.md
+	landings []byte
 	//go:embed role-operator-tools.md
 	operatorTools []byte
+	//go:embed role-other-hubs.md
+	otherHubs []byte
 	//go:embed role-pull-request.md
 	pullRequest []byte
 	//go:embed role-raddle-split.md
@@ -52,14 +60,18 @@ var (
 // Each key is the file name its text renders to beside the role, the name the role calls it by.
 // Each text is a leading comment, then a body with no marker.
 var OnDemand = map[string][]byte{
+	"role-away.md":           away,
 	"role-beams.md":          beams,
 	"role-benches.md":        benches,
 	"role-chases.md":         chases,
 	"role-findings.md":       findings,
 	"role-hibernate.md":      hibernate,
 	"role-intake.md":         intake,
+	"role-knock-offs.md":     knockOffs,
 	"role-landing-halts.md":  landingHalts,
+	"role-landings.md":       landings,
 	"role-operator-tools.md": operatorTools,
+	"role-other-hubs.md":     otherHubs,
 	"role-pull-request.md":   pullRequest,
 	"role-raddle-split.md":   raddleSplit,
 	"role-review-request.md": reviewRequest,

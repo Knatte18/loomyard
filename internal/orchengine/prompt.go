@@ -61,6 +61,9 @@ const (
 	exitRelaunchStencil    = "orch-template-exit-relaunch"
 )
 
+// compactSummaryMaxChars is the most characters the summary of a compact may hold.
+const compactSummaryMaxChars = 15000
+
 // exitRelaunchBeamMarker is the exit-relaunch note's marker for the beam's slug, empty for the prime.
 const exitRelaunchBeamMarker = "beam"
 
@@ -294,9 +297,10 @@ func RenderUsageLimitWake(stencilsDir string, resetsAt time.Time) (string, error
 	return render(stencilsDir, usageLimitWakeStencil, map[string]string{"reset": reset}, true)
 }
 
-// RenderCompactFocus renders the one-line focus text typed after `/compact`.
+// RenderCompactFocus renders the one-line focus text typed after `/compact`, with the summary's size limit filled in.
 func RenderCompactFocus(stencilsDir string) (string, error) {
-	return render(stencilsDir, compactStencilName, nil, true)
+	values := map[string]string{"summary_max_chars": strconv.Itoa(compactSummaryMaxChars)}
+	return render(stencilsDir, compactStencilName, values, true)
 }
 
 // RenderExitRelaunchNote renders the one-line note an orch relaunched after its session was ended from its pane gets.
