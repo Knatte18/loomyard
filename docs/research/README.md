@@ -106,6 +106,8 @@ what is left of those was found and not filed.
   Outcome: open; `reports-reread-whole-history`, `view-decodes-all-gate-records`, `cleanup-lists-emptied-runs`, `launch-manifests-never-removed` and `helper-reports-never-removed` are fixed; the other two filed faults are not yet acted on.
 - [mail-and-peers](bug-hunt-2027-01/mail-and-peers.md) — messages and work lost, doubled or late between agents, Slack, machines and the farm, with the twenty-seven faults filed as bug notes, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
+- [moves-and-actions](bug-hunt-2027-01/moves-and-actions.md) — faults in moving a hub, board actions and stopping a hub, with the four shown filed in three bug notes, what was only read in the code and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
 
 ## burler — review rounds, lenses and fixers
 
