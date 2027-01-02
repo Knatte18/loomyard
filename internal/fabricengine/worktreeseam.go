@@ -23,7 +23,7 @@ type WorktreeSeam interface {
 	TookIn(event fabriclayout.WorktreeEvent) error
 }
 
-const seamWayForward = "run `lym heddle render` in that worktree"
+const seamWayForward = "run `lym heddle render` of the installed lym in that worktree"
 
 var installedWorktreeSeam atomic.Pointer[WorktreeSeam]
 

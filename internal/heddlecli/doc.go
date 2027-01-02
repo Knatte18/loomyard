@@ -29,6 +29,7 @@
 // An entry aimed at `board-policy-skill` adds a hub rule to the `board-policy` skill, after lym's own policy.
 // Both save the change under the Bolt write lock and render `HEDDLE.md` and the files it indexes.
 // A dev build in a hub that is not its sandbox saves the change and leaves those files as they stand.
+// It renders no worktree either, and says so in `render_warnings`.
 // They then render every file target into every live worktree of the hub: the prime, beams and task pairs.
 // So an agent in a running worktree takes the change at its next compaction instead of waiting for a hand render.
 // A worktree git marks prunable, or one still being made in a worktree staging directory, is skipped.
@@ -60,6 +61,7 @@
 // The current worktree is the default.
 // It then prints the files written and removed and the render's warnings.
 // A worktree name is the last element of a path `lym fabric list` prints.
+// A dev build refuses it in a hub that is not its sandbox.
 //
 // # Who may write
 //

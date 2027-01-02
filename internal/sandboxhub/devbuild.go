@@ -1,10 +1,11 @@
-// devbuild.go decides which hubs a dev build may bring up and write the tracked hub-wide files of.
+// devbuild.go decides which hubs a build that is no production build may bring up and write.
 
 package sandboxhub
 
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -16,19 +17,25 @@ import (
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
 // warnedHubs holds the path of each hub this process has warned about leaving as it stands.
 var warnedHubs sync.Map
 
-// RefuseDevBuild returns why the running binary may not bring up the hub at hubPath or write its tracked hub-wide files.
-// It returns nil for a binary that is no dev build, and for a dev build in one of its sandboxes.
-// Those are the hubs that creel.sandbox_hubs of the hub it was built in lists,
+// RefuseDevBuild returns why the running binary may not bring up or write the hub at hubPath.
+// What it may then not write are the tracked hub-wide files and the instruction files of the hub's worktrees.
+// It returns nil for a production build, and for any other build in one of its sandboxes.
+// Those of a dev build are the hubs that creel.sandbox_hubs of the hub it was built in lists,
 // and the hubs under the harden sandbox root of the worktree it was built in.
 // The hub it was built in is never one, and a list that does not read lists no hub.
+// Those of a build with no channel are the hubs under the directory that LYM_TEST_HUBS names.
 func RefuseDevBuild(hubPath string) error {
-	if !buildinfo.IsDev() {
+	if buildinfo.IsProduction() {
 		return nil
+	}
+	if !buildinfo.IsDev() {
+		return refuseUnstampedBuild(hubPath)
 	}
 	permitted, err := devBuildMayWrite(buildinfo.Checkout, hubPath)
 	if permitted {
@@ -43,7 +50,19 @@ func RefuseDevBuild(hubPath string) error {
 	return refusal
 }
 
-// DevBuildLeaves reports whether the running binary leaves the tracked hub-wide files of the hub at hubPath alone.
+// refuseUnstampedBuild returns why a build with no channel may not write the hub at hubPath.
+// It returns nil for a hub of a test run.
+func refuseUnstampedBuild(hubPath string) error {
+	if testHubs := os.Getenv(lymtemp.TestHubsEnv); filepath.IsAbs(testHubs) && liesUnder(testHubs, hubPath) {
+		return nil
+	}
+	return fmt.Errorf("this lym carries no build channel, so it counts as a dev build, and the hub %s is not its sandbox; "+
+		"way forward: run the installed lym here, or, to try this code, build it with ./deploy-dev and run that build in a hub that %s of the hub it was built in lists",
+		hubPath, creelconfig.KeyName(creelconfig.SandboxHubsKey))
+}
+
+// DevBuildLeaves reports whether the running binary leaves the tracked hub-wide files of the hub at hubPath alone,
+// and the instruction files of its worktrees.
 // It does for exactly the hubs RefuseDevBuild refuses.
 // The first true answer for a hub logs one warning that nothing is reconciled there.
 func DevBuildLeaves(hubPath string) bool {
@@ -52,7 +71,7 @@ func DevBuildLeaves(hubPath string) bool {
 		return false
 	}
 	if _, warned := warnedHubs.LoadOrStore(filepath.Clean(hubPath), true); !warned {
-		logger.Warn("sandboxhub: nothing was reconciled, so the hub's config, stencils and specs stay as they stand", "hub", hubPath, "cause", refusal)
+		logger.Warn("sandboxhub: nothing was reconciled, so the hub's config, stencils, specs and instruction files stay as they stand", "hub", hubPath, "cause", refusal)
 	}
 	return true
 }

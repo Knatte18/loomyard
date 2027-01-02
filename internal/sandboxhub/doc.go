@@ -1,5 +1,5 @@
 // Package sandboxhub decides what a run session of one hub may do on a hub of the machine it owns as a sandbox.
-// It also runs what it admits, and decides which hubs a dev build may write and bring up.
+// It also runs what it admits, and decides which hubs a build that is no production build may write and bring up.
 //
 // # The permit
 //
@@ -20,16 +20,24 @@
 //
 // # Dev builds
 //
-// A dev build writes the tracked hub-wide files of its sandboxes alone, and brings up no other hub.
+// A dev build writes the tracked hub-wide files and the instruction files of its sandboxes alone.
+// It brings up no other hub.
 // Its sandboxes are the hubs that creel.sandbox_hubs of the hub it was built in lists.
 // As for a run session, the machine record must hold such a hub under its shortname.
 // A throwaway hub under the harden sandbox root of the worktree it was built in is one too, with no list naming it.
 // The hub it was built in is never one, also when it lists itself.
 // A list that does not read lists no hub, and a dev build that does not say where it was made has no sandbox.
+// A production build is never refused.
 // [RefuseDevBuild] and [DevBuildLeaves] are the one place that decides this.
 // A verb that brings a hub or a beam up refuses on the first.
 // A write of config, stencils, specs or a marker is left out on the second, with one warning per hub and process.
-// A production build and a build with no channel are never refused.
+//
+// A build with no channel, as `go run` and a plain `go build` make it, counts as a dev build.
+// It does not say where it was made, so no hub's list and no harden sandbox root gives it a sandbox.
+// Its only sandboxes are the throwaway hubs of a test run: those under the directory the variable LYM_TEST_HUBS names.
+// The test main of every test package sets the variable to the run's own temporary directory.
+// It has to, since a test binary and the lym a test builds carry no channel either.
+// A dev build takes no sandbox from the variable.
 //
 // # The verb table
 //

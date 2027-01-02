@@ -271,9 +271,10 @@ func entrySlugs(t *testing.T, env envelope.Envelope) []string {
 	return slugs
 }
 
-// requireDevBuildRendersNoBoltPage fails when a dev build's set in a hub that is not its sandbox changes the overview.
+// requireDevBuildRendersNothing fails when a dev build changes the overview or writes the prime's instruction file.
+// It runs set and render in a hub that is not the build's sandbox.
 // It sets the process's build channel and puts it back before it returns.
-func requireDevBuildRendersNoBoltPage(t *testing.T) {
+func requireDevBuildRendersNothing(t *testing.T) {
 	t.Helper()
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	overview := filepath.Join(fabriclayout.BoltDir(h.Path), heddleengine.OverviewFileName)
@@ -286,7 +287,13 @@ func requireDevBuildRendersNoBoltPage(t *testing.T) {
 	buildinfo.Channel = buildinfo.ChannelDev
 
 	requireOK(t, runVerb((&recorder{}).cli(), primeCwd(h), "text", "set", "rules", "--text-file", "-", "--order", "1", "--targets", "claude-file"))
+	requireRefusal(t, runVerb((&recorder{}).cli(), primeCwd(h), "", "render"), "run the installed lym")
 	buildinfo.Channel = channel
+
+	instructions := filepath.Join(primeCwd(h), "CLAUDE.local.md")
+	if _, err := os.Stat(instructions); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stat %s after a dev build's set and render = %v; want it absent", instructions, err)
+	}
 
 	if after, err := os.ReadFile(overview); (err != nil && !errors.Is(err, os.ErrNotExist)) || string(after) != string(before) {
 		t.Errorf("%s = %q, %v after a dev build's set; want %q", heddleengine.OverviewFileName, after, err, before)
@@ -297,7 +304,7 @@ func requireDevBuildRendersNoBoltPage(t *testing.T) {
 // That check ends before the parallel flows resume.
 func TestHeddleCLI(t *testing.T) {
 	tiergate.Require(t, 1)
-	requireDevBuildRendersNoBoltPage(t)
+	requireDevBuildRendersNothing(t)
 
 	// The flow opens with the checks that need a hub no write has touched:
 	// no heddle.json, a clean Bolt checkout and a prime with no rendered file.

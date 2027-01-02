@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
@@ -345,6 +346,24 @@ func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
 		return out
 	}
 
+	// The binary carries no build channel, so in a hub of no test run a read-only verb works and writes nothing.
+	tip := gitkit.RevParse(t, hub.BoardDir(), "HEAD")
+	status := gitkit.GitStatusPorcelain(t, hub.BoardDir())
+	out, code, err := lymbin.RunWithEnv(lymExe, hub.PrimeWorktree(), []string{lymtemp.TestHubsEnv + "=", agentname.StrandNameEnv + "="}, time.Minute, "loom", "lint-comments")
+	if err != nil || code != 0 {
+		t.Fatalf("lym loom lint-comments of an unstamped build = exit %d, %v; output: %s", code, err, out)
+	}
+	if got := gitkit.RevParse(t, hub.BoardDir(), "HEAD"); got != tip {
+		t.Errorf("board head after an unstamped build's lint = %s; want %s", got, tip)
+	}
+	if got := gitkit.GitStatusPorcelain(t, hub.BoardDir()); got != status {
+		t.Errorf("board changes after an unstamped build's lint = %q; want %q", got, status)
+	}
+	instructions := filepath.Join(hub.PrimeWorktree(), "CLAUDE.local.md")
+	if _, err := os.Stat(instructions); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stat %s after an unstamped build's lint = %v; want it absent", instructions, err)
+	}
+
 	// A pull refuses a process with no run-records paths.
 	if out := runFabric("pull"); strings.Contains(out, "run_record_paths") {
 		t.Errorf("lym fabric pull printed a run_record_paths refusal; output: %s", out)
@@ -355,7 +374,7 @@ func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A reconcile writes the workspace file only through an installed builder, which alone adds its tasks.
-	out := runFabric("reconcile")
+	out = runFabric("reconcile")
 	content, err := os.ReadFile(workspace)
 	if err != nil {
 		t.Fatalf("read the workspace file after reconcile: %v; output: %s", err, out)

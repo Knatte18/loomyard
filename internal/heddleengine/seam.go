@@ -22,6 +22,9 @@ import (
 // The next take-in, heddle write or hand render takes the store as it then stands.
 type Seam struct {
 	Renderer Renderer
+	// Refuses returns why the instruction files of the hub whose Bolt checkout is at boltDir stay as they stand.
+	// It returns nil for a hub whose files are rendered, and a nil Refuses stands for every hub.
+	Refuses func(boltDir string) error
 }
 
 var _ fabricengine.WorktreeSeam = Seam{}
@@ -64,8 +67,13 @@ func (s Seam) TookIn(ev fabriclayout.WorktreeEvent) error {
 }
 
 // render runs the render and logs each of its warnings at Warn, naming the anchor.
-// It returns the render's report with its error.
+// It returns the render's report with its error, or the seam's refusal with nothing rendered.
 func (s Seam) render(req RenderRequest) (Report, error) {
+	if s.Refuses != nil {
+		if refusal := s.Refuses(req.BoltDir); refusal != nil {
+			return Report{}, fmt.Errorf("the instruction files were not rendered: %w", refusal)
+		}
+	}
 	report, err := s.Renderer.Render(req)
 	for _, warning := range report.Warnings {
 		logger.Warn("heddleengine: render warning (non-fatal)", "anchor", req.Anchor, "warning", warning)

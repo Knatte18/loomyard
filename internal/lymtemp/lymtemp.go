@@ -8,6 +8,10 @@ import (
 	"sync"
 )
 
+// TestHubsEnv names the environment variable that holds the directory a test run makes its throwaway hubs under.
+// A build with no channel may write a hub under that directory and no other hub.
+const TestHubsEnv = "LYM_TEST_HUBS"
+
 var (
 	// processMu guards processRun.
 	processMu sync.Mutex

@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -165,9 +166,13 @@ func PairCheck(l *lymcwd.Location) func() error {
 func (t AgentTents) CheckPair() error { return fabricengine.CheckOwnLinks(t.location) }
 
 // SettlePair refuses a worktree whose links are not its own, and renders its instruction files anew.
+// A dev build is refused in a hub that is not its sandbox.
 func (t AgentTents) SettlePair() error {
 	if err := t.CheckPair(); err != nil {
 		return err
+	}
+	if refusal := sandboxhub.RefuseDevBuild(t.location.HubPath); refusal != nil {
+		return fmt.Errorf("render the instruction files: %w", refusal)
 	}
 	event, err := fabricengine.EventFor(t.location, nil)
 	if err != nil {

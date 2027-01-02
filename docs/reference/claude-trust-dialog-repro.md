@@ -18,6 +18,9 @@ The file is `~/.claude-account<n>/.claude.json`, where `<n>` is the [account](cl
 1. Build `lym` from this branch: `go build ./cmd/lym` (cgo required).
 2. Choose a hub path containing a fresh UTC timestamp so it cannot have been trusted before,
    for example `$HOME/Code/r5sandbox/trust-repro-<YYYYMMDD-HHMMSS>-LYMHUB`.
+   Before you create the hub, run `export LYM_TEST_HUBS="$HOME/Code/r5sandbox"` in a shell,
+   and run every later `lym` command of this recipe in that shell:
+   a build with no channel writes only the hubs under the directory this variable names.
    Create a fixture hub there with `lym fabric clone`.
 3. Before launching, prove that the child worktree's absolute path is untrusted:
    `jq --arg p "<abs worktree path>" '.projects | has($p)' ~/.claude-account<n>/.claude.json` must print `false`.

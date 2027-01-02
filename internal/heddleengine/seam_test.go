@@ -4,6 +4,7 @@
 package heddleengine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,16 @@ func TestSeam(t *testing.T) {
 	t.Run("MadeNamesTheWarningsWhenItWritesNothing", func(t *testing.T) {
 		t.Parallel()
 		f := newSeamFixture(t, ".")
+		refusal := errors.New("not this hub")
+		refusing := Seam{Refuses: func(boltDir string) error {
+			if boltDir != f.bolt {
+				t.Errorf("Refuses(%q); want the event's Bolt checkout %q", boltDir, f.bolt)
+			}
+			return refusal
+		}}
+		if err := refusing.Made(f.event); !errors.Is(err, refusal) {
+			t.Errorf("Made() of a refusing seam = %v; want %v", err, refusal)
+		}
 		event := f.event
 		event.Excluded = nil
 		err := (Seam{}).Made(event)
@@ -99,7 +110,7 @@ func TestSeam(t *testing.T) {
 			t.Errorf("Made() with no exclude lines = %v; want an error naming %q", err, want)
 		}
 		if f.anchorHas("CLAUDE.local.md") || f.anchorHas("AGENTS.override.md") {
-			t.Error("Made wrote a file target that the exclude list does not cover")
+			t.Error("Made wrote a file target that the seam refuses or the exclude list does not cover")
 		}
 	})
 

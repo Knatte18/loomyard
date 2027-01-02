@@ -276,7 +276,10 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				boardengine.InstallBeamModeReader(hubgeom.BeamModes)
 				heddleRenderer := heddleengine.Renderer{}
 				// A worktree that fabric makes or moves reaches heddle through the worktree seam, to render its files.
-				fabricengine.InstallWorktreeSeam(heddleengine.Seam{Renderer: heddleRenderer})
+				// A dev build renders them only in its sandboxes.
+				fabricengine.InstallWorktreeSeam(heddleengine.Seam{Renderer: heddleRenderer, Refuses: func(boltDir string) error {
+					return sandboxhub.RefuseDevBuild(filepath.Dir(boltDir))
+				}})
 				// The hub workspace file leads a pair's folder name with its project's handle, read from the board.
 				fabricengine.InstallPairFolderNamer(boardengine.WorkspaceFolderNames)
 				// Each workspace file is built by the IDE module, with one beam start task, which the alt+shift+0 key runs.

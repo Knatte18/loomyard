@@ -134,7 +134,7 @@ A marker the shipped default lacks is an error and exits 1; a missing one is a w
 
 	syncCmd := &cobra.Command{
 		Use:         "sync",
-		Short:       "force-refresh every stencil and deployed spec against the shipped registry, even from an unstamped build, and from a -dev build in its sandbox hubs alone",
+		Short:       "force-refresh every stencil and deployed spec against the shipped registry, and from a build that is no production build in its sandbox hubs alone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to bring unedited stencils and specs up to this lym when they were not refreshed on their own.
 It leaves an edited copy as it is, and commits what it writes on the board.`,

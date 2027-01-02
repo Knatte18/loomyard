@@ -16,6 +16,8 @@
 // Every tmux command the kit runs counts as a process.
 // It also sets `GIT_CEILING_DIRECTORIES` to the directory,
 // so no repository discovery from a temp fixture climbs above it.
+// It names the directory in `LYM_TEST_HUBS`,
+// so the test binary and a lym it builds, which carry no build channel, may write the hubs made there and no other.
 // After the run it sweeps the servers, killing every process their panes' sessions still hold.
 // On Linux it kills every process whose cwd, executable or argv references the directory,
 // and fails the package.
@@ -491,8 +493,10 @@ func checkSocketPath(dir string, uid int) error {
 // It clears lym's own state base variable, which would win over `XDG_STATE_HOME`.
 // `XDG_DESKTOP_DIR` points at dir on every platform.
 // So nothing a test starts writes a launcher on the operator's desktop.
+// It names dir as the directory of the run's throwaway hubs.
 func setTempEnv(dir string) {
 	os.Setenv("TMPDIR", dir)
+	os.Setenv(lymtemp.TestHubsEnv, dir)
 	os.Setenv("GIT_CEILING_DIRECTORIES", dir)
 	os.Setenv("XDG_STATE_HOME", dir)
 	os.Unsetenv(lymStateHomeEnv)

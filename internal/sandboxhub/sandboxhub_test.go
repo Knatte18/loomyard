@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -210,6 +211,8 @@ func TestRunMayWrite(t *testing.T) {
 		channel  string
 		checkout string
 		hubPath  string
+		// testHubs is the directory the environment names for a test run's hubs; empty names none.
+		testHubs string
 		refused  bool
 	}{
 		{name: "DevBuildInAListedHub", channel: buildinfo.ChannelDev, checkout: checkout, hubPath: sandbox},
@@ -220,10 +223,15 @@ func TestRunMayWrite(t *testing.T) {
 		{name: "DevBuildWhoseListDoesNotRead", channel: buildinfo.ChannelDev, checkout: filepath.Join(unreadable, "worktree"), hubPath: sandbox, refused: true},
 		{name: "DevBuildThatNamesNoWorktree", channel: buildinfo.ChannelDev, hubPath: sandbox, refused: true},
 		{name: "ProductionBuildInAnUnlistedHub", channel: buildinfo.ChannelProduction, hubPath: other},
-		{name: "BuildWithNoChannelInAnUnlistedHub", hubPath: other},
+		{name: "DevBuildInAHubOfATestRun", channel: buildinfo.ChannelDev, checkout: checkout, hubPath: other, testHubs: filepath.Dir(other), refused: true},
+		{name: "BuildWithNoChannelInAnUnlistedHub", hubPath: other, refused: true},
+		{name: "BuildWithNoChannelInAListedHub", hubPath: sandbox, refused: true},
+		{name: "BuildWithNoChannelInAHubOfATestRun", hubPath: other, testHubs: filepath.Dir(other)},
+		{name: "BuildWithNoChannelOutsideTheHubsOfATestRun", hubPath: other, testHubs: stateDir, refused: true},
 	}
 	for _, tt := range builds {
 		buildinfo.Channel, buildinfo.Checkout = tt.channel, tt.checkout
+		t.Setenv(lymtemp.TestHubsEnv, tt.testHubs)
 
 		err := sandboxhub.RefuseDevBuild(tt.hubPath)
 

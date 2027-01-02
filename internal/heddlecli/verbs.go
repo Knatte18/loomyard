@@ -366,9 +366,12 @@ func (c *heddleCLI) renderCmd() *cobra.Command {
 
 <worktree> is the last element of a path lym fabric list prints, by default the
 current one. It seeds the exclude lines and prints the files written and removed
-and the warnings.`,
+and the warnings. A dev build refuses outside its sandbox hubs.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if refusal := sandboxhub.RefuseDevBuild(c.location.HubPath); refusal != nil {
+				return c.fail(cmd, fmt.Errorf("heddle: render: %w", refusal))
+			}
 			location := c.location
 			if len(args) == 1 {
 				named, err := c.namedWorktree(args[0])
@@ -497,7 +500,11 @@ func (c *heddleCLI) syncAfterSave(file storeFile) string {
 // It returns the worktrees whose render failed or left a file unwritten, each with its cause and way forward.
 // It returns the warnings of the rendered worktrees, each opening with its worktree's name.
 // A hub whose worktrees do not list gives one warning and renders nothing.
+// So does a dev build in a hub that is not its sandbox.
 func (c *heddleCLI) renderEveryWorktree() (rendered []string, failed []worktreeFailure, warnings []string) {
+	if refusal := sandboxhub.RefuseDevBuild(c.location.HubPath); refusal != nil {
+		return nil, nil, []string{fmt.Sprintf("no worktree was rendered: %v", refusal)}
+	}
 	entries, err := fabricengine.List(c.location.WorktreePath())
 	if err != nil {
 		return nil, nil, []string{fmt.Sprintf("the hub's worktrees did not list, so none was rendered: %v; way forward: run `lym heddle render <worktree>` for each worktree `lym fabric list` prints", err)}
