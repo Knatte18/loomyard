@@ -8,8 +8,7 @@ a machine is blue with a small screen, and everything else, such as the board or
 The documents beside this page hold the details:
 
 - [overview.md](overview.md): principles, vocabulary, where files lie, every module and the package map.
-- [shared-libs/](shared-libs/README.md): the small packages the modules share.
-- [weaving-glossary.md](weaving-glossary.md): the weaving terms behind the names.
+- [glossary.md](glossary.md): the weaving words behind the names, and what each one is in lym.
 
 ## The whole
 
