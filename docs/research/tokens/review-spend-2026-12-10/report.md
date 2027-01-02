@@ -13,7 +13,7 @@ What do the Code-Review rows cost per run after three landings:
 the fork cache fix `ae0bf43bf`, the setup-context cut `7606aaea2`,
 and the drop of the `code-tests` lens with one Code-Review round `9f3c9b021`?
 And where does a Code-Review fixer session spend: would splitting it cost less?
-Every dollar figure is an API-price equivalent, priced as in [spend-2026-12-02](../spend-2026-12-02/report.md).
+Every dollar figure is an API-price equivalent, priced as in `spend-2026-12-02`, a deleted report that `72ef1d38d` holds.
 No code or config changed, and no model ran.
 
 - **After the three cuts, the sample is two runs, too thin to compare.**

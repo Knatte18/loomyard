@@ -6,7 +6,8 @@ commit: 0018772e8
 by: spend-week-study, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the savings of the fixer on Haiku and the orch on Sonnet are declined,
+  and the others are not yet acted on.
 ```
 
 Every dollar figure is the API list price of the tokens, as `lym report cost` uses it.
@@ -98,7 +99,7 @@ Each large role, split by what the money bought:
 Own output holds its later write to the cache.
 Of the writer's rereading, $259 is text it has read, $75 fixed text and $30 its own output.
 
-Two things changed since [spend-2026-12-02](../spend-2026-12-02/report.md):
+Two things changed since `spend-2026-12-02`, a deleted report that `72ef1d38d` holds:
 
 - **Writers now compact.** 273 compactions in 153 of 549 writer sessions, against 19 in that week.
   They come at about 365k tokens, and the median writer reaches 265k.

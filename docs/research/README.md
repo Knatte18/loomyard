@@ -54,6 +54,18 @@ For an `open` or `declined` study that outcome opens with the status;
 for an `acted-on` study it opens with neither.
 `cmd/lym/researchpreamble_test.go` holds every listed report to this.
 
+## Settled, never propose again
+
+A study or a bench names one of these only when it holds new facts that change the reason given.
+
+- Haiku as implementer, as Code-Review fixer or as the Bouncer judge: turned down by the operator, 2027-01-02,
+  after several tests, such as `46cdb7038`, where it took twice the time and gave more blocking findings,
+  and [haiku-judge](tokens/haiku-judge.md).
+- The hub orch on Sonnet: turned down by the operator, 2027-01-02;
+  it can work, but the orch does much analysis to decide what the tasks need, so it stays on Opus.
+- An Opus planner with a Sonnet writer in place of one darn writer: turned down by the operator, 2027-01-02,
+  since two agents read nearly the same and it cost more than one writer with a warm cache.
+
 ## autonomy — runs without an operator
 
 - [run-fault-trial](run-fault-trial.md) — eight faults made on purpose in runs of a sandbox hub, and which of them a run recovers from without a person.
@@ -324,9 +336,7 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 ## tokens — token use, cost and models
 
 - [spend-2026-12-27](tokens/spend-2026-12-27/report.md) — a week of this hub's Claude spend by role, what the large roles read and do not use, what small changes and a second review round pay for, and ten ranked savings.
-  Outcome: open; nothing has yet acted on the study.
-- [spend-2026-12-02](tokens/spend-2026-12-02/report.md) — one week of Claude spend on every hub, by hub, row, role, model, effort and cache, and the five largest savings.
-  Outcome: open; the Code-Review fixer on Haiku and the hub orch on Sonnet were neither tried nor turned down.
+  Outcome: open; the savings of the fixer on Haiku and the orch on Sonnet are declined, and the others are not yet acted on.
 - [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — what Code-Review costs per run after the cache and lens cuts, where a fixer session spends, and three next cuts.
   Outcome: open; each check fork writing its own lens-report file instead of the fixer copying it (rank 2) is neither built nor turned down.
 - [haiku-judge](tokens/haiku-judge.md) — Haiku as the Bouncer judge, per row.
