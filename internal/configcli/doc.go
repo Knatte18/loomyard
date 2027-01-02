@@ -127,7 +127,7 @@
 // # Presets
 //
 // `lym config preset <language>` writes the preset of the language table's row of that name into the hub's default layer.
-// The preset is the hub config a new hub of the language starts from, such as its shared build and a tier.
+// The preset is the hub config a new hub of the language starts from, such as any shared build and a tier.
 // Each module of the preset is one write to its hub file, in the preset's order.
 // The write is checked by the module's loader and committed as a `--set` at that layer is.
 // Its values are fitted to the languages the hub has once the write holds the hub's lock.
@@ -138,7 +138,7 @@
 // A dev build writes it only in a hub that is its sandbox.
 //
 // In a hub with no other language, `gate.languages` then lists the preset's language alone.
-// A hub that has another language gets the preset's language beside it in `gate.languages`, with its build.
+// A hub that has another language gets the preset's language beside it in `gate.languages`, with any build it has.
 // A listed row that names no source extension and that no tier is of is no such language.
 // Each tier of the preset becomes a tier that names the language in its `scoper`:
 // a tier the hub has of the language, or a new number above every declared one, never `gateslot.BilledTier`.

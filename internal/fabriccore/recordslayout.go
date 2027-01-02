@@ -146,7 +146,7 @@ func OneURLCloneRefusal(layout OriginLayout, opts fabriclayout.CloneOptions, pro
 		return "", true
 	case probe.BindingFound:
 		return fmt.Sprintf("%s holds %s on its default branch %s, so it is a records repository; "+
-			"way forward: make a two-repository hub with `lym fabric clone <records-url> <code-url>`",
+			"way forward: make a two-repository hub with `lym fabric clone <records-url> <project-url>`",
 			opts.WeftURL, fabriclayout.WarpBindingFileName, layout.DefaultBranch), false
 	case probe.RecordsFound:
 		return legacyRefusal, false

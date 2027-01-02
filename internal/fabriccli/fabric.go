@@ -46,13 +46,13 @@ Example:
 
 	var cloneCmd *cobra.Command
 	cloneCmd = &cobra.Command{
-		Use:         "clone <weft-url> [<warp-url>]",
+		Use:         "clone <records-url> [<project-url>]",
 		Short:       "bootstrap a new hub, wiring the entire topology in one shot",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to start working on a project on this machine, or to rebuild an existing hub from its remotes.
 
-clone creates a new hub directory, <warp-name>-LYMHUB, holding the warp
-prime (<warp-name>), the weft prime (<warp-name>` + weftname.Suffix + `) and the ` + fabriclayout.BoltDirName + ` worktree,
+clone creates a new hub directory, <project>-LYMHUB, holding the project's
+checkout (<project>), the records' (<project>` + weftname.Suffix + `) and the ` + fabriclayout.BoltDirName + ` worktree,
 and wires the junctions and configs, with no follow-up step.
 
 --reset refuses a hub that holds a pair, an unfinished teardown, or work
@@ -61,19 +61,19 @@ ignored files lym did not write in the code store, the records store or ` + fabr
 --` + fabricengine.DiscardWorkFlag + ` with --reset accepts the loss of that work; a pair or an
 unfinished teardown still refuses.
 
-<weft-url> is the records repository. <warp-url> is the code repository: pass
-it, with --shortname, the first time a weft is bound; afterwards it is read
-from the binding recorded on the weft and may be left out.
+<records-url> is the records repository, <project-url> the project repository.
+Pass both, with --shortname, for a project's first hub; afterwards the records
+name the project repository, and <project-url> may be left out.
 
 --shortname is 2-6 characters matching [a-z][a-z0-9]{1,5} and no other hub's
-on this machine; a weft that already records one supplies it, and
+on this machine; records that already hold one supply it, and
 "lym fabric shortname" records one later.
---subpath anchors lym at a subdirectory of the warp repo, such as backend in a
+--subpath anchors lym at a subdirectory of the project, such as backend in a
 monorepo; a re-clone adopts the recorded subpath. --into names the directory
-the hub is created in. --force-bootstrap admits a brand-new weft remote that
-is neither empty nor lym-anchored, such as one created with a README.
+the hub is created in. --force-bootstrap takes a new records repository that
+is not empty, such as one created with a README.
 
-With one URL, that URL is the code repository. --single-repo seeds a
+--single-repo takes one URL, the project repository, and seeds a
 one-repository hub whose records and board live under origin's ` + fabriclayout.RecordsNamespaceRoot + `, and a
 plain one-URL clone of an origin holding that board joins it. The flag is
 refused for an origin that already holds one, a records repository, a second
@@ -97,16 +97,16 @@ Example:
 			})
 		}),
 	}
-	cloneCmd.Flags().String("shortname", "", "the repo's shortname, 2-6 characters matching [a-z][a-z0-9]{1,5}; required when the weft is bound for the first time, recorded as "+fabriclayout.ShortnameFileName)
+	cloneCmd.Flags().String("shortname", "", "the repo's shortname, 2-6 characters matching [a-z][a-z0-9]{1,5}; required for a project's first hub, recorded as "+fabriclayout.ShortnameFileName)
 	cloneCmd.Flags().Bool("reset", false, "remove an existing hub before cloning, unless it is in use or holds work origin lacks")
 	cloneCmd.Flags().Bool(fabricengine.DiscardWorkFlag, false, "with --reset, remove a hub whose stores hold work origin lacks, losing that work")
 	// The default is empty, not ".": only an empty default tells an omitted --subpath from an explicit one.
 	// Empty stands for the "." root anchor.
 	// An explicit "." disagrees with a hub recorded at a real subpath, like any other differing value.
-	cloneCmd.Flags().String("subpath", "", `anchor lym at this subdirectory of the warp repo (default ".", the repo root)`)
+	cloneCmd.Flags().String("subpath", "", `anchor lym at this subdirectory of the project repository (default ".", its root)`)
 	cloneCmd.Flags().String("into", "", "directory the new hub is created in; a relative value resolves against the current working directory (default: the current working directory)")
-	cloneCmd.Flags().Bool("force-bootstrap", false, "bypass the weft-candidate guard when bootstrapping a brand-new weft remote")
-	cloneCmd.Flags().Bool("single-repo", false, "seed a one-repository hub from one URL, the code repository, with its records and board under origin's "+fabriclayout.RecordsNamespaceRoot)
+	cloneCmd.Flags().Bool("force-bootstrap", false, "take a new records repository that is not empty, such as one created with a README")
+	cloneCmd.Flags().Bool("single-repo", false, "seed a one-repository hub from one URL, the project repository, with its records and board under origin's "+fabriclayout.RecordsNamespaceRoot)
 	cmd.AddCommand(cloneCmd)
 
 	var addCmd *cobra.Command

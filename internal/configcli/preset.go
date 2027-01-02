@@ -31,12 +31,12 @@ func presetCommand() *cobra.Command {
 		ValidArgs:   languages,
 		Long: "Can be used to give a hub a language's usual gate, tests and review settings in one step.\n\n" +
 			"It writes the language's preset, such as its entry in\n" +
-			"gate.languages with the shared build, a test tier, the inert paths, the refused\n" +
+			"gate.languages with any shared build, a test tier, the inert paths, the refused\n" +
 			"raw test runs and the review lens set. Each key goes into the hub's default\n" +
 			"layer as `lym config <module> --layer default --set` writes it, replacing\n" +
 			"its value, and is committed in " + fabriclayout.BoltDirName + ".\n" +
-			"In a hub that has another language, the language joins gate.languages with its\n" +
-			"build and gets a tier of its own, which each gate key that runs the\n" +
+			"In a hub that has another language, the language joins gate.languages with any\n" +
+			"build of its preset and gets a tier of its own, which each gate key that runs the\n" +
 			"lowest tier, itself or through a tier that covers it, then lists too. The\n" +
 			"other languages' tiers run as before, and one that named no language gets the\n" +
 			"scoper it had. Their builds and the inert paths stay as they are,\n" +

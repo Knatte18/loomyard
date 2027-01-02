@@ -6,12 +6,15 @@ package machinecli
 import (
 	"io"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/machinesetup"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // runSetup runs `lym machine setup` over d, adding the programs of the rows languages names, and returns the exit code.
@@ -34,7 +37,7 @@ func runSetup(out io.Writer, d deps, languages []string) int {
 }
 
 // setupDeps returns the setup's seams over this host and its terminal.
-// It adds the live hubs, the GitHub token and the Claude accounts.
+// It adds the live hubs, the GitHub token, the Claude accounts and their plugins.
 func setupDeps() machinesetup.Deps {
 	d := machinesetup.HostDeps()
 	d.LiveHubs = func() ([]machinesetup.Hub, error) {
@@ -65,7 +68,21 @@ func setupDeps() machinesetup.Deps {
 		}
 		return accounts, nil
 	}
+	d.Plugins = installedPlugins
 	return d
+}
+
+// installedPlugins returns the plugins of the default login and of each Claude account registered on this machine.
+func installedPlugins() (machinesetup.Plugins, error) {
+	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+	if !ok {
+		return machinesetup.Plugins{}, nil
+	}
+	installed, err := keeper.InstalledPlugins()
+	if err != nil {
+		return machinesetup.Plugins{}, err
+	}
+	return machinesetup.Plugins{Default: installed.Default, ByAccount: installed.ByAccount}, nil
 }
 
 // hubSetupNeeds loads the gate config of the prime of the hub at hub, from the prime's own config dirs.

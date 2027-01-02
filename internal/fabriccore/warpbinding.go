@@ -86,6 +86,16 @@ func WarpURLTransportIdentity(raw string) string {
 	return strings.ToLower(normalized)
 }
 
+// UnboundRecordsMessage words the refusal of a clone given url alone, whose repository names no project repository.
+// It gives the command for each of the two repositories url may be.
+func UnboundRecordsMessage(url string) string {
+	return fmt.Sprintf("%s names no project repository in a %s file, so one URL is not enough; "+
+		"way forward: when it is the records repository, give the project repository's URL too: "+
+		"`lym fabric clone --shortname <shortname> %s <project-url>`; "+
+		"when it is the project repository and is to hold the records too: `lym fabric clone --single-repo --shortname <shortname> %s`",
+		url, fabriclayout.WarpBindingFileName, url, url)
+}
+
 // ResolveEffectiveWarpURL applies the warp-binding conflict rule.
 // recorded and found are the binding recorded at the weft, and supplied is the URL the caller gave, empty for none.
 // It returns the URL that is effective and whether the caller must record it.
@@ -96,7 +106,7 @@ func ResolveEffectiveWarpURL(recorded string, found bool, supplied string) (effe
 	case !found && supplied == "":
 		return "", false, &WarpBindingRefusal{
 			Kind:    WarpBindingUnbound,
-			Message: "weft has no recorded warp binding; supply the warp URL explicitly: lym fabric clone <weft-url> <warp-url>",
+			Message: UnboundRecordsMessage("<url>"),
 		}
 	case !found:
 		return supplied, true, nil
@@ -107,7 +117,7 @@ func ResolveEffectiveWarpURL(recorded string, found bool, supplied string) (effe
 	}
 	return "", false, &WarpBindingRefusal{
 		Kind: WarpBindingMismatch,
-		Message: fmt.Sprintf("recorded warp binding %s does not match %s; refusing to re-point. If the warp repo moved, edit %s in the hub's %s worktree and commit.",
+		Message: fmt.Sprintf("the records name the project repository %s, not %s; refusing to re-point. If the project repository moved, edit %s in the hub's %s worktree and commit.",
 			recorded, supplied, fabriclayout.WarpBindingFileName, fabriclayout.BoltDirName),
 	}
 }

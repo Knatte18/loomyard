@@ -132,7 +132,7 @@ func oldLayoutWayForward(l *lymcwd.Location) string {
 // An unreadable URL is named by a placeholder.
 // The error of a records layout that cannot be read is returned beside the text.
 func hubReplacementClone(reader *snapshotReader, l *lymcwd.Location, discardsWork bool) (string, error) {
-	codeURL := "<code-url>"
+	codeURL := "<project-url>"
 	if url, err := reader.repo(l.WorktreePath()).RemoteURL(originRemoteName); err == nil {
 		codeURL = url
 	}
@@ -308,11 +308,11 @@ func checkedOutBranch(repo *gitrepo.Repo, dir, role string) (string, error) {
 	} else {
 		var err error
 		if branch, detached, err = repo.HeadRef(); err != nil {
-			return "", fmt.Errorf("resolve %s branch: %w", role, err)
+			return "", fmt.Errorf("resolve the branch of %s: %w", role, err)
 		}
 	}
 	if detached || branch == "" {
-		return "", fmt.Errorf("%s at %s is on a detached HEAD after clone; cannot derive its weft branch", role, dir)
+		return "", fmt.Errorf("%s at %s is on a detached HEAD after clone; cannot derive its records branch", role, dir)
 	}
 	return branch, nil
 }
@@ -355,7 +355,7 @@ func suffixWeftPrimaryBranch(repo *gitrepo.Repo, weftPath, warpBranch string) er
 	_, err := repo.RefSHA(remoteRef)
 	remoteBranchExists := err == nil
 	if err != nil && !errors.Is(err, gitrepo.ErrRefNotFound) {
-		return fmt.Errorf("check for remote weft primary branch: %w", err)
+		return fmt.Errorf("look for the records branch %q on origin: %w", suffixedBranch, err)
 	}
 	if remoteBranchExists {
 		err = checkoutNewBranchFrom(weftPath, suffixedBranch, "origin/"+suffixedBranch)
@@ -363,7 +363,7 @@ func suffixWeftPrimaryBranch(repo *gitrepo.Repo, weftPath, warpBranch string) er
 		err = repo.SwitchToNewBranch(suffixedBranch)
 	}
 	if err != nil {
-		return fmt.Errorf("checkout -b %q in weft primary: %w", suffixedBranch, err)
+		return fmt.Errorf("check out the records branch %q: %w", suffixedBranch, err)
 	}
 
 	return bornWeftPrimaryBranch(repo, suffixedBranch)
@@ -376,14 +376,14 @@ func suffixWeftPrimaryBranch(repo *gitrepo.Repo, weftPath, warpBranch string) er
 func bornWeftPrimaryBranch(weft *gitrepo.Repo, branch string) error {
 	exists, err := weft.BranchExists(branch)
 	if err != nil {
-		return fmt.Errorf("verify weft primary branch %q: %w", branch, err)
+		return fmt.Errorf("verify the records branch %q: %w", branch, err)
 	}
 	if exists {
 		return nil
 	}
 
 	if _, err := weft.CommitEmpty("fabric clone: initialise weft primary branch " + branch); err != nil {
-		return fmt.Errorf("initialise unborn weft primary branch %q: %w", branch, err)
+		return fmt.Errorf("make the first commit of the records branch %q: %w", branch, err)
 	}
 	return nil
 }

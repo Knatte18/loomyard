@@ -42,7 +42,7 @@ type hubPresetModule struct {
 // presetModuleForHub returns part, of the preset of language, as the hub whose board dir is board takes it now.
 // It holds for the hub's config files as they stand, so the caller keeps other writers out until part is written.
 // A hub with no other language takes the part whole, with the language as the only one listed.
-// Otherwise the language joins the listed ones with its build, and gets tiers of its own that name it.
+// Otherwise the language joins the listed ones with any build of its preset, and gets tiers of its own that name it.
 // The gate keys that run the hub's lowest tier, itself or through a tier that covers it, list them too.
 // The other languages keep their tests and builds; a list both have holds the entries of both.
 func presetModuleForHub(board, language string, part langtable.PresetModule) (hubPresetModule, error) {
@@ -86,15 +86,21 @@ func presetModuleForHub(board, language string, part langtable.PresetModule) (hu
 }
 
 // presetModuleAlone returns part, of the preset of language, for a hub of that language alone.
-// Its build setting becomes one of the whole gate.languages, so no language the hub listed before stays on it.
+// Its setting of the language's entry, or of the build there, becomes one of the whole gate.languages,
+// so no language the hub listed before stays on it.
 func presetModuleAlone(language string, part langtable.PresetModule) langtable.PresetModule {
 	settings := slices.Clone(part.Settings)
+	entryKey := gateslot.LanguagesKey + "." + language
 	for i, setting := range settings {
-		if setting.Key == gateslot.LanguagesKey+"."+language+"."+gateslot.BuildKey {
-			settings[i] = langtable.PresetSetting{
-				Key: gateslot.LanguagesKey, Value: "{" + language + ": {" + gateslot.BuildKey + ": " + setting.Value + "}}",
-			}
+		entry := setting.Value
+		switch setting.Key {
+		case entryKey:
+		case entryKey + "." + gateslot.BuildKey:
+			entry = "{" + gateslot.BuildKey + ": " + setting.Value + "}"
+		default:
+			continue
 		}
+		settings[i] = langtable.PresetSetting{Key: gateslot.LanguagesKey, Value: "{" + language + ": " + entry + "}"}
 	}
 	return langtable.PresetModule{Module: part.Module, Settings: settings}
 }

@@ -5,7 +5,10 @@ package machinesetup
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/githubclient"
@@ -61,7 +64,33 @@ const (
 	accountsItemName   = "claude accounts"
 	accountRegistryFix = "fix the account registry file the error names, then run `lym machine setup` again"
 	firstAccountNumber = 1
+	pluginsItemName    = "claude plugins"
+	pluginRecordFix    = "repair the file the error names, then run `lym machine setup` again"
 )
+
+// ownPlugin is one Claude Code plugin the agents lym starts need.
+type ownPlugin struct {
+	name string
+	// id is the plugin's `<name>@<marketplace>` id.
+	id string
+	// install is the step that installs the plugin in the default login.
+	install string
+	docs    string
+}
+
+// ownPlugins are the plugins lym's agents need, in report order.
+var ownPlugins = []ownPlugin{
+	{
+		name: "ly plugin", id: "ly@loomyard",
+		install: "in your checkout of LoomYard, run `claude plugin marketplace add ./`, then `claude plugin install ly@loomyard`",
+		docs:    "https://github.com/Knatte18/loomyard",
+	},
+	{
+		name: "scribe plugin", id: "scribe@scribe",
+		install: "run `claude plugin marketplace add Knatte18/scribe`, then `claude plugin install scribe@scribe`",
+		docs:    "https://github.com/Knatte18/scribe",
+	},
+}
 
 // checker judges items against one machine's seams and home directory.
 type checker struct {
@@ -179,6 +208,42 @@ func (c checker) claudeItem() Item {
 		item.State, item.Fix = StateMissing, "install Claude Code as its docs say"
 	}
 	return item
+}
+
+// pluginItems judges each plugin lym's agents need, which is reported and never installed.
+// A plugin is present when every registered account has it, or the default login while no account is registered.
+func (c checker) pluginItems() []Item {
+	installed, err := c.d.Plugins()
+	if err != nil {
+		item := Item{Name: pluginsItemName, NeededBy: []string{lymNeeder}, State: StateRefused, Detail: err.Error()}
+		// A second way forward would compete with one the error names itself.
+		if !strings.Contains(err.Error(), "way forward:") {
+			item.Fix = pluginRecordFix
+		}
+		return []Item{item}
+	}
+	items := make([]Item, 0, len(ownPlugins))
+	for _, plugin := range ownPlugins {
+		item := Item{Name: plugin.name, NeededBy: []string{lymNeeder}, State: StatePresent, Docs: plugin.docs}
+		var lacking []string
+		for _, number := range slices.Sorted(maps.Keys(installed.ByAccount)) {
+			if !slices.Contains(installed.ByAccount[number], plugin.id) {
+				lacking = append(lacking, strconv.Itoa(number))
+			}
+		}
+		inDefault := slices.Contains(installed.Default, plugin.id)
+		switch {
+		case !inDefault && (len(lacking) > 0 || len(installed.ByAccount) == 0):
+			item.State, item.Fix = StateMissing, plugin.install
+		case len(lacking) > 0:
+			item.State, item.Detail = StateMissing, "installed, but not for claude account "+strings.Join(lacking, ", ")
+			item.Fix = fmt.Sprintf("move aside the plugins folder in ~/.claude-account%s, if there is one, then run `lym claude account register %s`, "+
+				"which shares the installed plugins with the account; a plugin only that account had must then be installed "+
+				"in the default login", lacking[0], lacking[0])
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 // tokenItem judges whether a GitHub token resolves.

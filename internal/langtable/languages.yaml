@@ -69,6 +69,25 @@ languages:
       - name: go
         docs: https://go.dev/doc/install
         requires: the Go release the hub's go.mod names, which the gate runs under GOTOOLCHAIN=local
+    # docs/languages/go-hub.md's setup: one go test tier over the packages a change reaches or, run whole, the module,
+    # and the Go skills.
+    # It has no build, since go test compiles every package it is given, one with no test included.
+    preset:
+      gate:
+        languages.go: {}
+        tiers.tier0:
+          about: the tests of the packages a change reaches under go test
+          command: go test -json {targets} {args}
+          all_targets: ./...
+          counter: go-json
+          timeout_min: 20
+        gates.weave.scope: diff
+        inert_paths: ["*.md", "docs/*"]
+        refuse_raw: [go test]
+      lenses:
+        lens_set: go
+      language:
+        skills: [scribe:golang-code, scribe:golang-testing]
 
   - name: none
     files:

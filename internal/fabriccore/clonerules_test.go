@@ -57,7 +57,7 @@ func TestCloneRules(t *testing.T) {
 		{"BesideAWrittenPath", fabriccore.IgnoredPathIsWork("sub/viewer", []string{"sub/view"}, false), true},
 
 		{"FreshWithoutShortname", shortname("", false, "", true), []any{"", false, "",
-			"a fresh clone needs the repo's shortname: pass --shortname <shortname>, 2-6 characters matching [a-z][a-z0-9]{1,5}, e.g. lym fabric clone --shortname lx <weft-url> <warp-url>"}},
+			"a fresh clone needs the repo's shortname: pass --shortname <shortname>, 2-6 characters matching [a-z][a-z0-9]{1,5}, e.g. lym fabric clone --shortname lx <records-url> <project-url>"}},
 		{"FreshWithShortname", shortname("", false, "lx", true), []any{"lx", true, "", ""}},
 		{"RecordDerives", shortname("lx", true, "", false), []any{"lx", false, "", ""}},
 		{"BoundWithoutRecordTakesShortname", shortname("", false, "lx", false), []any{"lx", true, "", ""}},
@@ -69,7 +69,7 @@ func TestCloneRules(t *testing.T) {
 		{"SubpathAgainstTheRecordedAnchor", text(fabriccore.SubpathBeforeReset(true, "sub", "on b", "other", true)),
 			`requested --subpath "other" does not match the recorded anchor "sub" for this hub`},
 		{"SubpathTheCodeCheckoutLacks", text(fabriccore.SubpathBeforeReset(false, "", "", "other", false)),
-			`subpath "other" does not exist as a directory in the cloned warp repo`},
+			`subpath "other" does not exist as a directory in the cloned project repository`},
 		{"SubpathTheCodeCheckoutHolds", text(fabriccore.SubpathBeforeReset(false, "", "", "other", true)), ""},
 	}
 	for _, tt := range tests {

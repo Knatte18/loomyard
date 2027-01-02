@@ -177,9 +177,9 @@ func ResolveShortname(recorded string, found bool, supplied string, freshBind bo
 	case supplied != "":
 		return supplied, true, "", nil
 	case freshBind:
-		return "", false, "", &Refusal{Reason: "a fresh clone needs the repo's shortname: pass --shortname <shortname>, 2-6 characters matching [a-z][a-z0-9]{1,5}, e.g. lym fabric clone --shortname lx <weft-url> <warp-url>"}
+		return "", false, "", &Refusal{Reason: "a fresh clone needs the repo's shortname: pass --shortname <shortname>, 2-6 characters matching [a-z][a-z0-9]{1,5}, e.g. lym fabric clone --shortname lx <records-url> <project-url>"}
 	}
-	return "", false, "this weft records no repo shortname, so no strand can be named until one is set; way forward: run `lym fabric shortname <shortname>` in the hub", nil
+	return "", false, "the records repository holds no repo shortname, so no strand can be named until one is set; way forward: run `lym fabric shortname <shortname>` in the hub", nil
 }
 
 // takenShortnameRefusal refuses a supplied shortname that the hubs at paths have recorded.
@@ -218,5 +218,5 @@ func SubpathBeforeReset(markerFound bool, recorded, source, requested string, wa
 	if warpHasDir {
 		return nil
 	}
-	return &Refusal{Reason: fmt.Sprintf("subpath %q does not exist as a directory in the cloned warp repo", requested)}
+	return &Refusal{Reason: fmt.Sprintf("subpath %q does not exist as a directory in the cloned project repository", requested)}
 }

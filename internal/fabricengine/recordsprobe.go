@@ -190,7 +190,7 @@ func fetchWeftBranchTip(weftURL string, clone *gitrepo.Repo, branch string, ns g
 	return true, nil
 }
 
-// wrapProbeError formats a probe-phase failure as "probe weft <url>: <cause>"; cause must be non-nil.
-func wrapProbeError(weftURL string, cause error) error {
-	return fmt.Errorf("probe weft %s: %w", weftURL, cause)
+// wrapProbeError returns cause, never nil, as a failure to read the repository at url.
+func wrapProbeError(url string, cause error) error {
+	return fmt.Errorf("read the repository %s: %w", url, cause)
 }

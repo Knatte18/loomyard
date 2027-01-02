@@ -268,7 +268,7 @@ func runCloneWithReset(ctx context.Context, out io.Writer, args []string, flags 
 	}
 
 	if len(args) != 1 && len(args) != 2 {
-		return output.Err(out, "usage: lym fabric clone [--shortname <shortname>] [--reset [--"+fabricengine.DiscardWorkFlag+"]] [--subpath <rel>] [--force-bootstrap] [--single-repo] [--into <dir>] <weft-url> [<warp-url>]")
+		return output.Err(out, "usage: lym fabric clone [--shortname <shortname>] [--reset [--"+fabricengine.DiscardWorkFlag+"]] [--subpath <rel>] [--force-bootstrap] [--single-repo] [--into <dir>] <records-url> [<project-url>]; with --single-repo the one URL is the project repository's")
 	}
 	weftURL := args[0]
 	warpURL := ""

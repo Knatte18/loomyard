@@ -282,7 +282,9 @@ From any directory, it prints one line per item: present, missing, below its flo
 that need it and its fix. A hub needs the programs of the language rows its
 gate.languages lists and its farm toolchains name; --language adds a row's
 programs for a hub not on this machine yet. A program found only in its install directory is present,
-with the hint to open a new shell.
+with the hint to open a new shell. Two items are the Claude Code plugins ly and
+scribe, which every registered Claude account needs; a missing one is reported
+with the commands that install it, and never installed.
 
 When an item that is missing or below its floor has an install route, it shows
 the commands it would run and asks Install? [y/N]. Only when stdin and stdout are

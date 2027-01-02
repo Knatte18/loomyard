@@ -214,7 +214,7 @@ func cloneArgumentStop(facts CloneFacts) error {
 	case facts.DirErr != nil:
 		return facts.DirErr
 	case opts.WeftURL == "":
-		return errors.New("weft URL is required")
+		return errors.New("the records repository's URL is required")
 	case opts.DiscardWork && !opts.Reset:
 		return &Refusal{
 			Reason:     fmt.Sprintf("--%s only widens --reset", CloneDiscardWorkFlag),
@@ -226,11 +226,11 @@ func cloneArgumentStop(facts CloneFacts) error {
 		return facts.ShortnameErr
 	case opts.SingleRepo && opts.WarpURL != "":
 		return &Refusal{
-			Reason:     "--single-repo takes the code repository's URL alone",
-			WayForward: "way forward: give --single-repo one URL, the code repository",
+			Reason:     "--single-repo takes the project repository's URL alone",
+			WayForward: "way forward: give --single-repo one URL, the project repository's, or leave --single-repo out to keep the records in a repository of their own",
 		}
 	case opts.SingleRepo && opts.Shortname == "":
-		return &Refusal{Reason: "a fresh --single-repo clone needs the repo's shortname: pass --shortname <shortname>, 2-6 characters matching [a-z][a-z0-9]{1,5}, e.g. lym fabric clone --single-repo --shortname lx <code-url>"}
+		return &Refusal{Reason: "a fresh --single-repo clone needs the repo's shortname: pass --shortname <shortname>, 2-6 characters matching [a-z][a-z0-9]{1,5}, e.g. lym fabric clone --single-repo --shortname lx <project-url>"}
 	}
 	return facts.LayoutErr
 }
@@ -254,11 +254,12 @@ func cloneBeforeHubStop(facts CloneFacts) error {
 		}
 		switch {
 		case facts.Name == "" && opts.WarpURL != "":
-			return fmt.Errorf("could not derive repo name from warp URL %s", opts.WarpURL)
+			return fmt.Errorf("could not derive repo name from the project repository's URL %s", opts.WarpURL)
 		case facts.Name == "" && facts.OneRepository():
-			return fmt.Errorf("could not derive repo name from URL %s", opts.WeftURL)
+			return fmt.Errorf("could not derive repo name from the project repository's URL %s", opts.WeftURL)
 		case facts.Name == "":
-			return fmt.Errorf("could not derive repo name from warp URL %s recorded in the %s binding on weft:main", facts.Binding, fabriclayout.WarpBindingFileName)
+			return fmt.Errorf("could not derive repo name from the project repository's URL %s, which %s on the records repository's main branch records",
+				facts.Binding, fabriclayout.WarpBindingFileName)
 		case facts.HubErr != nil:
 			return facts.HubErr
 		case !opts.Reset && facts.HubStands:
@@ -298,9 +299,13 @@ func cloneBeforeHubStop(facts CloneFacts) error {
 	}
 	// The guard applies on the bootstrap path alone, which only a clone given both URLs reaches.
 	if facts.Read[FieldCloneProbe] && facts.WriteBinding && !facts.LooksLikeRecords && !opts.ForceBootstrap {
-		return &Refusal{Reason: fmt.Sprintf(
-			"refusing to bootstrap %s as a weft: its history carries neither %s on weft:main or main-weft nor an empty tree — check the argument order, clone now takes <weft-url> [<warp-url>]",
-			opts.WeftURL, facts.AnchorFile)}
+		return &Refusal{
+			Reason: fmt.Sprintf("%s does not look like a records repository: it holds files, but none of LoomYard's records (no %s)",
+				opts.WeftURL, facts.AnchorFile),
+			WayForward: "way forward: give the records repository's URL first and the project repository's second, as in " +
+				"`lym fabric clone --shortname <shortname> <records-url> <project-url>`; when the order is right, " +
+				"as for a new records repository created with a README, add --force-bootstrap",
+		}
 	}
 	return facts.SubpathBeforeErr
 }
@@ -341,13 +346,13 @@ func cloneAfterHubStop(facts CloneFacts) error {
 		// The remedy names the marker on the prime's records branch, never a re-clone:
 		// this comes from a clone, so another clone reproduces it.
 		return fmt.Errorf(
-			"found stale %s marker with no %s beside it at %s; in an existing hub, commit %s holding the old marker's content at the root of the weft remote's records branch %s "+
-				"from the prime's weft worktree and push it, remove %s from the %s worktree, commit and push that, then retry this clone",
+			"found stale %s marker with no %s beside it at %s; in an existing hub, commit %s holding the old marker's content at the root of the records repository's branch %s "+
+				"from the prime's records worktree and push it, remove %s from the %s worktree, commit and push that, then retry this clone",
 			facts.StaleAnchorFile, facts.AnchorFile, fabriclayout.BoltDir(facts.HubPath),
 			facts.AnchorFile, recordsBranch,
 			facts.StaleAnchorFile, fabriclayout.BoltDirName)
 	case !facts.SubpathIsDir:
-		return fmt.Errorf("subpath %q does not exist as a directory in the cloned warp repo", facts.Subpath)
+		return fmt.Errorf("subpath %q does not exist as a directory in the cloned project repository", facts.Subpath)
 	}
 	return facts.PrimeErr
 }
@@ -394,7 +399,7 @@ func CloneRule(snapshot Snapshot) Answer {
 	}
 	cloneCode := Action{Kind: ActionRepoClone, Store: StoreCode, Ref: facts.codeURL(), Path: facts.CodePath}
 	if opts.WarpURL == "" && !facts.OneRepository() {
-		cloneCode.Message = fmt.Sprintf("from the %s binding on weft:main", fabriclayout.WarpBindingFileName)
+		cloneCode.Message = fmt.Sprintf("named in %s on the records repository's default branch", fabriclayout.WarpBindingFileName)
 	}
 	made = append(made, Action{Kind: ActionHubCreate, Path: facts.HubPath, Clone: &opts}, cloneCode)
 	if ran < len(made) {

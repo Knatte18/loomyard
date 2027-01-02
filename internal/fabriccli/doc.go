@@ -23,11 +23,10 @@
 // `--discard-work` accepts the loss of the work origin lacks, and never that of a pair or an unfinished teardown.
 // That work is the stores' unpushed commits, uncommitted changes, stashes and the ignored files lym did not write.
 // The unpushed commits are those of the code, the records and the board.
-// `--subpath` must stay inside the warp repo.
-// `--force-bootstrap` bypasses the weft-candidate guard.
-// It does so only for a new weft remote that is neither empty nor lym-anchored.
+// `--subpath` must stay inside the project repository.
+// `--force-bootstrap` takes a new records repository that is neither empty nor holds LoomYard's records.
 //
-// `--single-repo` takes one URL, the code repository, and seeds a one-repository hub:
+// `--single-repo` takes one URL, the project repository, and seeds a one-repository hub:
 // its records and board live under origin's records namespace.
 // A plain one-URL clone of an origin holding that board joins it.
 // A failure between a seeded clone and its board push removes the seeded hub.

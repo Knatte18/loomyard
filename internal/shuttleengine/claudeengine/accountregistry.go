@@ -280,6 +280,41 @@ func (c *Claude) RegisteredAccounts() ([]shuttleengine.RegisteredAccount, error)
 	return registered, nil
 }
 
+// InstalledPlugins implements shuttleengine.AccountKeeper.
+func (c *Claude) InstalledPlugins() (shuttleengine.InstalledPlugins, error) {
+	accounts, err := c.registeredAccounts()
+	if err != nil {
+		return shuttleengine.InstalledPlugins{}, err
+	}
+	home, err := c.homeDir()
+	if err != nil {
+		return shuttleengine.InstalledPlugins{}, fmt.Errorf("claudeengine: resolve the home directory of the plugins: %w", err)
+	}
+	installed := shuttleengine.InstalledPlugins{ByAccount: make(map[int][]string, len(accounts))}
+	if installed.Default, err = userScopePlugins(filepath.Join(home, claudeConfigDirName)); err != nil {
+		return shuttleengine.InstalledPlugins{}, err
+	}
+	for _, account := range accounts {
+		if installed.ByAccount[account.number], err = userScopePlugins(account.configDir); err != nil {
+			return shuttleengine.InstalledPlugins{}, err
+		}
+	}
+	return installed, nil
+}
+
+// userScopePlugins returns the sorted ids of the plugins configDir names as installed for every project.
+func userScopePlugins(configDir string) ([]string, error) {
+	ids, err := readInstalledPlugins(configDir)
+	if err != nil {
+		return nil, err
+	}
+	roots, warnings := installedPluginRoots(configDir, "")
+	if roots == nil && len(warnings) > 0 {
+		return nil, errors.New(warnings[0])
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return roots[id] == "" }), nil
+}
+
 // OperatorLaunch implements shuttleengine.AccountKeeper.
 // The session exports the account's directory as CLAUDE_CONFIG_DIR.
 // Its arguments open with the settings that run lym's status line as an `operator` session, ahead of args.

@@ -35,6 +35,9 @@ func setupMachine(missing ...string) machinesetup.Deps {
 		Accounts: func() ([]machinesetup.Account, error) {
 			return []machinesetup.Account{{Number: 1, LoggedIn: true}}, nil
 		},
+		Plugins: func() (machinesetup.Plugins, error) {
+			return machinesetup.Plugins{ByAccount: map[int][]string{1: {"ly@loomyard", "scribe@scribe"}}}, nil
+		},
 		Terminal: func() bool { return false },
 		Confirm:  func([]string) (string, error) { return "", nil },
 		Install:  func([]string, string, ...string) (string, error) { return "", errors.New("no install in this test") },

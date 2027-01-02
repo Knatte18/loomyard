@@ -32,7 +32,7 @@ func UncheckedOutWarpCloneRefusal(headBorn bool, remoteBranches []string, warpUR
 		return nil
 	}
 	return fmt.Errorf(
-		"warp repo %s cloned with nothing checked out: its default branch (remote HEAD) names a ref that does not exist, while the remote does carry branches (%s) — point the remote's HEAD at a real branch (`git remote set-head origin --auto` against a working clone, or the repo host's default-branch setting) and re-run `lym fabric clone`",
+		"project repository %s cloned with nothing checked out: its default branch (remote HEAD) names a ref that does not exist, while the remote does carry branches (%s) — point the remote's HEAD at a real branch (`git remote set-head origin --auto` against a working clone, or the repo host's default-branch setting) and re-run `lym fabric clone`",
 		warpURL, strings.Join(remoteBranches, ", "),
 	)
 }

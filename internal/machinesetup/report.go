@@ -52,6 +52,14 @@ type Account struct {
 	LoggedIn bool
 }
 
+// Plugins are the Claude Code plugins installed for every project on this machine, each by its `<name>@<marketplace>` id.
+type Plugins struct {
+	// Default are the plugins of the default login, which registering an account shares with it.
+	Default []string
+	// ByAccount maps the number of each registered Claude account to the plugins its sessions find.
+	ByAccount map[int][]string
+}
+
 // Deps are the seams of every outside read the report makes and of every install step.
 // HostDeps fills those that reach this host; a hand-built Deps sets every field.
 type Deps struct {
@@ -75,6 +83,8 @@ type Deps struct {
 	CheckToken func() error
 	// Accounts returns the Claude accounts the machine-wide registry holds.
 	Accounts func() ([]Account, error)
+	// Plugins returns the installed plugins of the default login and of each account the registry holds.
+	Plugins func() (Plugins, error)
 	// Terminal reports whether both stdin and stdout are a terminal, which an install needs.
 	Terminal func() bool
 	// Confirm shows the operator the commands an install would run, asks whether to install them and returns the answer.
@@ -96,7 +106,7 @@ type Request struct {
 
 // Item is one need of lym or a hub, as the report judged it on this machine.
 type Item struct {
-	// Name names the program or credential.
+	// Name names the program, plugin or credential.
 	Name string `json:"name"`
 	// State is one of StatePresent, StateMissing, StateBelowFloor and StateRefused.
 	State string `json:"state"`
@@ -244,7 +254,9 @@ func Report(d Deps, req Request) (Result, error) {
 	for _, need := range needs {
 		items = append(items, check.programItem(need))
 	}
-	items = append(items, check.claudeItem(), check.tokenItem())
+	items = append(items, check.claudeItem())
+	items = append(items, check.pluginItems()...)
+	items = append(items, check.tokenItem())
 	items = append(items, check.accountItems()...)
 	for i := range items {
 		items[i].summarize()

@@ -171,11 +171,12 @@ What else differs between the hub's languages:
 
 Run each command from the hub's prime.
 
-1. Set the first language up by its hub doc, such as [python-hub.md](python-hub.md).
+1. Set the first language up by its hub doc, such as [go-hub.md](go-hub.md) or [python-hub.md](python-hub.md).
    A language with no preset needs its `gate.languages` entry and tiers set before step 2,
    since a preset makes its language the only one of a hub that has none yet.
 2. Run `lym config preset <language>` for each further language.
-   - The language joins `gate.languages` with its build and gets a tier that names it, and the call prints the tier.
+   - The language joins `gate.languages` with any build of its preset and gets a tier that names it,
+     and the call prints the tier.
    - Each gate key that runs the hub's lowest tier, itself or through a tier that covers it,
      then lists the new tier too, bar keys of scope `marked` and `harden-live`.
    - The other languages' builds, tiers and gate scopes stay, bar that a tier with no scoper now names one.

@@ -37,7 +37,7 @@ claude plugin install scribe@scribe
 
 Once `lym` is built, run `lym machine setup` in a terminal.
 Run it again after each `lym fabric clone`, since a hub's languages add programs.
-It reports what this machine lacks for `lym` and its hubs.
+It reports what this machine lacks for `lym` and its hubs, the two plugins included.
 It shows the commands for what it knows how to install,
 and after you answer `y` it runs them, asking for `sudo`'s password for the apt packages.
 `--language <row>` adds a language's programs before the first clone of a hub in it.

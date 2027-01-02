@@ -76,7 +76,7 @@ func seedWeftArtifactExcludes(weft *gitrepo.Repo, weftPath string) error {
 		return fabriccore.WithExcludeLines(content, []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/", keptTempLine}), nil
 	})
 	if err != nil {
-		return fmt.Errorf("fabricengine: seed weft artifact excludes in %s: %w", weftPath, err)
+		return fmt.Errorf("fabricengine: seed records artifact excludes in %s: %w", weftPath, err)
 	}
 	return nil
 }

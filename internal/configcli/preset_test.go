@@ -39,7 +39,8 @@ func TestApplyPreset(t *testing.T) {
 		wantWritten []string
 		// wantErr is a substring of the error envelope's error field; empty for a success.
 		wantErr string
-		// wantBuild and wantTier0 are the hub's build and tier0 commands after a success; empty skips the config check.
+		// wantBuild and wantTier0 are the hub's build and tier0 commands after a success.
+		// An empty wantTier0 skips the config check.
 		wantBuild, wantTier0 string
 		// wantSkills is the hub's language.skills after a success.
 		wantSkills []string
@@ -71,7 +72,15 @@ func TestApplyPreset(t *testing.T) {
 			wantTier0:   "cargo nextest run --locked --no-fail-fast {targets} {args}",
 			wantSkills:  []string{"scribe:rust-code", "scribe:rust-testing"},
 		},
-		{name: "a row with no preset is refused naming the languages that have one", language: "go", wantCode: 1, wantErr: "one of python, typescript, rust"},
+		{
+			name:        "the go preset sets the go test gate with no build, the go lenses and the go skills",
+			language:    "go",
+			wantCommits: 3,
+			wantWritten: []string{"gate", "lenses", "language"},
+			wantTier0:   "go test -json {targets} {args}",
+			wantSkills:  []string{"scribe:golang-code", "scribe:golang-testing"},
+		},
+		{name: "a row with no preset is refused naming the languages that have one", language: "dotnet", wantCode: 1, wantErr: "one of go, python, typescript, rust"},
 		{name: "a language the table lacks is refused", language: "zig", wantCode: 1, wantErr: `the language "zig" has no preset`},
 		{name: "a worktree of no hub is refused", language: "typescript", noHub: true, wantCode: 1, wantErr: "belongs to no hub"},
 		{

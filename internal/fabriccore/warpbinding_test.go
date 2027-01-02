@@ -76,7 +76,7 @@ func TestResolveEffectiveWarpURL(t *testing.T) {
 		{
 			name:      "AbsentAndAbsentIsUnbound",
 			wantKind:  fabriccore.WarpBindingUnbound,
-			wantParts: []string{"lym fabric clone <weft-url> <warp-url>"},
+			wantParts: []string{"lym fabric clone --shortname <shortname> <url> <project-url>", "lym fabric clone --single-repo --shortname <shortname> <url>"},
 		},
 		{
 			name:          "AbsentAndSuppliedWrites",

@@ -75,6 +75,8 @@ type AccountKeeper interface {
 	UnregisterAccount(number int) error
 	// RegisteredAccounts returns the accounts registered on this machine, in ascending number.
 	RegisteredAccounts() ([]RegisteredAccount, error)
+	// InstalledPlugins returns the plugins installed for every project, in the default login and in each registered account.
+	InstalledPlugins() (InstalledPlugins, error)
 	// OperatorLaunch returns the launch of the operator's own interactive session on the registered account number.
 	// The session runs in the operator's terminal, and args go to the provider's executable as they are.
 	OperatorLaunch(number int, requireLogin bool, args []string) (OperatorLaunch, error)
@@ -162,6 +164,14 @@ type RegisteredAccount struct {
 	LoggedIn bool
 	// Letters are the hub letters that map to the account on this machine, in order.
 	Letters []string
+}
+
+// InstalledPlugins are the plugins a machine's sessions can load in any project, each by its `<name>@<marketplace>` id.
+type InstalledPlugins struct {
+	// Default are the plugins of the default login, which registering an account shares with it.
+	Default []string
+	// ByAccount maps each registered account's number to the plugins its sessions find.
+	ByAccount map[int][]string
 }
 
 // AccountPick is the account a worktree runs under, as the hub letter it was reached by and its number here.

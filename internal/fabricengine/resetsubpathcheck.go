@@ -34,7 +34,7 @@ func checkSubpathBeforeReset(reader *snapshotReader, cwd, weftURL, warpURL, requ
 		}
 	}
 
-	warpBranch, err := checkedOutBranch(reader.repo(warpStage), warpStage, "warp prime")
+	warpBranch, err := checkedOutBranch(reader.repo(warpStage), warpStage, "the project repository's checkout")
 	if err != nil {
 		return err
 	}
@@ -112,11 +112,11 @@ func warpHasDirectory(warpStage *gitrepo.Repo, anchor string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("stage warp to check --subpath: rev-parse HEAD: %w", err)
+		return false, fmt.Errorf("stage the project repository to check --subpath: rev-parse HEAD: %w", err)
 	}
 	isDir, err := warpStage.TreeHasDir("HEAD", filepath.ToSlash(anchor))
 	if err != nil {
-		return false, fmt.Errorf("stage warp to check --subpath: ls-tree: %w", err)
+		return false, fmt.Errorf("stage the project repository to check --subpath: ls-tree: %w", err)
 	}
 	return isDir, nil
 }

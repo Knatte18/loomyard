@@ -1,7 +1,7 @@
 // Package machinesetup checks what this machine lacks for lym and for the live hubs on it.
 // It reports one item per need with its state, the hubs that need it and its fix.
 //
-// An item is a program or a credential.
+// An item is a program, a plugin or a credential.
 // lym's own programs are git and tmux, each judged against its version floor, a C compiler and gh.
 // curl, the downloader of the install commands, joins them while a checked program installs through a command.
 // A hub needs the programs of the machine blocks of the rows of its languages and of its farm toolchains.
@@ -12,6 +12,10 @@
 // The probe runs the bin_dir copy when one is there, with the variables the program's probe_env adds.
 // One found only in its bin_dir is present, with the hint to open a new shell or add that directory to PATH.
 // The report-only items are the claude program, the GitHub token and the Claude accounts the machine-wide registry holds.
+// The Claude Code plugins ly and scribe are report-only too.
+// A plugin is present when every registered account has it, or the default login while no account is registered.
+// An install for one project alone does not count.
+// A plugin the default login has and an account lacks is missing, and its fix shares it with the account.
 // A token that no source yields is missing.
 // A token check that refuses to look reads refused, with the way forward the refusal names.
 // A hub whose config does not load is reported with its load error, and its programs go unchecked.

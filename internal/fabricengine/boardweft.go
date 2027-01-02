@@ -18,12 +18,12 @@ import (
 func ensureBoardWorktree(repo *gitrepo.Repo, weftRepoRoot, boardBranch, boardPath string) error {
 	branchExistsLocally, err := repo.BranchExists(boardBranch)
 	if err != nil {
-		return fmt.Errorf("check for local weft branch %q: %w", boardBranch, err)
+		return fmt.Errorf("check for local records branch %q: %w", boardBranch, err)
 	}
 	remoteBranch := originRemoteName + "/" + boardBranch
 	_, remoteErr := repo.RefSHA("refs/remotes/" + remoteBranch)
 	if remoteErr != nil && !errors.Is(remoteErr, gitrepo.ErrRefNotFound) {
-		return fmt.Errorf("check for remote weft branch %q: %w", remoteBranch, remoteErr)
+		return fmt.Errorf("check for remote records branch %q: %w", remoteBranch, remoteErr)
 	}
 
 	// containedWorktreeAdd keeps a symlink standing at boardPath from carrying the Bolt checkout outside the hub.

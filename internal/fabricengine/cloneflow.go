@@ -265,7 +265,7 @@ func (s *cloneRead) readProbe(reader *snapshotReader) {
 		// The resolver's message does not name the weft URL, so this error names it.
 		s.facts.BindingErr = &sentinelError{
 			sentinel: ErrNoWarpBinding,
-			msg:      fmt.Sprintf("weft %s has no recorded warp binding; supply the warp URL explicitly: lym fabric clone <weft-url> <warp-url>", opts.WeftURL),
+			msg:      fabriccore.UnboundRecordsMessage(opts.WeftURL),
 		}
 	}
 }
@@ -293,7 +293,7 @@ func (s *cloneRead) readCode(reader *snapshotReader) {
 	// The branch is read from the code clone, never the records one:
 	// every new pair's records branch forks from the records branch of a code branch,
 	// and the records remote's HEAD may name a default branch the code has none of.
-	s.facts.CodeBranch, s.facts.CodeBranchErr = checkedOutBranch(code, s.facts.CodePath, "warp prime")
+	s.facts.CodeBranch, s.facts.CodeBranchErr = checkedOutBranch(code, s.facts.CodePath, "the project repository's checkout")
 }
 
 // readBoardRecords reads the binding and shortname on the board the records store tracks.
@@ -366,7 +366,7 @@ func runHubCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 func runRepoClone(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := cloneRepo(env.reader, action.Ref, action.Path); err != nil {
 		if action.Message != "" {
-			return fabriccore.Produced{}, fmt.Errorf("clone %s %s (%s): %w", sideName(action.Store), action.Ref, action.Message, err)
+			return fabriccore.Produced{}, fmt.Errorf("clone the project repository %s (%s): %w", action.Ref, action.Message, err)
 		}
 		return fabriccore.Produced{}, err
 	}
@@ -413,7 +413,7 @@ func runBoardWorktree(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 // runExcludeWrite seeds the exclude entries of the records artifacts in the worktree at the action's Path.
 func runExcludeWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if err := seedWeftArtifactExcludes(env.reader.repo(action.Path), action.Path); err != nil {
-		return fabriccore.Produced{}, fmt.Errorf("seed weft artifact excludes in board worktree: %w", err)
+		return fabriccore.Produced{}, fmt.Errorf("seed the records excludes in the board worktree: %w", err)
 	}
 	return fabriccore.Produced{}, nil
 }
@@ -457,7 +457,7 @@ func seedPushCause(what string, board bool, cause error) error {
 			"way forward: fix or lift the rule that declines %s, then run the same clone again", boardRef, cause, boardRef)
 	case gitrepo.IsPermanentRemoteRejection(cause):
 		return fmt.Errorf("origin refused the seed push of the %s: %w; way forward: use a host that accepts refs outside refs/heads/ and refs/tags/, "+
-			"or make a two-repository hub with `lym fabric clone <records-url> <code-url>`", what, cause)
+			"or make a two-repository hub with `lym fabric clone <records-url> <project-url>`", what, cause)
 	case errors.Is(cause, gitrepo.ErrPushAuthRefused):
 		return fmt.Errorf("origin refused the seed push of the %s for want of authentication or permission: %w; "+
 			"way forward: give this machine's git credentials push access to origin, then run the same clone again", what, cause)

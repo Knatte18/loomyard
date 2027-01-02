@@ -6,11 +6,13 @@ package claudeengine
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -60,7 +62,21 @@ func TestClaude_AccountRegistry(t *testing.T) {
 		// wantMode is the account directory's permission bits;
 		// 0 skips the check.
 		wantMode os.FileMode
+		// wantPlugins are the plugins of the default login and of each account; nil skips the check.
+		wantPlugins *shuttleengine.InstalledPlugins
 	}{
+		{
+			name: "RegisterSharesTheDefaultPluginsAndKeepsAnAccountsOwn",
+			setup: func(t testing.TB, home string, engine *Claude) {
+				writeClaudeLayer(t, filepath.Join(home, ".claude", installedPluginsPath),
+					`{"plugins":{"b@m":[{"scope":"user","installPath":"/b"}],"a@m":[{"scope":"user","installPath":"/a"}],"p@m":[{"scope":"project","projectPath":"/repo","installPath":"/p"}]}}`)
+				makeDirs(t, home, ".claude-account2/plugins")
+				registerNumbers(t, engine, 2)
+			},
+			act:         func(engine *Claude) error { return engine.RegisterAccount(1) },
+			wantNumbers: []int{1, 2},
+			wantPlugins: &shuttleengine.InstalledPlugins{Default: []string{"a@m", "b@m"}, ByAccount: map[int][]string{1: {"a@m", "b@m"}, 2: nil}},
+		},
 		{
 			name: "AnAbsentRecordSeedsFromTheAccountDirectoriesPresent",
 			setup: func(t testing.TB, home string, _ *Claude) {
@@ -192,6 +208,12 @@ func TestClaude_AccountRegistry(t *testing.T) {
 			numbers, err := engine.registeredNumbers()
 			if err != nil || !slices.Equal(numbers, tt.wantNumbers) {
 				t.Errorf("registeredNumbers() = %v, %v; want %v", numbers, err, tt.wantNumbers)
+			}
+
+			if tt.wantPlugins != nil {
+				if plugins, err := engine.InstalledPlugins(); err != nil || !reflect.DeepEqual(plugins, *tt.wantPlugins) {
+					t.Errorf("InstalledPlugins() = %+v, %v; want %+v", plugins, err, *tt.wantPlugins)
+				}
 			}
 
 			if tt.account != 0 {

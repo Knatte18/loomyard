@@ -65,7 +65,7 @@ func TestCloneFlow(t *testing.T) {
 	}
 	cloneCode := fabriccore.Action{Kind: fabriccore.ActionRepoClone, Store: fabriccore.StoreCode, Ref: "code-url", Path: "/into/hub/app"}
 	cloneDerived := cloneCode
-	cloneDerived.Message = "from the " + fabriclayout.WarpBindingFileName + " binding on weft:main"
+	cloneDerived.Message = "named in " + fabriclayout.WarpBindingFileName + " on the records repository's default branch"
 	cloneRecords := fabriccore.Action{Kind: fabriccore.ActionRepoClone, Store: fabriccore.StoreRecords, Ref: "records-url", Path: "/into/hub/app-records"}
 	initRecords := fabriccore.Action{Kind: fabriccore.ActionRecordsStoreInit, Ref: "code-url", Path: "/into/hub/app-records"}
 	primary := fabriccore.Action{Kind: fabriccore.ActionRecordsPrimary, Path: "/into/hub/app-records", Ref: "trunk"}
@@ -131,7 +131,7 @@ func TestCloneFlow(t *testing.T) {
 	}{
 		{"IntoAFile", after(two, args, func(f *fabriccore.CloneFacts) { f.DirErr = fabriccore.CloneDirectoryRefusal("/into", nil, false) }),
 			"/into, where the hub is created, is not a directory"},
-		{"NoRecordsURL", after(fabriclayout.CloneOptions{}, args, nil), "weft URL is required"},
+		{"NoRecordsURL", after(fabriclayout.CloneOptions{}, args, nil), "the records repository's URL is required"},
 		{"DiscardWorkWithoutReset", after(discard, args, nil), "--discard-work only widens --reset"},
 		{"SingleRepoWithoutShortname", after(unnamed, args, nil), "needs the repo's shortname"},
 		{"UnusableSubpath", after(two, args, func(f *fabriccore.CloneFacts) { f.SubpathErr = failure }), "failed"},
@@ -158,7 +158,7 @@ func TestCloneFlow(t *testing.T) {
 		{"DifferingShortname", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.Options.Shortname = "other" }),
 			`recorded shortname is "lx", not "other"`},
 		{"BootstrapGuard", after(two, twoRead, func(f *fabriccore.CloneFacts) { f.WriteBinding, f.LooksLikeRecords = true, false }),
-			"refusing to bootstrap records-url as a weft"},
+			"when the order is right, as for a new records repository created with a README, add --force-bootstrap"},
 		{"SubpathRefusedBeforeAReset", after(reset(two), append(twoRead[:3:3], fabriccore.FieldCloneSubpath), func(f *fabriccore.CloneFacts) {
 			f.HubStands, f.SubpathExplicit, f.SubpathBeforeErr = true, true, failure
 		}), "failed"},

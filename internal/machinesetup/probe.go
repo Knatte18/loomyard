@@ -43,7 +43,7 @@ const installQuestion = "Install? [y/N] "
 
 // HostDeps returns the seams that reach this host: PATH, the home directory and the programs a check runs.
 // It also fills the terminal, the prompt and the install steps.
-// The caller sets LiveHubs, HubNeeds, CheckToken and Accounts.
+// The caller sets LiveHubs, HubNeeds, CheckToken, Accounts and Plugins.
 func HostDeps() Deps {
 	return Deps{
 		LookPath:       exec.LookPath,

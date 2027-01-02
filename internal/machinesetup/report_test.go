@@ -66,6 +66,8 @@ type fakeMachine struct {
 	tmuxLine   string
 	tokenErr   error
 	accounts   []machinesetup.Account
+	plugins    machinesetup.Plugins
+	pluginsErr error
 	// terminal and answer are what the install's question meets.
 	terminal bool
 	answer   string
@@ -93,6 +95,10 @@ func healthyMachine() *fakeMachine {
 		gitLine:  "git version 2.43.0",
 		tmuxLine: "tmux 3.4",
 		accounts: []machinesetup.Account{{Number: 1, LoggedIn: true}},
+		plugins: machinesetup.Plugins{
+			Default:   []string{"ly@loomyard", "scribe@scribe"},
+			ByAccount: map[int][]string{1: {"ly@loomyard", "scribe@scribe"}},
+		},
 		candidates: map[string]string{
 			"git": "1:2.43.0-1ubuntu7.3", "tmux": "3.4-1ubuntu0.1", "gh": "2.45.0-1ubuntu0.3",
 		},
@@ -136,6 +142,7 @@ func (f *fakeMachine) deps() machinesetup.Deps {
 		GitVersionLine: func() (string, error) { return f.gitLine, nil },
 		CheckToken:     func() error { return f.tokenErr },
 		Accounts:       func() ([]machinesetup.Account, error) { return f.accounts, nil },
+		Plugins:        func() (machinesetup.Plugins, error) { return f.plugins, f.pluginsErr },
 		Terminal:       func() bool { return f.terminal },
 		Confirm:        func([]string) (string, error) { return f.answer, nil },
 		Install:        f.install,
@@ -178,7 +185,7 @@ func TestReport(t *testing.T) {
 				f.needs["/hubs/pyt"] = machinesetup.HubNeeds{Languages: []string{"beta", "alpha"}}
 			},
 			wantNames: []string{
-				"git", "tmux", "cc", "gh", "alpha-tool", "shared-tool", "beta-tool", "claude", "github token", "claude account 1",
+				"git", "tmux", "cc", "gh", "alpha-tool", "shared-tool", "beta-tool", "claude", "ly plugin", "scribe plugin", "github token", "claude account 1",
 			},
 			wantItems: map[string]wantItem{
 				"shared-tool": {state: machinesetup.StatePresent, neededBy: []string{"ly", "pyt"},
@@ -263,6 +270,33 @@ func TestReport(t *testing.T) {
 				"claude": {state: machinesetup.StateMissing, neededBy: []string{"lym"},
 					lineHas: []string{"docs: https://code.claude.com/docs/en/setup"}},
 			},
+		},
+		{
+			name:    "PluginsMissingBeforeAnyAccountNameTheirInstall",
+			machine: func(f *fakeMachine) { f.plugins = machinesetup.Plugins{} },
+			wantItems: map[string]wantItem{
+				"ly plugin": {state: machinesetup.StateMissing, neededBy: []string{"lym"},
+					lineHas: []string{"`claude plugin marketplace add ./`", "`claude plugin install ly@loomyard`"}},
+				"scribe plugin": {state: machinesetup.StateMissing, neededBy: []string{"lym"},
+					lineHas: []string{"`claude plugin marketplace add Knatte18/scribe`", "`claude plugin install scribe@scribe`"}},
+			},
+		},
+		{
+			name:    "APluginAnAccountLacksNamesTheRegistrationThatSharesIt",
+			machine: func(f *fakeMachine) { f.plugins.ByAccount[2] = []string{"ly@loomyard"} },
+			wantItems: map[string]wantItem{
+				"ly plugin": {state: machinesetup.StatePresent, neededBy: []string{"lym"}},
+				"scribe plugin": {state: machinesetup.StateMissing, neededBy: []string{"lym"},
+					lineHas: []string{"not for claude account 2", "`lym claude account register 2`"}, lineLacks: "claude plugin install"},
+			},
+		},
+		{
+			name:    "APluginRecordThatDoesNotReadIsRefused",
+			machine: func(f *fakeMachine) { f.pluginsErr = errors.New("parse installed plugins /p.json") },
+			wantItems: map[string]wantItem{
+				"claude plugins": {state: machinesetup.StateRefused, neededBy: []string{"lym"}, lineHas: []string{"/p.json", "fix: repair the file"}},
+			},
+			wantAbsent: []string{"ly plugin", "scribe plugin"},
 		},
 		{
 			name:    "AMissingTokenNamesTheLogin",
