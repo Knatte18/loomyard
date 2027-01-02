@@ -6,6 +6,17 @@
 // it runs the mending steps alone, so it finishes a call that was cut off and mends a hub moved by hand.
 // Each step acts only on what still names the old place, so a further call changes nothing.
 //
+// The last step mends the git link of the Bolt checkout, and it runs only when nothing before it failed.
+// A thing a step could only name as left, such as a build folder, does not hold the last step back.
+// A link of git or lym that was left does hold it back.
+//
+// Before the first step, Move records the folders the hub stood in, unless it finds the hub whole where it stands.
+// It deletes the record once the last step ran.
+// The hub is not mended while the Bolt link names the old place or the record stands.
+// Until then lym refuses to bring up the hub's worktrees.
+// While the link names the old place, lym also refuses a move on to a third place.
+// A later call mends what names any recorded folder, so it mends a hub that was moved by hand after a cut-off move.
+//
 // Steps is the one list of mending steps.
 // State that names the hub's path, and that lym reads again after a start, is mended by one of them.
 // The package that owns a record rewrites it, and a step only calls that package.

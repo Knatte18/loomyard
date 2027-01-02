@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/actionengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -39,6 +41,8 @@ const lockFileSuffix = ".lock"
 type namedLock struct {
 	holder string
 	path   string
+	// land marks a land lock, which an action's script run holds too.
+	land bool
 }
 
 // refuseHubInUse refuses the move of a hub that is in use, or whose links name a third folder.
@@ -64,7 +68,7 @@ func refuseHubInUse(r route, req Request, deps Deps) error {
 			return fmt.Errorf("whether the hub's tmux server %s runs cannot be told: %w; way forward: fix the cause it names, then run the command again", server, err)
 		}
 		if answers {
-			return fmt.Errorf("the hub's tmux server %s still answers; way forward: %s", server, r.stopWayForward())
+			return fmt.Errorf("the hub's tmux server %s still answers; way forward: %s", server, r.stopWayForward(""))
 		}
 	}
 	if err := refuseStandingCamp(r); err != nil {
@@ -74,11 +78,16 @@ func refuseHubInUse(r route, req Request, deps Deps) error {
 }
 
 // stopWayForward returns how the operator stops what runs in the hub.
-func (r route) stopWayForward() string {
+// action is the slug of the action whose script runs, empty for none.
+func (r route) stopWayForward(action string) string {
+	stop := "end each process of the hub that still runs, then run this command again"
 	if r.moves() {
-		return fmt.Sprintf("run `lym beam stop --all` in the prime worktree of %s, end what still runs after it, then run this command again", r.standing)
+		stop = fmt.Sprintf("run `lym beam stop --all` in the prime worktree of %s, end what still runs after it, then run this command again", r.standing)
 	}
-	return "end each process of the hub that still runs, then run this command again"
+	if action == "" {
+		return stop
+	}
+	return fmt.Sprintf("let the action %s end, or run `lym action stop %s` in the prime worktree of %s; then %s", action, action, r.standing, stop)
 }
 
 // refuseThirdFolder refuses a hub whose git links name a folder that is neither its old nor its new place.
@@ -135,23 +144,52 @@ func refuseHeldLocks(r route, worktrees []*lymcwd.Location) error {
 	}
 	listenerLock := farmlisten.NewPaths(fabriclayout.HubScratchDir(r.standing)).Lock
 	var holders []string
+	action := ""
 	for _, candidate := range locks {
 		held, err := lock.Held(candidate.path)
 		if err != nil {
 			return fmt.Errorf("whether %s runs cannot be told from its lock: %w; way forward: fix the cause it names, then run the command again", candidate.holder, err)
 		}
-		if held {
-			note := lock.HolderNote(candidate.path)
-			if candidate.path == listenerLock {
-				note = listenerNote(r.standing, note)
-			}
-			holders = append(holders, fmt.Sprintf("%s (%s, %s)", candidate.holder, candidate.path, note))
+		if !held {
+			continue
 		}
+		note := lock.HolderNote(candidate.path)
+		if candidate.path == listenerLock {
+			note = listenerNote(r.standing, note)
+		}
+		if candidate.land {
+			slug, err := actionHolding(r.standing, candidate.path)
+			if err != nil {
+				return fmt.Errorf("whether an action or a landing holds %s cannot be told: %w; way forward: fix the cause it names, then run the command again", candidate.path, err)
+			}
+			if slug != "" {
+				action, candidate.holder = slug, "the action "+slug
+			}
+		}
+		holders = append(holders, fmt.Sprintf("%s (%s, %s)", candidate.holder, candidate.path, note))
 	}
 	if len(holders) == 0 {
 		return nil
 	}
-	return fmt.Errorf("the hub still runs: %s; way forward: %s", strings.Join(holders, "; "), r.stopWayForward())
+	return fmt.Errorf("the hub still runs: %s; way forward: %s", strings.Join(holders, "; "), r.stopWayForward(action))
+}
+
+// actionHolding returns the slug of the action whose script run holds the land lock at landLock in hub.
+// It is empty when a landing holds it.
+func actionHolding(hub, landLock string) (string, error) {
+	prime, err := hubgeom.PrimeOfHub(hub)
+	if err != nil {
+		return "", err
+	}
+	// An action runs in the prime alone.
+	if landLock != shedrun.LandLock(recordsOf(prime)) {
+		return "", nil
+	}
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hub))
+	if err != nil {
+		return "", fmt.Errorf("read the board: %w", err)
+	}
+	return actionengine.LandLockHolder(fabriclayout.ActionRunsDir(hub), tasks)
 }
 
 // listenerNote returns a clause naming the process of the gate farm's listener in hub.
@@ -174,10 +212,10 @@ func listenerNote(hub, fallback string) string {
 func hubLocks(hub string) ([]namedLock, error) {
 	scratch := fabriclayout.HubScratchDir(hub)
 	locks := []namedLock{
-		{"the Slack relay", filepath.Join(scratch, lymdirs.SlackDirName, slackengine.RelayLockFileName)},
-		{"the reed watchdog", filepath.Join(scratch, reedcli.WatchdogLockFileName)},
-		{"the gate farm's listener", farmlisten.NewPaths(scratch).Lock},
-		{"the creel daemon", hubgeom.CreelLockPath(hub)},
+		{holder: "the Slack relay", path: filepath.Join(scratch, lymdirs.SlackDirName, slackengine.RelayLockFileName)},
+		{holder: "the reed watchdog", path: filepath.Join(scratch, reedcli.WatchdogLockFileName)},
+		{holder: "the gate farm's listener", path: farmlisten.NewPaths(scratch).Lock},
+		{holder: "the creel daemon", path: hubgeom.CreelLockPath(hub)},
 	}
 	for _, dir := range []struct{ holder, path string }{
 		{"a pusher", filepath.Join(scratch, lymdirs.PusherDirName)},
@@ -190,7 +228,7 @@ func hubLocks(hub string) ([]namedLock, error) {
 		}
 		for _, entry := range entries {
 			if strings.HasSuffix(entry.Name(), lockFileSuffix) {
-				locks = append(locks, namedLock{dir.holder, filepath.Join(dir.path, entry.Name())})
+				locks = append(locks, namedLock{holder: dir.holder, path: filepath.Join(dir.path, entry.Name())})
 			}
 		}
 	}
@@ -203,11 +241,11 @@ func worktreeLocks(worktree *lymcwd.Location) ([]namedLock, error) {
 	name := worktree.WorktreeName
 	orch := orchroute.Paths(records)
 	locks := []namedLock{
-		{"the dobby of " + name, filepath.Join(hubgeom.DobbyBeamDir(records), dobbyengine.LockFileName)},
-		{"the orch watcher of " + name, orch.WatchLockPath},
-		{"a start of the orch of " + name, orch.StartLockPath},
-		{"a run of " + name, shedrun.PrimeRunLock(records)},
-		{"a landing of " + name, shedrun.LandLock(records)},
+		{holder: "the dobby of " + name, path: filepath.Join(hubgeom.DobbyBeamDir(records), dobbyengine.LockFileName)},
+		{holder: "the orch watcher of " + name, path: orch.WatchLockPath},
+		{holder: "a start of the orch of " + name, path: orch.StartLockPath},
+		{holder: "a run of " + name, path: shedrun.PrimeRunLock(records)},
+		{holder: "a landing of " + name, path: shedrun.LandLock(records), land: true},
 	}
 	runs, err := shedrun.RunIDs(records)
 	if err != nil {
@@ -216,9 +254,9 @@ func worktreeLocks(worktree *lymcwd.Location) ([]namedLock, error) {
 	for _, run := range runs {
 		holder := fmt.Sprintf("the run %s of %s", run, name)
 		locks = append(locks,
-			namedLock{holder, shedrun.RunLock(records, run)},
-			namedLock{holder, shedrun.DriverLock(records, run)},
-			namedLock{holder, shedrun.LoopLock(records, run)})
+			namedLock{holder: holder, path: shedrun.RunLock(records, run)},
+			namedLock{holder: holder, path: shedrun.DriverLock(records, run)},
+			namedLock{holder: holder, path: shedrun.LoopLock(records, run)})
 	}
 	return locks, nil
 }

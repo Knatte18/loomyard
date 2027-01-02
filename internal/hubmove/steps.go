@@ -23,7 +23,8 @@ import (
 type MovedHub struct {
 	// Path is the hub's present folder, with its symlinks resolved.
 	Path string
-	// Former holds each spelling of the folder the hub left; the first has its symlinks resolved.
+	// Former holds each spelling of each folder the hub left.
+	// The first is the folder the call names, with its symlinks resolved.
 	Former []string
 }
 
@@ -34,6 +35,8 @@ type Step struct {
 	// Mend acts only on what still names the folder the hub left, so a second call changes nothing.
 	// An error means that the step stopped; what the outcome holds was done before it.
 	Mend func(hub MovedHub) (Outcome, error)
+	// Concludes marks a step that runs only when every step before it ended without an error.
+	Concludes bool
 }
 
 // Outcome is what one step changed and what it could not mend.
@@ -46,6 +49,8 @@ type Outcome struct {
 
 // Steps returns the mending steps in the order they run.
 // The links come first, since the later steps read the hub through them.
+// The git link of the Bolt checkout comes last:
+// while it names the folder the hub left, lym brings up no worktree of the hub and moves it no further.
 func Steps() []Step {
 	return []Step{
 		{Name: "the links of git and lym", Mend: mendLinks},
@@ -57,10 +62,13 @@ func Steps() []Step {
 		{Name: "the editor workspace files", Mend: rewriteWorkspaces},
 		{Name: "the tent camp of the old place", Mend: findLeftCamp},
 		{Name: "the build folders of the worktrees", Mend: findBoundBuilds},
+		{Name: "the git link of the Bolt checkout", Mend: mendBoltLink, Concludes: true},
 	}
 }
 
 // mendLinks makes git's links between the hub's worktrees and the links into their records name the present folder.
+// It leaves the git link of the Bolt checkout.
+// A link left unmended is an error.
 func mendLinks(hub MovedHub) (Outcome, error) {
 	mend, err := fabricengine.MendMovedHub(hub.Former, hub.Path)
 	outcome := Outcome{Changed: []Change{
@@ -70,7 +78,16 @@ func mendLinks(hub MovedHub) (Outcome, error) {
 	for _, left := range mend.Left {
 		outcome.Left = append(outcome.Left, Unmended{What: left.Path, Cause: left.Cause, WayForward: left.WayForward})
 	}
+	if err == nil && len(mend.Left) > 0 {
+		err = errors.New("some links were left unmended, and the entries beside this one name each with its way forward")
+	}
 	return outcome, err
+}
+
+// mendBoltLink makes the git link of the Bolt checkout name the present folder.
+func mendBoltLink(hub MovedHub) (Outcome, error) {
+	mended, err := fabricengine.MendMovedBolt(hub.Former, hub.Path)
+	return Outcome{Changed: []Change{{Kind: "git links of the Bolt checkout rewritten", Count: countOf(mended)}}}, err
 }
 
 // listHub enters the hub at its present folder in this machine's list of hubs, unless it is listed there.

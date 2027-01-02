@@ -166,6 +166,12 @@ func ForeignWaitsFile(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.ForeignWaitsFileName)
 }
 
+// UnfinishedMoveFile returns the record of a move of the hub that has not ended.
+// It is `.lym/unfinished-move.json` in the Bolt checkout, so it goes where the hub's folder goes.
+func UnfinishedMoveFile(hub string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.UnfinishedMoveFileName)
+}
+
 // RewriteFormatLockPath returns the lock file whose holder alone formats a rewritten block in the hub.
 // It is `.lym/rewrite-format.lock` in the Bolt checkout.
 func RewriteFormatLockPath(hub string) string {

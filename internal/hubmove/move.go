@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
@@ -83,6 +84,7 @@ func (r route) moves() bool {
 // Move moves the hub of req into its new parent folder and mends what named the old place.
 // An error is a refusal, and nothing was changed.
 // Once the folder stands in the new place, a step that fails is named in the report and the other steps still run.
+// A step that concludes the move is then left out and named too.
 func Move(req Request, deps Deps) (Report, error) {
 	if req.AgentSession != "" {
 		return Report{}, fmt.Errorf("the agent session %s may not move a hub; "+
@@ -93,6 +95,9 @@ func Move(req Request, deps Deps) (Report, error) {
 		return Report{}, err
 	}
 	if err := refuseHubInUse(r, req, deps); err != nil {
+		return Report{}, err
+	}
+	if err := r.addRecordedFolders(); err != nil {
 		return Report{}, err
 	}
 
@@ -106,10 +111,56 @@ func Move(req Request, deps Deps) (Report, error) {
 		}
 		report.Moved = true
 	}
-	for _, step := range deps.Steps {
-		outcome, err := step.Mend(r.hub)
+	recordErr := r.recordUnfinished()
+	if recordErr != nil {
+		report.leaveRecord(recordErr)
+	}
+	if report.runSteps(r.hub, deps.Steps, recordErr != nil) {
+		if err := orchcli.ClearUnfinishedMove(r.hub.Path); err != nil {
+			report.leaveRecord(err)
+		}
+	}
+	return report, nil
+}
+
+// recordUnfinished records the move as unfinished, unless the call finds the hub whole where it stands.
+// The record outlasts a call that is cut off, whatever the steps had mended by then.
+func (r route) recordUnfinished() error {
+	// A whole hub gets none: a call naming a folder it never stood in would leave it refused once a step failed.
+	if !r.moves() && orchcli.RefuseMovedHub(r.hub.Path) == nil {
+		return nil
+	}
+	return orchcli.RecordUnfinishedMove(r.hub.Path, append(slices.Clone(r.hub.Former), r.hub.Path))
+}
+
+// wayForwardAgain is the way forward of a thing that was left for a cause of its own.
+const wayForwardAgain = "fix the cause it names, then run the same command again"
+
+// leaveRecord names the record of the unfinished move as left for cause.
+func (report *Report) leaveRecord(cause error) {
+	report.Left = append(report.Left, Unmended{What: "the record of the unfinished move", Cause: cause.Error(), WayForward: wayForwardAgain})
+}
+
+// runSteps runs steps on hub in order and adds what each did to the report.
+// A step that concludes the move is left out once something failed, as failed says of what came before the steps.
+// It reports whether a concluding step ran and ended without an error.
+func (report *Report) runSteps(hub MovedHub, steps []Step, failed bool) bool {
+	concluded := false
+	for _, step := range steps {
+		if step.Concludes && failed {
+			report.Left = append(report.Left, Unmended{
+				What:       step.Name,
+				Cause:      "something before it failed, so this link was not looked at; while it names the old place, `lym s` refuses to start the hub",
+				WayForward: "follow the way forward of what failed, then run the same command again",
+			})
+			continue
+		}
+		outcome, err := step.Mend(hub)
 		if err != nil {
-			outcome.Left = append(outcome.Left, Unmended{What: step.Name, Cause: err.Error(), WayForward: "fix the cause it names, then run the same command again"})
+			failed = true
+			outcome.Left = append(outcome.Left, Unmended{What: step.Name, Cause: err.Error(), WayForward: wayForwardAgain})
+		} else if step.Concludes {
+			concluded = true
 		}
 		for _, change := range outcome.Changed {
 			if change.Count > 0 {
@@ -119,7 +170,22 @@ func Move(req Request, deps Deps) (Report, error) {
 		report.Left = append(report.Left, outcome.Left...)
 		report.Warnings = append(report.Warnings, outcome.Warnings...)
 	}
-	return report, nil
+	return concluded
+}
+
+// addRecordedFolders adds to the folders the hub left each further one that the record of an unfinished move names.
+// The new place is never added, since what names it is right once the hub stands there.
+func (r *route) addRecordedFolders() error {
+	recorded, err := orchcli.FoldersOfUnfinishedMove(r.standing)
+	if err != nil {
+		return err
+	}
+	for _, folder := range recorded {
+		if folder != r.hub.Path && !slices.Contains(r.hub.Former, folder) {
+			r.hub.Former = append(r.hub.Former, folder)
+		}
+	}
+	return nil
 }
 
 // locate finds the hub of req in its old or its new place.

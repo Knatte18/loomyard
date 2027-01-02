@@ -380,9 +380,10 @@ orch back and its dobby stays down, so the operator can follow a halted Finalize
 the orch.
 
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
-It refuses during a stop of the hub or of the beam.
+It refuses during a stop of the hub or the beam.
 A dev build refuses every hub that is not its sandbox.
-A hub whose folder was moved or copied by hand is refused, naming the "lym hub move" call that mends it.
+A hub moved or copied by hand, or whose move did not finish, is refused, naming the
+"lym hub move" call that mends it.
 It prints the outcome per beam and exits non-zero when one failed.
 
 Example:
