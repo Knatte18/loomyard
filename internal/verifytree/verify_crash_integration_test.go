@@ -78,7 +78,7 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		{
 			name:     "a missing toolchain line after a farm fault line is a missing toolchain",
 			logLines: []string{lineOf(gateslot.CauseFarmFault, "tier2 (not run)"), lineOf(gateslot.CauseMissingToolchain, "build (exit 127, cargo not found)")}, exit: "1",
-			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseMissingToolchain, wantDetail: "gate test found no such program: build (exit 127, cargo not found)",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseMissingToolchain, wantDetail: "gate test lacked a program: build (exit 127, cargo not found)",
 		},
 		{
 			name:     "a timeout line beside a lone budget line keeps both",

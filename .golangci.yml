@@ -1,0 +1,18 @@
+# The linters that judge the lines a change touches.
+# Both are named here alone, and the default set stays off.
+# Bound: noctx reads function bodies only, so it misses a call in the initializer of a package-level variable.
+version: "2"
+linters:
+  default: none
+  enable:
+    - noctx
+    - staticcheck
+  settings:
+    staticcheck:
+      # SA is staticcheck's own set of checks for faults.
+      # S, ST and QF are the simplification, style and quick-fix checks of other linters that are bundled with it.
+      checks: ["SA*"]
+issues:
+  # The defaults hide the rest once a linter or a text has many findings.
+  max-issues-per-linter: 0
+  max-same-issues: 0

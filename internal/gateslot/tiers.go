@@ -230,8 +230,9 @@ type GateKey struct {
 	Tiers []int `yaml:"tiers"`
 	// Scope is card, diff, ScopeOwn, all or ScopeMarked.
 	Scope string `yaml:"scope"`
-	// Lints are the lint steps the key's call runs after its tiers, in order, each LintComments, LintPattern or LintTiers;
+	// Lints are the lint steps the key's call runs after its tiers, in order;
 	// empty runs none.
+	// Each is LintComments, LintPattern, LintTiers or LintGo.
 	Lints []string `yaml:"lints"`
 	// Fixer is the model-spec of the cold fixer that a red agent call of this key hands its verdict to;
 	// empty turns it off.
@@ -312,7 +313,13 @@ const (
 	// LintTiers is the test tier lint: it flags a `_test.go` file changed versus HEAD that breaks the test tier rule.
 	// A hub opts in on a key, since the rule holds only where tests select their tier through `tiergate.Require`.
 	LintTiers = "tiers"
+	// LintGo is golangci-lint over the Go lines changed since the branch's merge base with its parent.
+	// A hub opts in on a key, since its repository must name the linters and pin the program.
+	LintGo = "go"
 )
+
+// lintNames are the lint steps a gate key's lints may hold, in the order a refusal lists them.
+var lintNames = []string{LintComments, LintPattern, LintTiers, LintGo}
 
 // goReadGates are the gate keys of the Go verify sites, in the order a prompt lists them.
 var goReadGates = []string{CardGateKey, BatchGateKey, WeaveGateKey, FinalizeGateKey, AdoptGateKey, "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}

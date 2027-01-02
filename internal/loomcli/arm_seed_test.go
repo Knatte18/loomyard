@@ -51,6 +51,7 @@ func TestResolveRunID(t *testing.T) {
 		{name: "lint-comments never refuses", verb: "lint-comments"},
 		{name: "lint-pattern never refuses", verb: "lint-pattern"},
 		{name: "lint-tiers never refuses", verb: "lint-tiers"},
+		{name: "lint-go never refuses", verb: "lint-go"},
 		{name: "insert-card's position is not a run-id", verb: "insert-card", args: []string{"3", "slug"}, wantRunID: shedrun.SelfRunID},
 		{name: "remove-card's position is not a run-id", verb: "remove-card", args: []string{"3"}, wantRunID: shedrun.SelfRunID},
 		{name: "an unseeded run-id beside seeded ones lists them", verb: "status", args: []string{"charlie"}, wantRefusal: true, seeded: []string{"alpha", "bravo"}},

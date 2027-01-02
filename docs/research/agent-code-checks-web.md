@@ -9,7 +9,8 @@ outcome: >-
   open; the fix cap's miss of Rust's inline tests is fixed by `fix-cap-misses-rust-tests`,
   choice 1 is done by the `Fuzz` tests and `TestGateTest_NarrowedRunFailsEveryTestTheWholeRunFails`,
   choice 2 is acted on by the Lost-Checks row and `lym loom lost-checks`,
-  choices 3 and 7 are in the .NET hub guide, and the other choices are not yet acted on.
+  choices 3 and 7 are in the .NET hub guide, choice 4 is the gate's `go` lint step,
+  and the other choices are not yet acted on.
 ```
 
 This study sets published measurements of code checks beside what lym runs today.

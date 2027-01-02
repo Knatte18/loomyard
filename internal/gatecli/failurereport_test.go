@@ -16,6 +16,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/golint"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -308,6 +309,12 @@ func TestLintFailedRun(t *testing.T) {
 		{
 			name: "a lint that cannot run is a failed run naming the error", lint: gateslot.LintPattern, err: errors.New("git broke"), wantOK: true,
 			want: failedRun{label: "lint pattern", outcome: "could not run", wayForward: "re-run the same command", unparsed: []string{"git broke"}},
+		},
+		{
+			name: "a lint whose program the machine lacks judged no code and keeps the error's way forward alone", lint: gateslot.LintGo,
+			err: fmt.Errorf("golint: %w: way forward: fetch it", golint.ErrProgramMissing), wantOK: true,
+			want: failedRun{label: "lint go", outcome: "could not run", unjudged: []gateslot.Unjudged{{Cause: gateslot.CauseMissingToolchain}},
+				unparsed: []string{"golint: this machine lacks the golangci-lint: way forward: fetch it"}},
 		},
 	}
 	for _, tt := range tests {

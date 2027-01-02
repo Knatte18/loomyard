@@ -344,8 +344,16 @@ func startDobbiesThroughBeamStart(primeName string, worktrees []string, run func
 	return errors.Join(failures...)
 }
 
+const (
+	// beamStartTimeout bounds one `lym beam start` child; it lies well past the launch of one session.
+	beamStartTimeout = 30 * time.Minute
+	// beamStartPipeWait bounds the wait for the output of a child that has ended.
+	// A process the child left behind can hold that output open.
+	beamStartPipeWait = 10 * time.Second
+)
+
 // beamStartChild returns the run function that executes `lym beam start <label>` as a child process.
-// The process starts in the prime's anchor, and the function waits for it.
+// The process starts in the prime's anchor, and the function waits for it, killing it past a time limit.
 // The verb runs as a child process because an import of the orch bring-up would make an import cycle in a test build.
 // Under a test binary, the returned function starts nothing, since the executable is the test binary.
 func beamStartChild(prime *lymcwd.Location) func(label string) ([]byte, error) {
@@ -358,10 +366,22 @@ func beamStartChild(prime *lymcwd.Location) func(label string) ([]byte, error) {
 			return nil, fmt.Errorf("locate the lym executable: %w", err)
 		}
 		args := []string{"beam", "start", label}
-		cmd := exec.Command(executable, args...)
+		ctx, cancel := context.WithTimeout(context.Background(), beamStartTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, executable, args...)
 		cmd.Dir = prime.AnchorPath()
+		cmd.WaitDelay = beamStartPipeWait
 		logger.Info("fabriccli: running beam start", "exe", executable, "args", args, "dir", cmd.Dir)
-		return cmd.Output()
+		output, err := cmd.Output()
+		logger.Info("fabriccli: beam start ended", "args", args, "dir", cmd.Dir, "error", err)
+		switch {
+		// ErrWaitDelay means the child exited 0 and only a process it left behind still held the output.
+		case err == nil, errors.Is(err, exec.ErrWaitDelay):
+			return output, nil
+		case ctx.Err() != nil:
+			return output, fmt.Errorf("killed after %s: %w", beamStartTimeout, err)
+		}
+		return output, err
 	}
 }
 

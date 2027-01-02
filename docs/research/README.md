@@ -335,7 +335,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 - [agent-code-checks-web](agent-code-checks-web.md) — which checks catch errors in code that agents write, by published studies, and which of them lym lacks, with the C# tool for each and seven ranked choices.
   Outcome: open; the fix cap's miss of Rust's inline tests is fixed by `fix-cap-misses-rust-tests`,
-  the analyzer settings and Stryker.NET are in the .NET hub guide, and the other choices are not yet acted on.
+  the analyzer settings and Stryker.NET are in the .NET hub guide, choice 4 is the gate's `go` lint step,
+  and the other choices are not yet acted on.
 - [no-fake-other-modules](no-fake-other-modules.md) — the rule against faking another module in tests, and every stand-in found, with a verdict for each.
   Outcome: open; standing fakes remain, among them the kits `shedfake`, `shuttlefake` and `creelfake` and those of the kept `tier0` tests in `landingshed`, `fabriccli`, `pairteardown`, `battenshed` and `reedcli`.
 

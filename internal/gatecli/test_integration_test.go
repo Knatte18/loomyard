@@ -1895,7 +1895,7 @@ BEGIN {
 				t.Fatal(err)
 			}
 
-			got := runLints(prime, prime, []string{gateslot.LintPattern}, "", nil)
+			got := runLints(prime, prime, []string{gateslot.LintPattern}, "", nil, nil)
 			message := fmt.Sprintf("PATTERN.md: overview grew to %d bytes from %d, past the %d-byte headroom line; cut %d bytes", len(head), len(base), pattern.HeadroomBytes, len(head)-max(len(base), pattern.HeadroomBytes))
 			want := []failedRun{{
 				label: "lint pattern", outcome: "1 finding", wayForward: patternlint.WayForward,
@@ -1948,7 +1948,7 @@ BEGIN {
 				t.Fatal(err)
 			}
 
-			got := runLints(pair, pair, []string{gateslot.LintTiers}, "", nil)
+			got := runLints(pair, pair, []string{gateslot.LintTiers}, "", nil, nil)
 			want := []failedRun{{
 				label: "lint tiers", outcome: "1 finding", wayForward: tierlint.WayForward,
 				failures: []runFailure{{lines: []string{"bare_test.go: TestBare does not open with tiergate.Require(t, N) naming its tier"}}},

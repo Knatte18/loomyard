@@ -65,9 +65,10 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 	tests := []struct {
 		name  string
 		steps []step
-		// lint is the outcome of a lint step that found something,
-		// or empty when no lint ran.
-		lint        string
+		// lint is a failed lint step's outcome, or empty when no lint ran.
+		lint string
+		// lintLacked are the reasons that lint step judged no code.
+		lintLacked  []gateslot.Unjudged
 		wantLabels  []string
 		wantCode    int
 		wantFirst   string
@@ -178,6 +179,15 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 			wantFirst:  "tier6",
 		},
 		{
+			name:        "ALintThatLackedItsProgramAloneJudgesNoCode",
+			lint:        "could not run",
+			lintLacked:  []gateslot.Unjudged{{Cause: gateslot.CauseMissingToolchain}},
+			wantLabels:  []string{"lint comments (could not run)"},
+			wantCode:    1,
+			wantFirst:   "lint comments",
+			wantClosing: lineOf(gateslot.CauseMissingToolchain, "lint comments (not run)"),
+		},
+		{
 			name: "ACallWhoseOwnPicksSelectNoTestInAnyTierFails",
 			steps: []step{
 				{tierRun{number: 0}, runEnd{ran: true, selection: selectionEmpty}},
@@ -204,7 +214,7 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 				failed.addRun(s.run, s.end)
 			}
 			if tt.lint != "" {
-				failed.addLint("lint comments", tt.lint)
+				failed.addLint("lint comments", tt.lint, tt.lintLacked)
 			}
 			failed.addNoTestSelected(testRequest{targets: []string{"crates/a"}})
 			if !slices.Equal(failed.labels, tt.wantLabels) {

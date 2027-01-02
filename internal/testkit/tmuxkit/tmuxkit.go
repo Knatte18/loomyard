@@ -23,6 +23,7 @@
 package tmuxkit
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -34,6 +35,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/testkit/costkit"
@@ -46,6 +48,12 @@ const (
 
 	// testServerOption is the tmux option that, set to "on", marks a test server as no stale holder.
 	testServerOption = "@lym_test_server"
+
+	// startServerWait bounds the start of a server, so a server that stopped answering cannot hang the test binary.
+	startServerWait = 30 * time.Second
+
+	// startOutputWait bounds the wait for the output of a start that has ended or was killed.
+	startOutputWait = 5 * time.Second
 )
 
 var (
@@ -157,7 +165,10 @@ func startServer(tmux, key string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(tmux, "-f", config, "-L", key, "start-server")
+	ctx, cancel := context.WithTimeout(context.Background(), startServerWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, tmux, "-f", config, "-L", key, "start-server")
+	cmd.WaitDelay = startOutputWait
 	cmd.Dir = filepath.Dir(config)
 	cmd.Env = ServerEnviron(os.Environ())
 	costkit.CountTmuxServer()

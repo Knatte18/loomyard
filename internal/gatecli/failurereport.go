@@ -6,6 +6,7 @@ package gatecli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -19,6 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/commentlint"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/golint"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -26,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/patternlint"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/tierlint"
 )
 
@@ -52,10 +56,11 @@ var lintWayForward = map[string]string{
 	gateslot.LintComments: "write one sentence per line, and split a sentence too long for one line at a colon, semicolon or comma, or into shorter sentences",
 	gateslot.LintPattern:  patternlint.WayForward,
 	gateslot.LintTiers:    tierlint.WayForward,
+	gateslot.LintGo:       golint.WayForward,
 }
 
 // branchBaseLints are the lint steps that read everything the branch changed, not only the changes since HEAD.
-var branchBaseLints = []string{gateslot.LintComments, gateslot.LintPattern}
+var branchBaseLints = []string{gateslot.LintComments, gateslot.LintPattern, gateslot.LintGo}
 
 // bareGoFile matches a line that opens with a Go file's bare name and a line number.
 // A test's own error lines print that form, with no directory.
@@ -91,6 +96,8 @@ type failedRun struct {
 	// recheck is the command that lists a lint step's findings again.
 	// It is empty where the plain `lym loom lint-<name>` does, and for any other run.
 	recheck string
+	// unjudged are the reasons a lint step judged no code, none for any other run.
+	unjudged []gateslot.Unjudged
 	// log is the run's log path, empty for a lint step.
 	log string
 	// host is the farm machine the run failed on, empty for a failure on this machine and a lint step.
@@ -204,13 +211,14 @@ func buildFailedRun(name string, code int, timedOut bool, logPath string, output
 
 // runLints runs the lint steps in names, in order, over the worktree at root.
 // It returns the steps that found something or could not run, as failed runs.
-// The comments and pattern steps lint the working tree from branchBase, or from HEAD when it is empty.
+// The comments, pattern and go steps lint the working tree from branchBase, or from HEAD when it is empty.
 // The pattern step reads PATTERN.md at anchor, or at root when anchor holds none.
 // The tiers step always lints from HEAD.
 // The comments step lints the source files whose extension is in commentExtensions, and none when that list is empty.
-// With a branchBase, a comments or pattern step with findings names, in its way forward,
+// The go step is a call of lintGo with the base, which may be nil when names holds no go step.
+// With a branchBase, a step with findings that lints from it names, in its way forward,
 // the lint command that checks a fix from there.
-func runLints(root, anchor string, names []string, branchBase string, commentExtensions []string) []failedRun {
+func runLints(root, anchor string, names []string, branchBase string, commentExtensions []string, lintGo func(base string) ([]string, error)) []failedRun {
 	var failed []failedRun
 	for _, name := range names {
 		var findings []string
@@ -230,6 +238,8 @@ func runLints(root, anchor string, names []string, branchBase string, commentExt
 			}
 		case gateslot.LintTiers:
 			findings, err = tierlint.Lint(root, "")
+		case gateslot.LintGo:
+			findings, err = lintGo(branchBase)
 		}
 		run, ok := lintFailedRun(name, findings, err)
 		if !ok {
@@ -255,7 +265,9 @@ func runLints(root, anchor string, names []string, branchBase string, commentExt
 // since that step then reads no file.
 // When the merge base cannot be read, it writes a line to stderr for each step that lints from it,
 // and those steps then lint from HEAD.
-func runKeyLints(request testRequest, names []string, location *lymcwd.Location, inHub bool, commentExtensions []string) []failedRun {
+// The go step waits for its slot under limits, those of the call's start, when the hub's no longer read.
+// A cancelled ctx stops the go step.
+func runKeyLints(ctx context.Context, request testRequest, names []string, location *lymcwd.Location, inHub bool, commentExtensions []string, limits gateslot.Limits) []failedRun {
 	base, err := branchLintBase(location, inHub)
 	if err != nil {
 		for _, name := range names {
@@ -281,7 +293,17 @@ func runKeyLints(request testRequest, names []string, location *lymcwd.Location,
 	if location != nil {
 		anchor = filepath.Join(request.root, location.AnchorRel)
 	}
-	return runLints(request.root, anchor, names, base, commentExtensions)
+	return runLints(request.root, anchor, names, base, commentExtensions, func(base string) ([]string, error) {
+		lint := golint.Request{Worktree: request.root, Base: base, Tent: func() (*tentrun.Tent, error) { return request.tents.tent, nil }}
+		if inHub {
+			lint.Slots = hubgeom.GateSlots(location)
+			lint.Slots.KeepLimits(limits)
+			lint.Limits = limits
+			lint.Priority = gateslot.SlotPriority(request.gate, holdsParentLock(location, originSlug(location)))
+			lint.WaitDir = gateslot.WaitDir(location.AnchorPath())
+		}
+		return golint.Lint(ctx, lint)
+	})
 }
 
 // branchLintBase returns the commit the branch's changes are linted from, so a lint reads everything the branch changed.
@@ -315,11 +337,23 @@ func branchLintBase(location *lymcwd.Location, inHub bool) (string, error) {
 
 // lintFailedRun returns the failed run of the lint step name when it found findings or failed to run with err.
 // It returns false when the step found nothing and ran.
+// A step that got no tent, or whose program the machine lacks, judged no code.
 func lintFailedRun(name string, findings []string, err error) (failedRun, bool) {
 	label := lintLabelPrefix + name
 	if err != nil {
 		logger.Warn("gate test: a lint step could not run", "lint", name, "cause", err)
-		return failedRun{label: label, outcome: "could not run", unparsed: []string{err.Error()}, wayForward: "re-run the same command"}, true
+		failed := failedRun{label: label, outcome: "could not run", unparsed: []string{err.Error()}}
+		switch {
+		case tentrun.IsRefusal(err):
+			failed.unjudged = []gateslot.Unjudged{{Cause: gateslot.CauseTentRefused}}
+		case errors.Is(err, golint.ErrProgramMissing):
+			failed.unjudged = []gateslot.Unjudged{{Cause: gateslot.CauseMissingToolchain}}
+		}
+		// An error that names its own way forward gets no second one.
+		if failed.unjudged == nil && !strings.Contains(err.Error(), "way forward: ") {
+			failed.wayForward = "re-run the same command"
+		}
+		return failed, true
 	}
 	if len(findings) == 0 {
 		return failedRun{}, false

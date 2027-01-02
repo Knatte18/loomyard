@@ -70,16 +70,19 @@
 // # Lint steps
 //
 // A `--gate` key's `lints` run in order after an uncancelled call's tier, vet and guard runs, untracked files included.
-// The lints are `comments`, `pattern` and `tiers`.
+// The lints are `comments`, `pattern`, `tiers` and `go`.
+// `go` runs the golangci-lint the repository pins over the changed Go lines, on this machine and holding one slot.
+// A call that changed no Go file starts nothing for it.
 // `comments` reads the source files of the hub's language that takes Go's gate extras.
 // On a hub with no such language a key listing it prints a line saying it read no file.
-// `comments` and `pattern` lint from the darn gate's base.
+// `comments`, `pattern` and `go` lint from the darn gate's base.
 // That is the merge base with the merge record's parent tip or the parent branch.
 // Outside a hub or with no parent they lint from HEAD, and a merge base that cannot be read prints a line saying so.
 // Their way forward names the `lym loom lint-<name>` call with that base.
 // So does a key's line saying it linted no `comments`.
 // A step that finds something or cannot run is a failed run `lint <name>`, exiting 1 when no earlier run failed;
 // its findings go into the failure report, and a call with manual flags runs none.
+// A `go` step that got no tent, or whose pinned program the machine lacks, judged no code, as the closing lines say.
 // Bound: `tiers` lints only changes since HEAD.
 //
 // # Failure report

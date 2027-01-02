@@ -98,10 +98,15 @@ func (c *callFailures) addRun(run tierRun, end runEnd) {
 	}
 }
 
-// addLint records a lint step that found something, which judged the code.
+// addLint records a lint step that found something or could not run.
+// With no reasons the step judged the code; otherwise the first says why it judged none.
 // The step fails the call with exit 1 when nothing failed before it.
-func (c *callFailures) addLint(label, outcome string) {
-	c.unjudged.judged = true
+func (c *callFailures) addLint(label, outcome string, reasons []gateslot.Unjudged) {
+	if len(reasons) == 0 {
+		c.unjudged.judged = true
+	} else {
+		c.unjudged.runs = append(c.unjudged.runs, gateslot.Unjudged{Cause: reasons[0].Cause, Named: label + " (not run)"})
+	}
 	c.labels = append(c.labels, fmt.Sprintf("%s (%s)", label, outcome))
 	if c.code == 0 {
 		c.code, c.firstFailed = 1, label
@@ -117,7 +122,7 @@ func (c *callFailures) addNoTestSelected(request testRequest) (failedRun, bool) 
 	}
 	const outcome = "no test selected"
 	for _, unselected := range c.unselected {
-		c.addLint(unselected, outcome)
+		c.addLint(unselected, outcome, nil)
 	}
 	label := strings.Join(c.unselected, ", ")
 	var picks []string

@@ -51,6 +51,8 @@ var literalExemptions = []scankit.Entry{
 	{Key: "internal/typescriptimpact/", Why: "implements the typescript-test-files scope kind"},
 	{Key: "internal/impactset/", Why: "implements the go-packages scope kind, and the go.mod reads of the go kinds and the go-json tier counter"},
 
+	{Key: "internal/golint/", Why: "implements the go lint step, which a hub names on a gate key and which runs a Go linter alone"},
+
 	{Key: "internal/testkit/", Why: "test support"},
 
 	{Key: "internal/testcover/", Why: "the per-test coverage of cmd/testtiming, which runs only on lym's own repository"},

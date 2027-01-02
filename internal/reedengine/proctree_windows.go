@@ -5,6 +5,7 @@
 package reedengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -15,6 +16,27 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
+
+const (
+	// processTableTimeout bounds one query of the process table, whose service can stop answering.
+	processTableTimeout = 30 * time.Second
+	// processTableWaitDelay bounds the wait for a query's output once its shell has ended or was killed.
+	processTableWaitDelay = 5 * time.Second
+)
+
+// queryProcessTable runs script in the configured shell and returns its standard output.
+// A query with no answer in time is ended, and its error wraps context.DeadlineExceeded.
+func (e *Engine) queryProcessTable(script string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), processTableTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, e.cfg.Shell, "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.WaitDelay = processTableWaitDelay
+	out, err := cmd.Output()
+	if err != nil && ctx.Err() != nil {
+		return nil, fmt.Errorf("no answer within %s: %w", processTableTimeout, ctx.Err())
+	}
+	return out, err
+}
 
 // descendantClosurePIDs expands roots to their transitive descendants.
 // The full subtree matters, because the shell nests below the launcher.
@@ -35,8 +57,9 @@ $changed=$true
 while($changed){$changed=$false;foreach($p in $all){if($acc.Contains([int]$p.ParentProcessId) -and -not $acc.Contains([int]$p.ProcessId)){[void]$acc.Add([int]$p.ProcessId);$changed=$true}}}
 $acc`, strings.Join(rootLiterals, ","))
 	logger.Debug("reedengine: spawning process-tree probe", "shell", e.cfg.Shell, "roots", roots)
-	out, err := exec.Command(e.cfg.Shell, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := e.queryProcessTable(script)
 	if err != nil {
+		logger.Warn("reedengine: the process-tree probe failed, so only the roots are known", "roots", roots, "error", err)
 		return roots
 	}
 	var pids []int
@@ -103,7 +126,7 @@ Get-CimInstance Win32_Process -Filter "Name='%[1]s'" | Where-Object { $_.Command
 		warmHelperName,
 	)
 	logger.Debug("reedengine: spawning process-tree probe", "shell", e.cfg.Shell, "socket", e.Socket())
-	out, err := exec.Command(e.cfg.Shell, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := e.queryProcessTable(script)
 	if err != nil {
 		return nil, fmt.Errorf("query the process table for socket %s: %w", e.Socket(), err)
 	}

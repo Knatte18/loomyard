@@ -66,6 +66,7 @@
 package testmain
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -100,6 +101,12 @@ const (
 
 	// dirPrefix is the prefix of the temporary directory names the package's tests create.
 	dirPrefix = "lym"
+
+	// serverAnswerWait bounds one tmux command, so a server that stopped answering cannot hang the test binary.
+	serverAnswerWait = 30 * time.Second
+
+	// serverOutputWait bounds the wait for the output of a tmux command that has ended or was killed.
+	serverOutputWait = 5 * time.Second
 
 	// deadSocketWait bounds the wait for a killed server to stop accepting connections.
 	deadSocketWait = 2 * time.Second
@@ -375,8 +382,7 @@ func sweep(dir string, uid int) {
 // and it kills every process still in a session one of its panes led.
 func killServer(tmux, sock string, address ...string) {
 	panes := panePIDs(tmux, address...)
-	costkit.CountProcess()
-	_ = exec.Command(tmux, append(address, "kill-server")...).Run()
+	_, _ = askServer(tmux, address, "kill-server")
 	removeDeadSocket(sock, deadSocketWait)
 	// Each pane leads its own session.
 	// The hangup that tmux sends on exit misses some processes:
@@ -385,10 +391,20 @@ func killServer(tmux, sock string, address ...string) {
 	killSessionMembers(panes)
 }
 
+// askServer runs the tmux command words on the server address names and returns its standard output.
+// A command the server does not answer in time is ended with an error.
+func askServer(tmux string, address []string, words ...string) ([]byte, error) {
+	costkit.CountProcess()
+	ctx, cancel := context.WithTimeout(context.Background(), serverAnswerWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, tmux, slices.Concat(address, words)...)
+	cmd.WaitDelay = serverOutputWait
+	return cmd.Output()
+}
+
 // panePIDs returns the pid of every pane on the server address names, none when the server is not running.
 func panePIDs(tmux string, address ...string) []int {
-	costkit.CountProcess()
-	out, err := exec.Command(tmux, append(address, "list-panes", "-a", "-F", "#{pane_pid}")...).Output()
+	out, err := askServer(tmux, address, "list-panes", "-a", "-F", "#{pane_pid}")
 	if err != nil {
 		return nil
 	}

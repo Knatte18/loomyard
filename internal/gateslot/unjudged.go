@@ -25,7 +25,8 @@ const (
 	CauseConfigRefused UnjudgedCause = "config refused"
 	// CausePrebuiltLost means a run's prebuilt lym binary vanished while its tests used it.
 	CausePrebuiltLost UnjudgedCause = "prebuilt lost"
-	// CauseMissingToolchain means the shell of a build or a tier found no program of the name it starts.
+	// CauseMissingToolchain means the shell of a build or a tier found no program of the name it starts,
+	// or that a program pinned by version could not be fetched or built.
 	CauseMissingToolchain UnjudgedCause = "missing toolchain"
 	// CauseFarmFault means the farm's own state kept a run and its rerun from a verdict, or no farm took the run.
 	CauseFarmFault UnjudgedCause = "farm fault"
@@ -121,14 +122,15 @@ var unjudgedRows = []unjudgedRow{
 	{
 		cause:  CauseMissingToolchain,
 		prefix: "lym gate test: missing toolchain: ",
-		closing: "; the shell found no such program on its PATH, so no test judged the code and no change to the code mends it; " +
-			"way forward: install the program where it is missing, and put it on the PATH of the process that runs the gate, then re-run the same command; " +
+		closing: "; a program was not found on the PATH, or a pinned one could not be fetched or built, so no test judged the code and no change to the code mends it; " +
+			"way forward: install the program where it is missing, and put it on the PATH of the process that runs the gate, " +
+			"or for a pinned program run the command its error names with the network up, then re-run the same command; " +
 			"a gate that lym starts itself has the PATH of the lym process that started it, which can lack what a shell's own profile adds, " +
 			"so start that process again from a shell that finds the program",
-		detail: "gate test found no such program: ",
-		stop:   "build or test command needs a program that was not found on its PATH",
+		detail: "gate test lacked a program: ",
+		stop:   "build, test or lint command needs a program that was not found on its PATH or could not be fetched",
 		advice: "the program has to be on the PATH of the lym process that starts that run, which can lack what a shell's profile adds, " +
-			"so resume from a shell that finds the program",
+			"so resume from a shell that finds the program, and fetch a pinned one with the network up",
 	},
 	{
 		cause:  CauseFarmLack,

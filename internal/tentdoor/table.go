@@ -182,6 +182,7 @@ var agentRows = []Row{
 	{Command: "loom validate-plan", roles: runAgents, RunsCode: true, Flags: []Flag{
 		{Name: "lens-review", Kind: Switch}, {Name: "overlay", Kind: InputSwitch}, {Name: "part", Kind: Word}, {Name: "require-approved", Kind: Switch},
 	}},
+	{Command: "loom lint-go", roles: runAgents, RunsCode: true, Flags: []Flag{{Name: "base", Kind: Word}}},
 	{Command: "loom join-parts", roles: roleRule{named: []string{loomengine.PartsPlanRole}}, RunsCode: true},
 	{Command: "loom insert-card", roles: planWriters, Argument: Word, Flags: []Flag{{Name: "intent", Kind: Text}}},
 	{Command: "loom remove-card", roles: planWriters, Argument: Word},

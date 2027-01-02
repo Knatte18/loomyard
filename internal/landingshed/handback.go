@@ -36,7 +36,7 @@ const (
 	HaltConfigRefused HaltKind = "config-refused"
 	// HaltPrebuiltLost is a landing gate run whose prebuilt lym binary vanished while its tests used it, as in its one rerun.
 	HaltPrebuiltLost HaltKind = "prebuilt-lost"
-	// HaltMissingToolchain is a landing gate whose build or tier needs a program that was not found on its PATH.
+	// HaltMissingToolchain is a landing gate that needs a program not found on its PATH, or a pinned one not fetched.
 	HaltMissingToolchain HaltKind = "missing-toolchain"
 	// HaltFarmLack is a landing gate run that the farm failed twice for want of the same dependency.
 	HaltFarmLack HaltKind = "farm-lack"

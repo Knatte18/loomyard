@@ -635,12 +635,12 @@ func TestLoadConfig(t *testing.T) {
 			"the retired scope coverage names the migrating way forward", baseKeys + "gates:\n  pr-review: {tiers: [0], scope: coverage}\n", Config{},
 			`config key "gate.gates.pr-review": scope coverage is retired, since the gate no longer selects tests from the coverage maps; set gate.gates.pr-review.scope to diff with "lym config gate" from the prime` + roleClause,
 		},
-		{"an unknown lint", baseKeys + "gates:\n  finalize: {tiers: [0], scope: all, lints: [spelling]}\n", Config{}, `config key "gate.gates.finalize": lint "spelling"; want comments, pattern or tiers` + fixIt},
+		{"an unknown lint", baseKeys + "gates:\n  finalize: {tiers: [0], scope: all, lints: [spelling]}\n", Config{}, `config key "gate.gates.finalize": lint "spelling"; want one of comments, pattern, tiers, go` + fixIt},
 		{
-			"a key's lints load in order", baseKeys + "gates:\n  finalize: {tiers: [0], scope: all, lints: [pattern, tiers, comments]}\n",
+			"a key's lints load in order", baseKeys + "gates:\n  finalize: {tiers: [0], scope: all, lints: [pattern, go, tiers, comments]}\n",
 			hubWith(func(c *Config) {
 				c.Gates = maps.Clone(templateDefaults.Gates)
-				c.Gates["finalize"] = GateKey{Tiers: []int{0}, Scope: "all", Lints: []string{"pattern", "tiers", "comments"}}
+				c.Gates["finalize"] = GateKey{Tiers: []int{0}, Scope: "all", Lints: []string{"pattern", "go", "tiers", "comments"}}
 			}), "",
 		},
 		{"a key in the retired list shape", baseKeys + "gates:\n  card: [0]\n", Config{}, `config key "gate.gates.card": the retired list shape; write it as a mapping with tiers and scope, such as {tiers: [0], scope: diff}, with "lym config gate" from the prime` + roleClause},
