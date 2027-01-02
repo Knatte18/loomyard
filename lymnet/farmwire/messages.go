@@ -284,7 +284,8 @@ type PeerIntroductions struct {
 type PeerIntroduction struct {
 	// Machine is the machine's name.
 	Machine string `json:"machine"`
-	// PublicKey is, from a relay, the key the machine uses toward the receiver, empty until the machine has said.
+	// PublicKey is, from a relay, the key the machine uses toward the receiver,
+	// empty until both the machine and the receiver have said theirs.
 	// From the receiver it is the key the receiver uses toward the machine.
 	PublicKey string `json:"public_key,omitempty"`
 	// Sends and Farms are the role the machine has, as the relay knows it.
