@@ -15,6 +15,7 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	const renderedEditVerb = " shuttle hook-rendered-edit claude "
 	const refusedSuffix = " Read and search every other file, and write nothing else. This call is refused."
 	tests := []struct {
 		name        string
@@ -39,15 +40,17 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 			}
 			doc := parseSettings(t, data)
 
+			// The first entry on the writing tools is the deny every run installs.
 			editCommands := matcherCommands(doc, "Edit|Write|MultiEdit|NotebookEdit")
-			if len(editCommands) != 1 {
-				t.Fatalf("PreToolUse entries on the writing tools = %q; want exactly one", editCommands)
+			if len(editCommands) != 2 || !strings.Contains(editCommands[0], renderedEditVerb) {
+				t.Fatalf("PreToolUse entries on the writing tools = %q; want the rendered-edit deny and then exactly one more", editCommands)
 			}
-			if !strings.Contains(editCommands[0], "echo '"+shellguard.DenyOutput(tt.wantSteer)+"'") {
-				t.Errorf("edit deny command = %q; want it to print the deny with the steer %q", editCommands[0], tt.wantSteer)
+			readOnlyCommand := editCommands[1]
+			if !strings.Contains(readOnlyCommand, "echo '"+shellguard.DenyOutput(tt.wantSteer)+"'") {
+				t.Errorf("edit deny command = %q; want it to print the deny with the steer %q", readOnlyCommand, tt.wantSteer)
 			}
-			if gotsExit := strings.HasSuffix(editCommands[0], "; true"); gotsExit != (len(tt.outputFiles) > 0) {
-				t.Errorf("edit deny command = %q; want it to end with `; true` exactly when an output file is named", editCommands[0])
+			if gotsExit := strings.HasSuffix(readOnlyCommand, "; true"); gotsExit != (len(tt.outputFiles) > 0) {
+				t.Errorf("edit deny command = %q; want it to end with `; true` exactly when an output file is named", readOnlyCommand)
 			}
 			bashCommands := strings.Join(matcherCommands(doc, "Bash"), "\n")
 			for _, name := range []string{"read-only-lym", "read-only-git", "read-only-write"} {
@@ -78,8 +81,8 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 			t.Fatalf("buildSettings() error: %v", err)
 		}
 		doc := parseSettings(t, settings)
-		if commands := matcherCommands(doc, "Edit|Write|MultiEdit|NotebookEdit"); len(commands) != 0 {
-			t.Errorf("PreToolUse entries on the writing tools = %q; want none", commands)
+		if commands := matcherCommands(doc, "Edit|Write|MultiEdit|NotebookEdit"); len(commands) != 1 || !strings.Contains(commands[0], renderedEditVerb) {
+			t.Errorf("PreToolUse entries on the writing tools = %q; want only the rendered-edit deny", commands)
 		}
 		notice := buildDenyNotice(false, shuttleengine.Config{}, Config{}, guardSwitches{})
 		for _, name := range []string{"read-only-lym", "read-only-git", "read-only-write"} {
