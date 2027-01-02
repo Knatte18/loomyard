@@ -28,7 +28,8 @@
 // Citations returns every inline code span of the record, with its line and any following ` (new)` or ` (removed)` mark.
 // It judges none of them.
 // It skips fenced blocks and carry-over blocks.
-// It also skips `### Added after Discussion` entries and appended `## PATTERN changes` bullets.
+// It also skips `### Added after Discussion` entries,
+// and the appended and `background` bullets of `## PATTERN changes`.
 //
 // WriteCarryOver keeps one review segment's carry-over entry in the `## Open risks` section.
 // The entry holds the findings still open when the segment closed.
