@@ -32,7 +32,7 @@
 // `pause <slug>` and `resume <slug>` also write and clear the run's pause intent in its batten record on the prime.
 // Each commits the record and pushes the prime's records side, and waits for the push.
 // Both verbs refuse a run another machine owns, naming that machine.
-// The intent of a hold carries its reason, so a machine that takes the run over holds it too.
+// The intent of a hold carries its reason and what lifts it, so a machine that takes the run over holds it too.
 // A hub-wide `resume` clears the intent of each run whose own entry it lifts, bar a run another machine owns.
 // An entry whose intent it cannot clear stays live and is listed under `kept`.
 // `resume <slug>` of a parked run that a pause intent or a covering pause holds lifts the pause.
@@ -46,8 +46,13 @@
 // # Hold
 //
 // `pause <slug> --hold <reason>` pauses the run as a hold: its entry carries the reason.
-// A hub-wide `resume` leaves a hold standing, and only `resume <slug>` lifts it.
+// A hub-wide `resume` leaves a hold standing;
+// `resume <slug>` lifts it, and so does the landing of a board entry it waits for.
 // `--hold` with no slug is refused.
+// One of `--until-landed`, `--until-step` and `--until` names what lifts the hold, and the entry carries it:
+// a board entry that is to land, a step of the operator, or a time.
+// `LiftLandedHold` lifts a hold whose entry has landed, and leaves a hold that by then waits for anything else.
+// It records no event.
 // A hold and the `resume <slug>` that lifts one each record an event in the hub's event record.
 // The event carries the reason given in the verb's optional `--why` flag.
 // `HoldRun` places the same hold for lym itself, with the pause intent recorded, and records no event:

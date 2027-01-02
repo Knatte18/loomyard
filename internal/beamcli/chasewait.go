@@ -61,9 +61,9 @@ Example:
 // The wait goes into the state record of the nearest dobby that keeps a chased stall of that key,
 // from the run's parent up through its ancestors to the prime's.
 func recordChaseWait(prime *lymcwd.Location, slug, key, untilText string, now time.Time) (chaseWaitResult, error) {
-	until, err := parseChaseWaitUntil(untilText, now)
+	until, err := clihelp.ParseUntil(untilText, now)
 	if err != nil {
-		return chaseWaitResult{}, err
+		return chaseWaitResult{}, fmt.Errorf("lym beam chase-wait: %w", err)
 	}
 	worktrees, err := dobbyWorktreesAbove(prime, slug)
 	if err != nil {
@@ -89,23 +89,6 @@ func recordChaseWait(prime *lymcwd.Location, slug, key, untilText string, now ti
 	refusal := fmt.Errorf("lym beam chase-wait: no dobby on this machine has chased a stall %s of %s; "+
 		"way forward: name the slug and the stall key a `[dobby chase]` line names, on the machine that owns the run", key, slug)
 	return chaseWaitResult{}, errors.Join(append([]error{refusal}, unread...)...)
-}
-
-// parseChaseWaitUntil reads untilText as an RFC 3339 time, or as a duration from now.
-func parseChaseWaitUntil(untilText string, now time.Time) (time.Time, error) {
-	until, err := time.Parse(time.RFC3339, untilText)
-	if err != nil {
-		wait, durationErr := time.ParseDuration(untilText)
-		if durationErr != nil {
-			return time.Time{}, fmt.Errorf("lym beam chase-wait: --until %q is neither an RFC 3339 time nor a duration; "+
-				"way forward: pass a time such as 2026-12-16T21:00:00Z or a duration such as 90m", untilText)
-		}
-		until = now.Add(wait)
-	}
-	if !until.After(now) {
-		return time.Time{}, fmt.Errorf("lym beam chase-wait: --until %s is not after now; way forward: pass a later time", until.UTC().Format(time.RFC3339))
-	}
-	return until, nil
 }
 
 // dobbyWorktreesAbove lists the worktrees whose dobby may drive the run slug, nearest first:

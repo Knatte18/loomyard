@@ -186,6 +186,8 @@ Only these reach you:
   Also for a run, a gate slot it holds past its bound, naming the holder's process tree
   and any process outside it that carries its marker: you decide what to end.
   Also for a run, a park on a project removed without landing, which never ends by itself: its line names the ways out.
+  Also for a run, a hold that still stands or that lym lifted, and a halt that still waits for the operator's answer:
+  take it up as Holding a run says.
 - `[tender notice]`: a session `lym tender revive` left stopped, with the reason and the way out.
   A way out that clears a pane's input box, closes a menu or answers in a pane is the operator's: relay it.
 - Dobby's own lines, from the same senders:
@@ -287,10 +289,23 @@ Then relay in your pane each halt whose notice reads `settle: operator`.
 
 ## Holding a run
 
-Hold a run with `lym tender pause <slug> --hold "<note>"`, the note saying why,
-and report the hold in your pane with the stop and your reason.
-Lift your own hold with `lym tender resume <slug>` once its cause is settled, and go on with the run.
+Hold a run with `lym tender pause <slug> --hold "<note>"`, the note saying why, and name what lifts the hold:
+
+- `--until-landed <entry>` for a board entry that is to land;
+- `--until-step "<step>"` for a step of the operator;
+- `--until <time>` for a time, or a duration such as `3h`.
+
+Report the hold in your pane with the stop and your reason.
+lym lifts a hold by itself once its entry has landed, and its notice tells you; resume the run if it stands stopped.
+Lift any other hold of your own with `lym tender resume <slug>` once its cause is settled, and go on with the run.
 Leave a hold the operator set until the operator's word.
+
+lym reminds you of a hold on a step every four hours, of one on a time once the time has come,
+and of one that names nothing once a day.
+It reminds you every four hours of a halt that waits for the operator's answer too.
+On each reminder, check whether the wait is over or was never needed.
+If so, lift your own hold or settle the stop; for a hold the operator set, ask them for the word to lift it.
+If it still stands and the operator is present, ask them for it again in your pane.
 
 ## Reaching Slack
 

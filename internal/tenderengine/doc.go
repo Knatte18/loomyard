@@ -14,8 +14,10 @@
 // Its pause takes over the live entry an earlier process of the same caller left when it ended before the lift.
 // A hub pause someone chose makes a live hub entry theirs,
 // so a program's lift leaves the hub paused and names the new caller under `taken_by`.
-// A hold is a slug pause whose request carries a hold reason: the orch holds that run until a resume names its slug.
+// A hold is a slug pause whose request carries a hold reason, which the orch sets on one run.
+// It stands until a resume names its slug, or until a board entry it waits for has landed.
 // A hold over a slug with a live entry sets the reason on that entry.
+// A hold can name what lifts it: a board entry that is to land, a step of the operator, or a time.
 // An entry resumed during the grace ends the sequence with no Esc.
 //
 // Each covered session that reads a running turn is recorded in the entry before it is interrupted,
@@ -28,6 +30,7 @@
 // # Resume
 //
 // An empty slug resumes every live entry but the holds; a slug resumes that pair's own entry, a hold included.
+// A request that names a landed board entry lifts the slug's hold only while the hold still waits for that entry.
 // Either form clears the pause intent of a run before it lifts the run's own entry.
 // An empty slug leaves an entry live, listed under `kept`, when the run's intent cannot be cleared.
 // It lifts the entry of a run another machine owns and leaves that run's intent alone.

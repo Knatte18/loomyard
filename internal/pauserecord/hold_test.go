@@ -101,6 +101,14 @@ func TestWaitUncovered(t *testing.T) {
 			wantLine:   `lym: held by a hold of a since 2026-01-10T12:00:00Z: waits on review; it continues after "lym tender resume a"`,
 		},
 		{
+			name: "a hold entry that waits for a board entry names it beside the resume",
+			live: []Entry{{Scope: "a", PausedAt: epoch, HoldReason: "waits on b", HoldLift: HoldLift{Landed: "b"}}}, slug: "a",
+			onSleep:    func(t *testing.T, call int, path string) { resumeLive(t, path) },
+			wantDelays: []time.Duration{second},
+			wantLines:  1,
+			wantLine:   `lym: held by a hold of a since 2026-01-10T12:00:00Z: waits on b; it continues after "lym tender resume a", or once b has landed`,
+		},
+		{
 			name: "a bolt-hold entry carrying a hold reason reads as the adopt's hold, then the slug's resume",
 			live: []Entry{{Scope: "a", PausedAt: epoch, Caller: BoltHoldCaller, Machine: "m1", HoldReason: "waits on review"}}, slug: "a",
 			onSleep:    func(t *testing.T, call int, path string) { resumeLive(t, path) },

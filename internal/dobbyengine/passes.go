@@ -119,7 +119,7 @@ type RunView struct {
 	PauseRefusal bool
 	// Held reports whether a live pause entry of the run's own scope is a bolt-hold entry.
 	// The dobby lifts such an entry itself when it has no hold reason.
-	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
+	// One carrying a hold reason becomes a hold instead.
 	Held bool
 	// WaitsOnOthers reports whether the run stands at a row where it only waits on other entries:
 	// a pawl run whose landing hold does not stand, or a run at Finalize whose landing an action holds.

@@ -440,12 +440,28 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	if live, _ := liveEntries(t, h); len(live) != 0 {
 		t.Errorf("live entries after the resume with no slug = %+v; want the slug's entry lifted", live)
 	}
-	if held, code := verb(t, Command(), prime, "pause", pairSlug, "--hold", "waits on review"); !held.OK || code != 0 {
+	for _, tc := range []struct {
+		args      []string
+		wantError string
+	}{
+		{[]string{"--until-landed", "away"}, "--hold <reason>"},
+		{[]string{"--hold", "waits", "--until-landed", "away", "--until", "90m"}, "one of --until-landed"},
+		{[]string{"--hold", "waits", "--until-landed", "no-such-entry"}, "no-such-entry"},
+		{[]string{"--hold", "waits", "--until", "soon"}, "RFC 3339"},
+	} {
+		if refused, code := verb(t, Command(), prime, append([]string{"pause", pairSlug}, tc.args...)...); refused.OK || code == 0 || !strings.Contains(refused.Error, tc.wantError) {
+			t.Errorf("pause %v: ok=%v error=%q; want a refusal naming %q", tc.args, refused.OK, refused.Error, tc.wantError)
+		}
+	}
+	if live, _ := liveEntries(t, h); len(live) != 0 {
+		t.Errorf("live entries after the refused holds = %+v; want none", live)
+	}
+	if held, code := verb(t, Command(), prime, "pause", pairSlug, "--hold", "waits on review", "--until-landed", "away"); !held.OK || code != 0 {
 		t.Fatalf("pause --hold of a run with a batten record: ok=%v error=%q", held.OK, held.Error)
 	}
 
 	// The catch-up writes a pause entry for each given run whose batten record holds an intent and has no live entry.
-	// The entry of a held run carries the hold reason.
+	// The entry of a held run carries the hold reason and what lifts the hold.
 	// Its error names a run whose record does not read.
 	writeBattenRecord(t, h, "unreadable", "{not json")
 	writeBattenRecord(t, h, "with-intent", pausedWithIntent)
@@ -468,16 +484,21 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	if entry, ok := byScope["with-intent"]; !ok || entry.Caller != agentname.External || entry.HoldReason != "" {
 		t.Errorf("entry of the run with an intent = %+v, %v; want a plain pause under the default caller", entry, ok)
 	}
-	if entry := byScope[pairSlug]; entry.HoldReason != "waits on review" {
-		t.Errorf("entry of the held run = %+v; want one carrying the hold reason", entry)
+	if entry := byScope[pairSlug]; entry.HoldReason != "waits on review" || entry.HoldLift != (pauserecord.HoldLift{Landed: "away"}) {
+		t.Errorf("entry of the held run = %+v; want one carrying the hold reason and the entry that lifts it", entry)
 	}
 	if entry := byScope["already-paused"]; entry.Caller != operatorEntry.Caller || !entry.PausedAt.Equal(operatorEntry.PausedAt) {
 		t.Errorf("entry of the run with a live entry = %+v; want the seeded entry unchanged", entry)
 	}
 
-	// A resume of the held run's slug lifts the hold and commits its intent cleared.
-	if lifted, code := verb(t, Command(), prime, "resume", pairSlug); !lifted.OK || code != 0 {
-		t.Fatalf("resume of the held run: ok=%v error=%q", lifted.OK, lifted.Error)
+	// The landing of the entry the hold waits for lifts the hold and commits its intent cleared, and no other landing does.
+	for _, tc := range []struct {
+		landed string
+		want   bool
+	}{{"other", false}, {"away", true}} {
+		if lifted, err := LiftLandedHold(h.Location, pairSlug, tc.landed); err != nil || lifted != tc.want {
+			t.Fatalf("LiftLandedHold(%s) = %v, %v; want %v", tc.landed, lifted, err, tc.want)
+		}
 	}
 	if intent := committedIntent(); intent != nil {
 		t.Errorf("committed pause intent after the resume of the slug = %+v; want it cleared", intent)
@@ -487,6 +508,23 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 		t.Errorf("live entries after the resume of the slug = %+v; want its entry alone lifted", live)
 	}
 	setLiveEntries(t, h)
+
+	// A resume of a held slug lifts its hold and commits the intent cleared.
+	if held, code := verb(t, Command(), prime, "pause", pairSlug, "--hold", "waits on review"); !held.OK || code != 0 {
+		t.Fatalf("pause --hold before the resume of the slug: ok=%v error=%q", held.OK, held.Error)
+	}
+	if intent := committedIntent(); intent == nil {
+		t.Error("committed pause intent of the held run = nil; want one for the resume to clear")
+	}
+	if lifted, code := verb(t, Command(), prime, "resume", pairSlug); !lifted.OK || code != 0 {
+		t.Fatalf("resume of a held slug: ok=%v error=%q", lifted.OK, lifted.Error)
+	}
+	if intent := committedIntent(); intent != nil {
+		t.Errorf("committed pause intent after the resume of the held slug = %+v; want it cleared", intent)
+	}
+	if live, _ := liveEntries(t, h); len(live) != 0 {
+		t.Errorf("live entries after the resume of the held slug = %+v; want none", live)
+	}
 
 	// Under a standing Bolt hold, a resume of a slug with an entry of its own replaces it with a bolt-hold entry.
 	// A second resume then refuses.

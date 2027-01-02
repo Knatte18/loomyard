@@ -365,6 +365,7 @@
 //     A held line ends once no pause covers its run; any other once its run stands at another stop or row visit.
 //     A run no longer listed ends its posts, and the first scan reads from its own time on.
 //   - A nil WaitReminders.Post or RunNotices.ReadChild checks nothing, and an anchor change stops the check.
+//   - These reminders go to Slack; the ones that go to the orch, of holds and of stops, are told in `holdreminder.go`.
 //
 // The knock-off posts and the stall chase:
 //

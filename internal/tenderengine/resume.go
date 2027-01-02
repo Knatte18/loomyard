@@ -24,6 +24,9 @@ import (
 type ResumeRequest struct {
 	// Slug is the pair to resume; empty resumes every live entry.
 	Slug string
+	// Landed, when set, limits the resume of Slug to a hold that names this board entry as what lifts it.
+	// Any other entry of the slug stays as it is, and the resume then lifts nothing and succeeds.
+	Landed string
 	// Verdict, when set, is asked first for the act rule's answer over the run.
 	// Any answer but act refuses the resume with nothing lifted, a terminal wait aside:
 	// a landed or cancelled run's entry is lifted, since a resume drives nothing.
@@ -132,7 +135,8 @@ type StaleProcess struct {
 // Resume lifts live entries and gives each session they interrupted one line.
 // Resuming nothing succeeds.
 // It also gives each session it covers the line an earlier resume or lift ended without sending.
-// A resume with no slug leaves every entry that carries a hold reason standing; only a resume naming its slug lifts it.
+// A resume with no slug leaves every entry that carries a hold reason standing; a resume naming its slug lifts it.
+// A request with Landed lifts only a hold of its slug that waits for that board entry.
 // While the board's adopt hold stands, a resume leaves every bolt-hold slug entry standing.
 // It replaces each other slug entry it lifts with a bolt-hold entry, bar the hold's fix task.
 // A hold an adopt writes while the resume runs counts too, together with the bolt-hold entries it adds.
@@ -156,6 +160,9 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 		if err != nil {
 			return ResumeReport{}, err
 		}
+		if !holdsForLanding(record, req) {
+			return ResumeReport{}, nil
+		}
 		if _, err := readResumeHold(deps, record, req.Slug, retry); err != nil {
 			return ResumeReport{}, err
 		}
@@ -178,6 +185,9 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 	}
 	now := deps.Now()
 	report, err := liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
+		if !holdsForLanding(*record, req) {
+			return nil, nil
+		}
 		hold, err := readResumeHold(deps, *record, req.Slug, retry)
 		if err != nil {
 			return nil, err
@@ -204,6 +214,16 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 	})
 	report.Kept = intentsKept
 	return report, err
+}
+
+// holdsForLanding reports whether record holds what req may lift:
+// for a request with Landed, a hold of its slug that waits for that entry, and for any other, whatever it holds.
+func holdsForLanding(record pauserecord.Record, req ResumeRequest) bool {
+	if req.Landed == "" {
+		return true
+	}
+	own, found := ownEntry(record, req.Slug)
+	return found && own.HoldLift.Landed == req.Landed
 }
 
 // readResumeHold reads the adopt hold that a resume of slug judges against record.

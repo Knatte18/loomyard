@@ -53,9 +53,9 @@ type PauseRequest struct {
 	// A non-empty owner refuses the pause with no entry written, and an error ends the pause with it.
 	Owner func() (owner, subject string, err error)
 	// Record, when set, is called once the entry is on disk, an already-paused scope included, and before the grace.
-	// It is given the entry's hold reason, empty for a plain pause.
+	// It is given the entry's hold reason and what lifts the hold, both zero for a plain pause.
 	// An error ends the pause at once with it wrapped; the entry stays live, so the run's processes stay held.
-	Record func(holdReason string) error
+	Record func(holdReason string, lift pauserecord.HoldLift) error
 	// HoldMachine, when set, is recorded as the added entry's Machine: the machine of the hold the entry stands for.
 	HoldMachine string
 	// HoldReason, when set, makes the pause a hold of the slug's run, recorded as the entry's hold reason.
@@ -63,6 +63,9 @@ type PauseRequest struct {
 	// The operator's slug pause and a bolt-hold entry are such entries.
 	// A hold needs a slug, so one with an empty slug is refused with nothing written.
 	HoldReason string
+	// HoldLift names what lifts the hold of HoldReason, zero for a hold that names nothing.
+	// A hold set over another replaces what that one named, also with nothing.
+	HoldLift pauserecord.HoldLift
 	// LymReason, when set, records the added entry as one lym set on its own judgment, with this reason why.
 	// A scope that already has a live entry keeps the reason that entry holds, or lacks;
 	// a request with no LymReason clears the entry's, since someone chose that pause.
@@ -189,7 +192,7 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 		}
 	}
 	if req.Record != nil {
-		if err := req.Record(entry.HoldReason); err != nil {
+		if err := req.Record(entry.HoldReason, entry.HoldLift); err != nil {
 			return report, fmt.Errorf("pause: record the pause intent of %s: %w; way forward: fix the cause, then run \"lym tender pause %s\" again, which records the intent over the entry that stays live", scope, err, scope)
 		}
 	}
@@ -267,7 +270,7 @@ func enterPause(deps Deps, req PauseRequest, scope string, now time.Time, record
 	}
 	entry = pauserecord.Entry{
 		Scope: scope, PausedAt: now, GraceEnd: now.Add(req.Grace), Caller: caller, Sessions: []pauserecord.Session{},
-		Machine: req.HoldMachine, HoldReason: req.HoldReason, LymReason: req.LymReason, Holder: req.Holder,
+		Machine: req.HoldMachine, HoldReason: req.HoldReason, HoldLift: req.HoldLift, LymReason: req.LymReason, Holder: req.Holder,
 	}
 	record.Live = append(record.Live, entry)
 	return entry, false, true
@@ -277,7 +280,7 @@ func enterPause(deps Deps, req PauseRequest, scope string, now time.Time, record
 // It reports whether the request took the entry over.
 func joinEntry(deps Deps, req PauseRequest, caller string, live *pauserecord.Entry) (takenOver bool) {
 	if req.HoldReason != "" {
-		live.HoldReason = req.HoldReason
+		live.HoldReason, live.HoldLift = req.HoldReason, req.HoldLift
 	}
 	if req.LymReason == "" {
 		live.LymReason = ""

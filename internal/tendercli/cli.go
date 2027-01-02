@@ -205,6 +205,7 @@ runs, and reap ends the run processes no run owns any more.
 func pauseCmd() *cobra.Command {
 	var grace int
 	var hold, why string
+	var liftFlags holdLiftFlags
 	cmd := &cobra.Command{
 		Use:         "pause [<slug>]",
 		Short:       "pause the hub or one pair: hold agent and network work and interrupt running turns",
@@ -231,6 +232,11 @@ interrupted by its own watcher at the grace end, not by pause.
 --hold <reason> makes a slug's pause a hold: the entry carries the reason, a
 resume with no slug leaves it standing, and the dobby never resumes the run when
 it lifts. A slug that already has an entry gets the reason on that entry.
+
+--until-landed, --until-step or --until names what lifts the hold. The dobby
+lifts it by itself once the named entry has landed. It reminds the orchestrator
+of a step every four hours, of a time as often once the time has come, and of a
+hold that names nothing once a day.
 
 With a slug, the pause is also recorded, with any hold reason, as the run's pause
 intent in its batten record, which is committed and pushed with the run's other
@@ -265,11 +271,15 @@ Example:
 			if err := refuseCallerIn(location, slug); err != nil {
 				return fail(err)
 			}
+			lift, err := liftFlags.read(location, slug, hold, time.Now())
+			if err != nil {
+				return fail(err)
+			}
 			deps, slugs, err := HubDeps(location, os.Getenv(agentname.StrandNameEnv))
 			if err != nil {
 				return fail(err)
 			}
-			request := tenderengine.PauseRequest{Slug: slug, Grace: time.Duration(grace) * time.Second, HoldReason: hold}
+			request := tenderengine.PauseRequest{Slug: slug, Grace: time.Duration(grace) * time.Second, HoldReason: hold, HoldLift: lift}
 			if slug != "" {
 				intents, err := hubRunIntents(location, slug)
 				if err != nil {
@@ -300,7 +310,8 @@ Example:
 		},
 	}
 	cmd.Flags().IntVar(&grace, "grace", defaultGraceSeconds, "seconds busy sessions and network operations get to finish before the Esc, 0 to 60")
-	cmd.Flags().StringVar(&hold, "hold", "", "hold the slug's run for this reason, until a resume names the slug")
+	cmd.Flags().StringVar(&hold, "hold", "", "hold the slug's run for this reason, until a resume names the slug or the --until-landed entry lands")
+	liftFlags.register(cmd)
 	cmd.Flags().StringVar(&why, whyFlag, "", whyFlagHelp)
 	return cmd
 }
@@ -315,7 +326,8 @@ func resumeCmd() *cobra.Command {
 		Long: `Can be used to set paused work going again once the reason for the pause is gone.
 
 It lifts the live pause entries. With no slug it lifts every entry but
-the holds "lym tender pause <slug> --hold" set; with a slug it lifts that pair's
+the holds "lym tender pause <slug> --hold" set (one that names a board entry also
+lifts once that entry lands); with a slug it lifts that pair's
 own entry, a hold included. A slug covered only by a hub-wide pause is
 refused: run "lym tender resume" to lift the hub pause. A resume with nothing
 to lift and no line owed is a no-op.
@@ -328,8 +340,7 @@ intent cannot be cleared stays live, listed under "kept".
 While an adopt's hold stands in the board, a slug held only by a bolt-hold entry
 is refused, naming the hold's machine, and a resume with no slug leaves every
 bolt-hold entry standing; the worktree's dobby lifts them once the hold clears,
-except that one carrying a hold reason becomes a hold that only
-"lym tender resume <slug>" lifts.
+except that one carrying a hold reason becomes a hold instead.
 
 Each session the pause interrupted gets one line to carry on, unless its strand
 is not live or its guarded send is refused, as for a running turn, a draft, a

@@ -1,5 +1,5 @@
-// waitreminder_test.go pins the wait reminders over fake child reading, away state, interval and post seams.
-// It covers which waits are reminded, when, and what restarts them.
+// waitreminder_test.go pins the wait and hold reminders over fake child reading, away state, interval and post seams.
+// It covers which waits, holds and stops are reminded, when and where, and what restarts or ends them.
 
 package dobbyengine
 
@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -39,13 +41,112 @@ func TestWaitReminders(t *testing.T) {
 		}
 	}
 
+	// heldUntil puts the run under a hold that names lift, with the operator present.
+	heldUntil := func(lift pauserecord.HoldLift) func(*passHarness, *noticeFake, *reminderFake) {
+		return func(h *passHarness, f *noticeFake, r *reminderFake) {
+			r.away = false
+			f.pause = pauserecord.Coverage{
+				Covered: true, Entry: pauserecord.Entry{Scope: "task", PausedAt: h.clock.now()}, HoldReason: "waits", HoldLift: lift,
+			}
+		}
+	}
+	// checkAfter moves the clock by each gap in turn, with one check after each.
+	checkAfter := func(h *passHarness, gaps ...time.Duration) {
+		for _, gap := range gaps {
+			h.advance(gap)
+			h.tick(false)
+		}
+	}
+
 	tests := []struct {
 		name string
 		// setup runs before the first check, and act after it.
 		setup func(h *passHarness, f *noticeFake, r *reminderFake)
 		act   func(h *passHarness, f *noticeFake, r *reminderFake)
 		want  []string
+		// orchLine is a part of the line the orch is to get wantOrch times, empty when the case is about Slack alone.
+		orchLine string
+		wantOrch int
 	}{
+		{
+			name:  "AHoldOnAStepIsRaisedToTheOrchEveryFourHoursAlsoAcrossARestart",
+			setup: heldUntil(pauserecord.HoldLift{Step: "sign the contract"}),
+			act: func(h *passHarness, _ *noticeFake, _ *reminderFake) {
+				checkAfter(h, 3*time.Hour, time.Hour)
+				h.restartDobby()
+				checkAfter(h, 3*time.Hour, time.Hour)
+			},
+			orchLine: "sign the contract", wantOrch: 2,
+		},
+		{
+			name: "AHoldOnATimeIsRaisedOnceTheTimeHasCome",
+			setup: func(h *passHarness, f *noticeFake, r *reminderFake) {
+				heldUntil(pauserecord.HoldLift{At: h.clock.now().Add(9 * time.Hour)})(h, f, r)
+			},
+			act:      func(h *passHarness, _ *noticeFake, _ *reminderFake) { checkAfter(h, 8*time.Hour, time.Hour) },
+			orchLine: "has come", wantOrch: 1,
+		},
+		{
+			name:  "AHoldThatNamesNothingIsRaisedOnceADay",
+			setup: heldUntil(pauserecord.HoldLift{}),
+			act: func(h *passHarness, _ *noticeFake, _ *reminderFake) {
+				checkAfter(h, 23*time.Hour, time.Hour, 23*time.Hour)
+			},
+			orchLine: "names nothing that lifts it", wantOrch: 1,
+		},
+		{
+			name: "AHoldOnAnEntryIsLiftedOnceTheEntryHasLanded",
+			setup: func(h *passHarness, f *noticeFake, r *reminderFake) {
+				heldUntil(pauserecord.HoldLift{Landed: "other"})(h, f, r)
+				h.fake.tasks = []TaskView{{Slug: "other"}}
+			},
+			act: func(h *passHarness, _ *noticeFake, r *reminderFake) {
+				h.minutes(2)
+				if len(r.lifts) != 0 {
+					h.t.Errorf("lifts before the landing = %q; want none", r.lifts)
+				}
+				status := "done"
+				h.fake.tasks = []TaskView{{Slug: "other", Status: &status}}
+				h.minutes(3)
+				if !slices.Equal(r.lifts, []string{"task on other"}) {
+					h.t.Errorf("lifts = %q; want the one of task on other", r.lifts)
+				}
+			},
+			orchLine: "other has landed", wantOrch: 1,
+		},
+		{
+			name: "AHoldOnAnEntryGoneFromTheBoardIsRaisedAtOnceAndKept",
+			setup: func(h *passHarness, f *noticeFake, r *reminderFake) {
+				heldUntil(pauserecord.HoldLift{Landed: "other"})(h, f, r)
+				h.fake.tasks = []TaskView{{Slug: "other"}}
+			},
+			act: func(h *passHarness, _ *noticeFake, r *reminderFake) {
+				checkAfter(h, 5*time.Hour)
+				h.fake.tasks = nil
+				h.minutes(3)
+				if len(r.lifts) != 0 {
+					h.t.Errorf("lifts = %q; want none", r.lifts)
+				}
+			},
+			orchLine: "no longer on the board", wantOrch: 1,
+		},
+		{
+			name:  "AStopThatWaitsForTheOperatorsAnswerIsRaisedToTheOrchEveryFourHours",
+			setup: func(_ *passHarness, _ *noticeFake, r *reminderFake) { r.away = false },
+			act: func(h *passHarness, _ *noticeFake, _ *reminderFake) {
+				err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+					run := s.Runs["task"]
+					run.KnockOff.Posts = []KnockOffPost{{Key: "k1", At: h.clock.now()}}
+					s.Runs["task"] = run
+					return nil
+				})
+				if err != nil {
+					h.t.Fatal(err)
+				}
+				checkAfter(h, 3*time.Hour, time.Hour, time.Hour)
+			},
+			orchLine: "at the halt k1", wantOrch: 1,
+		},
 		{
 			name: "NoneBeforeTheInterval",
 			act:  func(h *passHarness, _ *noticeFake, _ *reminderFake) { h.minutes(29) },
@@ -264,6 +365,18 @@ func TestWaitReminders(t *testing.T) {
 			tt.act(h, f, r)
 			if !slices.Equal(r.posts, tt.want) {
 				t.Errorf("posts = %q; want %q", r.posts, tt.want)
+			}
+			if tt.orchLine == "" {
+				return
+			}
+			told := 0
+			for _, line := range h.runNotices() {
+				if strings.Contains(line, tt.orchLine) {
+					told++
+				}
+			}
+			if told != tt.wantOrch {
+				t.Errorf("notices = %q; want %d holding %q", h.runNotices(), tt.wantOrch, tt.orchLine)
 			}
 		})
 	}

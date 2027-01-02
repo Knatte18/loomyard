@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchroute"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/relayengine"
@@ -77,7 +78,7 @@ func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dir
 			recordFailures.Recover(sender, "beamcli: the run relay's events record again", "sender", sender)
 		},
 		Hold: func(slug, note string) error {
-			err := tendercli.HoldRun(prime, slug, note)
+			err := tendercli.HoldRun(prime, slug, note, pauserecord.HoldLift{Step: "settle the halt the reason names"})
 			if errors.Is(err, tenderengine.ErrRunOwnedElsewhere) {
 				return fmt.Errorf("%w: %w", relayengine.ErrRunOwnedElsewhere, err)
 			}

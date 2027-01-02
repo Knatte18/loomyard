@@ -127,6 +127,7 @@ func WaitUncovered(ctx context.Context, path, slug string, w Waiter) error {
 // With no hold reason it names no resume;
 // with one, it names the reason and the resume of its slug that is still owed once the adopt's hold clears.
 // Any other entry carrying a hold reason names the reason and only the resume of its slug.
+// A hold that waits for a board entry names that entry too.
 // A plain pause that lym set names lym's own reason.
 func heldLine(entry Entry) string {
 	if entry.Caller == BoltHoldCaller {
@@ -139,8 +140,12 @@ func heldLine(entry Entry) string {
 			holdMachineName(entry), since)
 	}
 	if entry.HoldReason != "" {
-		return fmt.Sprintf("lym: held by a hold of %s since %s: %s; it continues after \"lym tender resume %s\"",
+		line := fmt.Sprintf("lym: held by a hold of %s since %s: %s; it continues after \"lym tender resume %s\"",
 			entry.Scope, entry.PausedAt.Format(time.RFC3339), entry.HoldReason, entry.Scope)
+		if entry.HoldLift.Landed != "" {
+			line += fmt.Sprintf(", or once %s has landed", entry.HoldLift.Landed)
+		}
+		return line
 	}
 	pause, resume := "a hub-wide pause", `"lym tender resume"`
 	if entry.Scope != ScopeHub {

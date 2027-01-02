@@ -54,7 +54,7 @@ type BoltHoldReport struct {
 
 // boltHoldSuccessorCaller is the Caller of the hold entry that a bolt-hold entry carrying a hold reason becomes.
 // The entry changes once the adopt's hold clears.
-// The dobby that settles the hold then owns the entry, which only a resume naming its slug lifts.
+// The dobby that settles the hold then owns the entry, which lifts as any other hold does.
 const boltHoldSuccessorCaller = "dobby"
 
 // SyncBoltHold brings the bolt-hold entries of req.Scope in line with the hold.
@@ -65,7 +65,7 @@ const boltHoldSuccessorCaller = "dobby"
 // A bolt-hold entry that records another machine than req.Machine is rewritten in place to record req.Machine.
 // The rewrite keeps its pause time, sessions and any hold reason.
 // A bolt-hold entry that carries a hold reason is never lifted: it becomes a hold entry, its sessions still held,
-// so the run stays held until a resume names its slug.
+// so the run stays held until that hold is lifted.
 // That holds for a reason set while the sync runs too.
 // Only bolt-hold entries are written or lifted, so an operator's hub entry or slug entry stands.
 // A failed read or write for one slug is joined into the returned error and leaves that slug's entries as they are.

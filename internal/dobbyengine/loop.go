@@ -357,6 +357,10 @@ type daemon struct {
 	mediansTried time.Time
 	// waitFailures guards the wait reads by slug or `|`-prefixed name: Warn first, Debug while it repeats, Info on recovery.
 	waitFailures logger.EpisodeSet
+	// lastHoldCheck is when the holds were last checked.
+	lastHoldCheck time.Time
+	// holdFailures guards the hold reminders' reads, writes and lifts by slug and step, or by a `|`-prefixed name.
+	holdFailures logger.EpisodeSet
 	// teardown is the teardown of leftover pairs in flight, nil when none is.
 	teardown *leftoverTeardown
 	// leftoverRetries holds, by slug, when each leftover pair's teardown may start next, in memory only.
@@ -667,6 +671,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		d.knockOffs(ctx, now)
 		d.piecerStep(ctx, now)
 		d.waitReminders(ctx, now)
+		d.holdReminders(ctx, now)
 		d.landNotices(ctx, now, d.listedRuns)
 		d.reportFlush(ctx, now)
 		d.runWatch(ctx, now)

@@ -233,6 +233,10 @@ type Deps struct {
 	// WaitReminders are the seams the reminders of a child waiting on the operator read; nil WaitReminders.Post sends none.
 	// They also remind of each knock-off post the state record holds open.
 	WaitReminders WaitReminderDeps
+	// LiftLandedHold lifts the hold of the run slug while it waits for the board entry landed, and reports whether it did.
+	// It is asked only for an entry the board reads as done.
+	// A nil LiftLandedHold lifts no hold and sends no hold reminder.
+	LiftLandedHold func(slug, landed string) (lifted bool, err error)
 	// KnockOff are the seams of the knock-off posts, the stall chase and the Slack reach warning;
 	// a nil KnockOff.Slack or KnockOff.Orch runs none.
 	KnockOff KnockOffDeps

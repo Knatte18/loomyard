@@ -7,6 +7,7 @@
 // It also holds the RunE wrapper for legacy handlers, and it wraps Cobra errors in the JSON envelope.
 // A pre-run that aborts the invocation keeps the command's RunE from running, so no command checks for it.
 // A group that uses the shared group handler still prints its help.
+// ParseUntil reads the value of an --until flag, so each verb takes a time in the same forms.
 //
 // It owns the global --json flag (InstallJSONHelp).
 // Under it, every command, leaf or group, prints its help as structured JSON and exits 0, and no command runs.

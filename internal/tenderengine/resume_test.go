@@ -618,6 +618,25 @@ func TestResume(t *testing.T) {
 				t.Errorf("report %+v, err %v, live %+v; want p1 lifted and nothing live", report, err, e.record().Live)
 			}
 		}},
+		{"a resume for a landed entry lifts only a hold that waits for that entry", func(t *testing.T) {
+			e := newEnv(t, newPair("p1"))
+			now := e.clock.Now()
+			e.seedLive(pauserecord.Entry{
+				Scope: "p1", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL", HoldReason: "waits", HoldLift: pauserecord.HoldLift{Landed: "second"},
+			})
+			cleared := 0
+			for _, tc := range []struct {
+				landed      string
+				wantResumed []string
+				wantCleared int
+			}{{"first", nil, 0}, {"second", []string{"p1"}, 1}} {
+				report, err := Resume(e.deps(), ResumeRequest{Slug: "p1", Landed: tc.landed, Clear: func() error { cleared++; return nil }})
+
+				if err != nil || !slices.Equal(report.Resumed, tc.wantResumed) || cleared != tc.wantCleared {
+					t.Errorf("landed %s: resumed %v, intents cleared %d, err %v; want %v and %d", tc.landed, report.Resumed, cleared, err, tc.wantResumed, tc.wantCleared)
+				}
+			}
+		}},
 		{"a resume with no slug clears the intents of the runs it lifts and keeps the entry whose intent cannot be cleared", func(t *testing.T) {
 			e := newEnv(t)
 			now := e.clock.Now()

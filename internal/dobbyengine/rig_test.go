@@ -1073,6 +1073,8 @@ type reminderFake struct {
 	posts       []string
 	// filed and closed are the slugs of the user notes of rows filed and closed.
 	filed, closed []string
+	// lifts are the holds lifted, each as its run and the landed entry.
+	lifts []string
 }
 
 // newReminderHarness returns a notice harness and the fake its reminder seams read.
@@ -1083,11 +1085,16 @@ func newReminderHarness(t *testing.T) (*passHarness, *noticeFake, *reminderFake)
 	return h, f, wireReminders(h, f)
 }
 
-// wireReminders puts the child of f at PR-Review and gives the harness's dobby the wait reminder seams.
+// wireReminders puts the child of f at PR-Review and gives the harness's dobby the wait and hold reminder seams.
 // It returns the fake those seams read.
 func wireReminders(h *passHarness, f *noticeFake) *reminderFake {
 	f.child.CurrentProducer = "PR-Review"
 	r := &reminderFake{away: true}
+	h.d.deps.LiftLandedHold = func(slug, landed string) (bool, error) {
+		r.lifts = append(r.lifts, slug+" on "+landed)
+		f.pause = pauserecord.Coverage{}
+		return true, nil
+	}
 	h.d.deps.WaitReminders = WaitReminderDeps{
 		Rows:     []string{"PR-Review", "Other-Review"},
 		NoteRows: map[string]string{"Sampler-Session": "work the session"},

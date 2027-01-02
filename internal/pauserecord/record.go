@@ -21,7 +21,8 @@ const ScopeHub = "hub"
 
 // BoltHoldCaller is the Caller of the slug entry a machine writes for one of its runs while a Bolt hold stands.
 // It holds the run's processes and network calls on that machine, and that machine lifts it once the hold clears.
-// An entry carrying a hold reason becomes a hold instead, which only a resume naming its slug lifts.
+// An entry carrying a hold reason becomes a hold instead.
+// That hold lifts on a resume naming its slug, or on the landing of a board entry it waits for.
 const BoltHoldCaller = "bolt-hold"
 
 // Retention is how long a resumed entry stays in the record.
@@ -74,15 +75,29 @@ type Entry struct {
 	// Machine is the machine of the hold the entry stands for, set on a BoltHoldCaller entry.
 	Machine string `json:"machine,omitempty"`
 	// HoldReason is set on a slug entry the orch set as a hold of the run, and says why it holds the run.
-	// Such an entry stands through a resume with no slug, and only a resume naming the slug lifts it.
+	// Such an entry stands through a resume with no slug;
+	// it lifts on a resume naming the slug, or on the landing of a board entry it waits for.
 	// A run whose pause was a hold is never resumed when the pause lifts.
 	HoldReason string `json:"hold_reason,omitempty"`
+	// HoldLift names what lifts the hold, zero on a hold that names nothing and on an entry that is no hold.
+	HoldLift HoldLift `json:"hold_lift,omitzero"`
 	// LymReason is set on a slug entry lym wrote on its own judgment, which no one chose, and says why lym paused the run.
 	// A run such an entry alone covers counts as stalled once the pause stands;
 	// a chosen pause keeps it from counting as stalled.
 	LymReason string `json:"lym_reason,omitempty"`
 	// Holder is the process that lifts the entry itself, nil when none is recorded.
 	Holder *Holder `json:"holder,omitempty"`
+}
+
+// HoldLift names what lifts a hold.
+// At most one field is set, and the zero value names nothing.
+type HoldLift struct {
+	// Landed is the slug of the board entry whose landing lifts the hold.
+	Landed string `json:"landed,omitempty"`
+	// Step is the step of the operator the hold waits for.
+	Step string `json:"step,omitempty"`
+	// At is the time the hold waits for.
+	At time.Time `json:"at,omitzero"`
 }
 
 // Record is the whole file: at most one live entry per scope.
@@ -112,6 +127,8 @@ type Coverage struct {
 	HoldMachine string
 	// HoldReason is the HoldReason of a live entry covering the slug that carries one, empty when none does.
 	HoldReason string
+	// HoldLift is the HoldLift of the entry HoldReason comes from.
+	HoldLift HoldLift
 	// HoldLiftedAt is the latest resume of a retained entry covering the slug that carried a hold reason, zero when none did.
 	HoldLiftedAt time.Time
 	// LymReason is the covering entry's LymReason when every live entry covering the slug is one lym set on its own:
@@ -262,7 +279,7 @@ func (r Record) CoverageOf(slug string, now time.Time) Coverage {
 		if entry.covers(slug) {
 			coverage.Intervals = append(coverage.Intervals, Interval{Start: entry.PausedAt, End: now})
 			if entry.HoldReason != "" {
-				coverage.HoldReason = entry.HoldReason
+				coverage.HoldReason, coverage.HoldLift = entry.HoldReason, entry.HoldLift
 			}
 			if entry.LymReason == "" || entry.HoldReason != "" {
 				lymOnly = false
@@ -339,6 +356,7 @@ func holdMachineName(e Entry) string {
 // With no hold reason the entry lifts when the adopt's hold clears;
 // with one, the refusal names the reason and the resume of its slug to run after the adopt's hold clears.
 // Any other entry carrying a hold reason names that reason and the resume of its slug, the one resume that lifts it.
+// A hold that waits for a board entry names that entry's landing too.
 func CoveredError(e Entry, slug, retry string) error {
 	if e.Caller == BoltHoldCaller {
 		machine := holdMachineName(e)
@@ -353,8 +371,12 @@ func CoveredError(e Entry, slug, retry string) error {
 			machine, e.PausedAt.Format(time.RFC3339), retry, machine)
 	}
 	if e.HoldReason != "" {
-		return fmt.Errorf("pause: a hold of %s has held this run since %s: %s; way forward: run \"lym tender resume %s\", then %s",
-			e.Scope, e.PausedAt.Format(time.RFC3339), e.HoldReason, e.Scope, retry)
+		lift := fmt.Sprintf(`run "lym tender resume %s"`, e.Scope)
+		if e.HoldLift.Landed != "" {
+			lift += fmt.Sprintf(" or wait until %s has landed", e.HoldLift.Landed)
+		}
+		return fmt.Errorf("pause: a hold of %s has held this run since %s: %s; way forward: %s, then %s",
+			e.Scope, e.PausedAt.Format(time.RFC3339), e.HoldReason, lift, retry)
 	}
 	pause, resume := "a hub-wide pause", `"lym tender resume"`
 	if e.Scope != ScopeHub {

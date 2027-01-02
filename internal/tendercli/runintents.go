@@ -52,8 +52,8 @@ type runIntents struct {
 	// Owner returns the effective owner and the adopt subject when another machine owns the run, empty strings otherwise.
 	Owner func() (owner, subject string, err error)
 	// Record writes the pause intent into the run's batten record, commits it, and pushes the records side and waits for it.
-	// The intent carries the hold reason it is given, empty for a plain pause.
-	Record func(holdReason string) error
+	// The intent carries the hold reason and the lift it is given, both zero for a plain pause.
+	Record func(holdReason string, lift pauserecord.HoldLift) error
 	// Stands reports whether the run's batten record holds a pause intent, on disk or as last committed.
 	Stands func() (bool, error)
 	// Verdict returns the act rule's answer over the run, with what a resume sets aside cleared.
@@ -88,8 +88,10 @@ func hubIntentOf(location *lymcwd.Location) (func(slug string) tenderengine.RunI
 // primeRunIntents fills the seams of the run of slug over prime.
 func primeRunIntents(prime *lymcwd.Location, slug string) runIntents {
 	return runIntents{
-		Owner:  func() (string, string, error) { return ownerElsewhere(prime, slug) },
-		Record: func(holdReason string) error { return recordPauseIntent(prime, slug, holdReason) },
+		Owner: func() (string, string, error) { return ownerElsewhere(prime, slug) },
+		Record: func(holdReason string, lift pauserecord.HoldLift) error {
+			return recordPauseIntent(prime, slug, holdReason, lift)
+		},
 		Stands: func() (bool, error) { return pauseIntentStands(prime, slug) },
 		Verdict: func() (runfsm.Verdict, error) {
 			records, inputs, err := pairteardown.ReadRunPulled(prime, slug)
@@ -145,13 +147,13 @@ func hubPrime(location *lymcwd.Location) (*lymcwd.Location, error) {
 
 // recordPauseIntent records a pause intent by the calling strand on the batten record of slug on the prime,
 // and pushes the record.
-// The intent carries holdReason, empty for a plain pause.
-func recordPauseIntent(prime *lymcwd.Location, slug, holdReason string) error {
+// The intent carries holdReason and what lifts the hold, both zero for a plain pause.
+func recordPauseIntent(prime *lymcwd.Location, slug, holdReason string, lift pauserecord.HoldLift) error {
 	by := os.Getenv(agentname.StrandNameEnv)
 	if by == "" {
 		by = agentname.External
 	}
-	intent := shedengine.PauseIntent{By: by, At: time.Now().Format(time.RFC3339), HoldReason: holdReason}
+	intent := shedengine.PauseIntent{By: by, At: time.Now().Format(time.RFC3339), HoldReason: holdReason, HoldLift: shedengine.PauseLift(lift)}
 	return commitRunIntent(prime, slug, "tender pause: record the pause intent of "+slug, os.Stderr, func() (bool, error) {
 		return shedrun.WritePauseIntent(prime, slug, intent)
 	})
@@ -189,7 +191,7 @@ func PauseIntentEntries(location *lymcwd.Location, slugs []string) error {
 
 // pauseFromIntent pauses slug when its batten record holds a pause intent.
 // It pauses only when the scope has no live entry in the pause record at recordPath.
-// An intent that carries a hold reason holds the run under that reason.
+// An intent that carries a hold reason holds the run under that reason, until what the intent names lifts it.
 func pauseFromIntent(prime *lymcwd.Location, deps tenderengine.Deps, recordPath, slug string) error {
 	status, found, err := pairteardown.ReadBattenRecord(prime, slug)
 	if err != nil {
@@ -205,7 +207,10 @@ func pauseFromIntent(prime *lymcwd.Location, deps tenderengine.Deps, recordPath,
 	if slices.ContainsFunc(record.Live, func(entry pauserecord.Entry) bool { return entry.Scope == slug }) {
 		return nil
 	}
-	_, err = tenderengine.Pause(deps, tenderengine.PauseRequest{Slug: slug, Grace: pauseGrace, HoldReason: status.PauseIntent.HoldReason})
+	_, err = tenderengine.Pause(deps, tenderengine.PauseRequest{
+		Slug: slug, Grace: pauseGrace,
+		HoldReason: status.PauseIntent.HoldReason, HoldLift: pauserecord.HoldLift(status.PauseIntent.HoldLift),
+	})
 	return err
 }
 

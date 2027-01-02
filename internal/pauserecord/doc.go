@@ -12,11 +12,14 @@
 //
 // `BoltHoldCaller` is the `Caller` of the slug entry a machine writes for one of its runs while a Bolt hold stands.
 // Such an entry names no resume, since that machine lifts it once the hold clears.
-// One whose `HoldReason` is set becomes a hold instead, which only a resume naming its slug lifts,
-// and its refusal and held line name that resume as the step after the adopt's hold clears.
+// One whose `HoldReason` is set becomes a hold instead,
+// and its refusal and held line name the resume of its slug as the step after the adopt's hold clears.
 //
-// An entry whose `HoldReason` is set is a hold: the orch holds that one run until a resume naming its slug.
+// An entry whose `HoldReason` is set is a hold of that one run, which the orch sets.
+// It stands until a resume names its slug, or until a board entry it waits for has landed.
 // A resume with no slug leaves it standing, and its refusals and held lines name the reason and that resume.
+// A hold can name what lifts it in `HoldLift`: a board entry that is to land, a step of the operator, or a time.
+// A hold whose entry lacks that key names nothing.
 //
 // An entry whose `LymReason` is set is one lym wrote on its own judgment, which no one chose.
 // Coverage carries that reason only while every live entry covering the slug is such an entry,

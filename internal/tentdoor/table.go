@@ -262,7 +262,9 @@ var orchRows = []Row{
 	}},
 	{Command: "drift defer", roles: orch, Argument: Word},
 
-	{Command: "tender pause", roles: orch, Argument: Word, Flags: []Flag{{Name: "grace", Kind: Word}, {Name: "hold", Kind: Text}, whyFlag}},
+	{Command: "tender pause", roles: orch, Argument: Word, Flags: []Flag{
+		{Name: "grace", Kind: Word}, {Name: "hold", Kind: Text}, {Name: "until", Kind: Word}, {Name: "until-landed", Kind: Word}, {Name: "until-step", Kind: Text}, whyFlag,
+	}},
 	{Command: "tender resume", roles: orch, Argument: Word, Flags: []Flag{whyFlag}},
 	{Command: "tender revive", roles: orch, Argument: Word},
 	{Command: "tender status", roles: orch},

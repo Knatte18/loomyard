@@ -7,6 +7,7 @@ package shedengine
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // State is the status file's lifecycle field.
@@ -187,6 +188,20 @@ type PauseIntent struct {
 	At string `json:"at"`
 	// HoldReason says why the run is held; empty is a plain pause.
 	HoldReason string `json:"hold_reason,omitempty"`
+	// HoldLift names what lifts the hold, zero when it names nothing.
+	// A status file written before the field existed decodes as zero.
+	HoldLift PauseLift `json:"hold_lift,omitzero"`
+}
+
+// PauseLift names what lifts a hold of a run.
+// At most one field is set, and the zero value names nothing.
+type PauseLift struct {
+	// Landed is the slug of the board entry whose landing lifts the hold.
+	Landed string `json:"landed,omitempty"`
+	// Step is the step of the operator the hold waits for.
+	Step string `json:"step,omitempty"`
+	// At is the time the hold waits for.
+	At time.Time `json:"at,omitzero"`
 }
 
 // Takeover is the entry another machine's adopt writes into a run's status file when it takes the run over.

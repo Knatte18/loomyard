@@ -233,11 +233,12 @@ func PausePair(location *lymcwd.Location, slug, reason string) error {
 }
 
 // HoldRun holds the run of slug in the hub location belongs to, with a hold entry whose reason is reason.
+// lift names what lifts the hold.
 // It is for lym holding a run on its own, as `lym tender pause <slug> --hold <reason>` does.
-// A slug whose entry already stands gets the reason.
+// A slug whose entry already stands gets the reason and the lift.
 // An error means no hold entry was written: a later failure is logged and the hold stands,
 // so a caller that retries on an error never holds again a run that was resumed.
-func HoldRun(location *lymcwd.Location, slug, reason string) error {
+func HoldRun(location *lymcwd.Location, slug, reason string, lift pauserecord.HoldLift) error {
 	deps, _, err := HubDeps(location, os.Getenv(agentname.StrandNameEnv))
 	if err != nil {
 		return err
@@ -247,7 +248,7 @@ func HoldRun(location *lymcwd.Location, slug, reason string) error {
 		return err
 	}
 	report, err := tenderengine.Pause(deps, tenderengine.PauseRequest{
-		Slug: slug, Grace: pauseGrace, HoldReason: reason, Owner: intents.Owner, Record: intents.Record,
+		Slug: slug, Grace: pauseGrace, HoldReason: reason, HoldLift: lift, Owner: intents.Owner, Record: intents.Record,
 	})
 	if err != nil && !report.PausedAt.IsZero() {
 		logger.Warn("tendercli: the hold entry stands, but the pause did not finish", "slug", slug, "error", err)

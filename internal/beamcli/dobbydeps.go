@@ -530,8 +530,11 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		RunNotices:    runNotices,
 		Report:        dobbyengine.ReportDeps{Post: handDobbyLine(programs.relay, relayengine.KindReport)},
 		WaitReminders: waitReminderDeps(prime, worktree, geom.Slug, pause.RecordPath, dirs),
-		KnockOff:      knockOffDeps(prime, worktree, geom.Slug, handRunLine(programs.relay, relayengine.KindChase, nil)),
-		Piecer:        dobbyPiecerDeps(worktree, dirs),
+		LiftLandedHold: func(slug, landed string) (bool, error) {
+			return tendercli.LiftLandedHold(prime, slug, landed)
+		},
+		KnockOff: knockOffDeps(prime, worktree, geom.Slug, handRunLine(programs.relay, relayengine.KindChase, nil)),
+		Piecer:   dobbyPiecerDeps(worktree, dirs),
 		LandNotice: func(slug string) (bool, error) {
 			chain, err := settings.taskSettingChain(slug)
 			if err != nil {
