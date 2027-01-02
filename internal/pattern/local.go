@@ -127,9 +127,12 @@ func (e LocalEntry) WithBackgroundEdit(oldText, newText string) (LocalEntry, err
 // It reports false where newText is a part of oldText, since finding newText then shows nothing.
 func (e LocalEntry) HoldsBackgroundEdit(oldText, newText string) bool {
 	// An edit trims the background, so the blanks at an end of newText may be gone from that end of it.
+	// A cut form counts at that end only where oldText stands nowhere outside it.
+	cutStart, cutEnd := strings.TrimLeftFunc(newText, unicode.IsSpace), strings.TrimRightFunc(newText, unicode.IsSpace)
+	first, last := strings.Index(e.Background, oldText), strings.LastIndex(e.Background, oldText)
 	holdsNew := strings.Contains(e.Background, newText) ||
-		strings.HasSuffix(e.Background, strings.TrimRightFunc(newText, unicode.IsSpace)) ||
-		strings.HasPrefix(e.Background, strings.TrimLeftFunc(newText, unicode.IsSpace)) ||
+		strings.HasPrefix(e.Background, cutStart) && first < len(cutStart) ||
+		strings.HasSuffix(e.Background, cutEnd) && (last < 0 || last >= len(e.Background)-len(cutEnd)) ||
 		e.Background == strings.TrimSpace(newText)
 	if !holdsNew || strings.Contains(oldText, newText) {
 		return false

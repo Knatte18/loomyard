@@ -244,6 +244,12 @@ func TestApplyPatternChanges(t *testing.T) {
 			want:    []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- A.\n  - B."}},
 		},
 		{
+			name:    "BackgroundEditBesideALineThatAlreadyReadsSoIsMade",
+			entries: []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- B.\n- C.\n- B."}},
+			changes: []PatternChange{{ID: "PATTERN-a", OldBackground: "\n- B.", NewBackground: "\n\n- B."}},
+			want:    []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- B.\n- C.\n\n- B."}},
+		},
+		{
 			name:    "BackgroundEditOfATextNotHeldIsRefused",
 			entries: []pattern.LocalEntry{held},
 			changes: []PatternChange{{ID: "PATTERN-a", OldBackground: "Gone.", NewBackground: "New."}},

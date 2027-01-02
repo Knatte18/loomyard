@@ -163,6 +163,9 @@ func BackgroundEditRefusal(f BackgroundEditFacts) string {
 	} else {
 		edits = append(edits, f.Edit)
 	}
+	if unmadeBackgroundEdits(f.Background, []BackgroundTextEdit{f.Edit})[f.Edit.Old] {
+		return fmt.Sprintf("the edit of %q brings that old text of %s back, so a repeated landing would make it again; way forward: take more of the text around it into both the old and the new text", f.Edit.Old, f.ID)
+	}
 	unmade, unmadeWithout := unmadeBackgroundEdits(f.Background, edits), unmadeBackgroundEdits(f.Background, f.Declared)
 	if unmade[f.Edit.Old] {
 		return fmt.Sprintf("beside the declared edits of %s, the edit of %q is not left made once, so the landing would go wrong; "+wayApart, f.ID, f.Edit.Old)
@@ -188,20 +191,23 @@ func unmadeBackgroundEdits(background string, edits []BackgroundTextEdit) map[st
 	}
 	for _, e := range edits {
 		// An old text that stands again, outside an edit that keeps it, would be replaced a second time.
-		if !backgroundReadsAs(background, e.New) || (!strings.Contains(e.New, e.Old) && strings.Contains(background, e.Old)) {
+		if !backgroundReadsAs(background, e) || (!strings.Contains(e.New, e.Old) && strings.Contains(background, e.Old)) {
 			unmade[e.Old] = true
 		}
 	}
 	return unmade
 }
 
-// backgroundReadsAs reports whether the trimmed background holds text.
-// The blanks at an end of text may be gone where the trim of the background cut them.
-func backgroundReadsAs(background, text string) bool {
-	return strings.Contains(background, text) ||
-		strings.HasSuffix(background, strings.TrimRightFunc(text, unicode.IsSpace)) ||
-		strings.HasPrefix(background, strings.TrimLeftFunc(text, unicode.IsSpace)) ||
-		background == strings.TrimSpace(text)
+// backgroundReadsAs reports whether the trimmed background holds the new text of e.
+// The blanks at an end of that text may be gone where the trim of the background cut them.
+// Such a cut form counts only where the old text stands nowhere outside it.
+func backgroundReadsAs(background string, e BackgroundTextEdit) bool {
+	cutStart, cutEnd := strings.TrimLeftFunc(e.New, unicode.IsSpace), strings.TrimRightFunc(e.New, unicode.IsSpace)
+	first, last := strings.Index(background, e.Old), strings.LastIndex(background, e.Old)
+	return strings.Contains(background, e.New) ||
+		strings.HasPrefix(background, cutStart) && first < len(cutStart) ||
+		strings.HasSuffix(background, cutEnd) && (last < 0 || last >= len(background)-len(cutEnd)) ||
+		background == strings.TrimSpace(e.New)
 }
 
 // DecisionEntry is one decision of a call: the per-entry flags of a one-entry call, or one object of the --from file.

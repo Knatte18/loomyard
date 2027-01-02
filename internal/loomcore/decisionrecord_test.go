@@ -275,6 +275,10 @@ func TestBackgroundEditRefusal(t *testing.T) {
 			`the background of PATTERN-a holds the old text "One." more than once; ` + wayCopy + ", with enough of the text around it to name one place",
 		},
 		{
+			"EditThatBringsItsOwnOldTextBack", held("aab", edit("ab", "b")),
+			`the edit of "ab" brings that old text of PATTERN-a back, so a repeated landing would make it again; way forward: take more of the text around it into both the old and the new text`,
+		},
+		{
 			"OldTextThatAnEarlierEditWrites", held("One.", edit("Two.", "Three."), edit("One.", "One. Two.")),
 			`the old text "Two." of PATTERN-a stands only in what the declared edit of "One." writes; way forward: declare that edit again, with its old text "One." and the final new text`,
 		},
