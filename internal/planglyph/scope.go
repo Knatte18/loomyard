@@ -250,10 +250,14 @@ func targetReadings(plan *planparser.Plan, cards []planparser.Card) []glyph.Glyp
 // enclosesTargetedMember reports whether the type g holds a member that one of targets names.
 // It reports false in an alphabet that excuses no such type.
 func enclosesTargetedMember(targets []glyph.Glyph, g glyph.Glyph) bool {
-	chain := append(slices.Clone(g.Owner), g.Name)
+	depth := len(g.Owner)
 	return slices.ContainsFunc(targets, func(t glyph.Glyph) bool {
-		return !t.IsSelf() && t.Lang == g.Lang && t.Unit == g.Unit && codeOf(g.Lang).excusesEnclosingType &&
-			len(t.Owner) >= len(chain) && slices.Equal(t.Owner[:len(chain)], chain)
+		if t.Lang != g.Lang || len(t.Owner) <= depth || !codeOf(g.Lang).excusesEnclosingType {
+			return false
+		}
+		enclosing := t
+		enclosing.Owner, enclosing.Name, enclosing.Params = t.Owner[:depth], t.Owner[depth], nil
+		return enclosing.String() == g.String()
 	})
 }
 

@@ -440,6 +440,8 @@ func partitionedRenameOldDetail(oldRef string, candidates []constrainedCandidate
 // The rewrite goes through the plan's own source: in memory for a plan parsed through an overlay, on disk otherwise.
 // results must be the plan's one batched Resolve answer over its full glyph target set,
 // including every Rename pair's Old side; no further Resolve call is made.
+// whole is plan itself, or the plan that plan holds some of the cards of:
+// the Rename pairs of all its cards tell which types are renamed.
 //
 // The handles are those of every card's Create declarations and of every Rename pair whose New side is a handle.
 // A Create declaration's unit and owner come from its handle's body, and its head is taken verbatim.
@@ -450,13 +452,7 @@ func partitionedRenameOldDetail(oldRef string, candidates []constrainedCandidate
 // Its second return reports whether the plan's source was handed a substitution.
 // When it is true, a failure to re-read the plan from that source is a real infrastructure failure,
 // never merely an in-memory plan that was never on disk to begin with.
-func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []quarry.ResolveResult) ([]Finding, bool, error) {
-	return canonicalizeHandles(plan, plan, worktreeRoot, results)
-}
-
-// canonicalizeHandles is CanonicalizeHandles over the cards of plan.
-// The Rename pairs of every card of whole tell which types are renamed.
-func canonicalizeHandles(plan, whole *planparser.Plan, worktreeRoot string, results []quarry.ResolveResult) ([]Finding, bool, error) {
+func CanonicalizeHandles(plan, whole *planparser.Plan, worktreeRoot string, results []quarry.ResolveResult) ([]Finding, bool, error) {
 	if !plan.GlyphLanguage() {
 		return nil, false, nil
 	}

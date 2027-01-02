@@ -123,7 +123,7 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 				t.Fatalf("plan.Dir = %q; want %q", plan.Dir, dir)
 			}
 
-			findings, _, err := CanonicalizeHandles(plan, root, results)
+			findings, _, err := CanonicalizeHandles(plan, plan, root, results)
 			if err != nil {
 				t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 			}
@@ -176,7 +176,7 @@ func TestCanonicalizeHandles_OneDraftTwoCanonicalsRewritesNothing(t *testing.T) 
 	before1 := readCardFile(t, dir, 1, "card1")
 	before2 := readCardFile(t, dir, 2, "card2")
 
-	findings, rewrote, err := CanonicalizeHandles(plan, root, results)
+	findings, rewrote, err := CanonicalizeHandles(plan, plan, root, results)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}
@@ -439,7 +439,7 @@ func TestCanonicalizeHandles_RenameOldUnresolved(t *testing.T) {
 		"**Rename:**\n- `sub#DoesNotExist` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"})
 
 	// No result at all for "sub#DoesNotExist" counts the same as a glyph that never resolves to found.
-	findings, _, err := CanonicalizeHandles(plan, "", nil)
+	findings, _, err := CanonicalizeHandles(plan, plan, "", nil)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}
@@ -473,7 +473,7 @@ func TestCanonicalizeHandles_RenameOldUnresolved(t *testing.T) {
 		dir, plan := writeLanguagePlan(t, "go", []string{
 			"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** one\n\n## Rename mechanic\n"})
 
-		findings, rewrote, err := CanonicalizeHandles(plan, root, results)
+		findings, rewrote, err := CanonicalizeHandles(plan, plan, root, results)
 		if err != nil {
 			t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 		}
@@ -511,7 +511,7 @@ func TestCanonicalizeHandles_RenameOldSelfGlyphNamesTheShapeMistake(t *testing.T
 	// A found self glyph's answer carries a Listing and no Symbols;
 	// only the missing Symbols matter here.
 	results := []quarry.ResolveResult{{Target: "sub/a.go#", Status: quarry.StatusFound}}
-	findings, _, err := CanonicalizeHandles(plan, "", results)
+	findings, _, err := CanonicalizeHandles(plan, plan, "", results)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}
@@ -544,7 +544,7 @@ func TestCanonicalizeHandles_RenameOldAheadCreated(t *testing.T) {
 
 	plan.Ahead = planparser.AheadCreates([]*planparser.Plan{dependency})
 
-	findings, rewrote, err := CanonicalizeHandles(plan, "", nil)
+	findings, rewrote, err := CanonicalizeHandles(plan, plan, "", nil)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}
@@ -571,7 +571,7 @@ func TestCanonicalizeHandles_RenameOldAheadCreated(t *testing.T) {
 
 		plan.Ahead = planparser.AheadCreates([]*planparser.Plan{dependency})
 
-		findings, _, err := CanonicalizeHandles(plan, "", nil)
+		findings, _, err := CanonicalizeHandles(plan, plan, "", nil)
 		if err != nil {
 			t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 		}
@@ -597,7 +597,7 @@ func TestCanonicalizeHandles_OneFailingDeclarationLeavesOthersRewritten(t *testi
 		"**Create:**\n- `plan:sub#Good` -> `func ActualGood() {}`\n\n**Intent:** one\n",
 		"**Create:**\n- `plan:sub#Bad` -> `this is not valid go at all {{{`\n\n**Intent:** two\n"})
 
-	findings, _, err := CanonicalizeHandles(plan, "", nil)
+	findings, _, err := CanonicalizeHandles(plan, plan, "", nil)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}
@@ -628,7 +628,7 @@ func TestCanonicalizeHandles_CanonicalCollisionRewritesNeither(t *testing.T) {
 		"**Create:**\n- `plan:sub#One` -> `func Same() {}`\n\n**Intent:** one\n",
 		"**Create:**\n- `plan:sub#Two` -> `func Same() {}`\n\n**Intent:** two\n"})
 
-	findings, _, err := CanonicalizeHandles(plan, "", nil)
+	findings, _, err := CanonicalizeHandles(plan, plan, "", nil)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}
@@ -655,7 +655,7 @@ func TestCanonicalizeHandles_LanguageNoneNoOp(t *testing.T) {
 	dir := t.TempDir()
 	plan := &planparser.Plan{Dir: dir, Language: "none"}
 
-	findings, _, err := CanonicalizeHandles(plan, "", nil)
+	findings, _, err := CanonicalizeHandles(plan, plan, "", nil)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}

@@ -316,9 +316,10 @@ func csharpExplicitMember(wanted, member glyph.Glyph, symbols []quarry.Symbol) b
 		!csharpSameOwner([]string{wanted.Name}, []string{member.Name}) {
 		return false
 	}
+	nested := member
+	nested.Owner, nested.Name, nested.Params = member.Owner[:depth], member.Owner[depth], nil
+	id := nested.String()
 	return !slices.ContainsFunc(symbols, func(s quarry.Symbol) bool {
-		return s.Kind == quarry.KindType && s.Glyph.Lang == member.Lang && strings.HasPrefix(s.ID, member.Unit+"#") &&
-			csharpSameOwner(s.Glyph.Owner, member.Owner[:depth]) &&
-			csharpSameOwner([]string{s.Glyph.Name}, []string{member.Owner[depth]})
+		return s.Kind == quarry.KindType && s.Glyph.Lang == member.Lang && s.ID == id
 	})
 }

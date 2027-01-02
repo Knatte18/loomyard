@@ -141,7 +141,7 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 		_, plan := writeLanguagePlan(t, "go", []string{
 			"**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n\n**ImpactSummary:** none\n"})
 
-		_, rewrote, err := CanonicalizeHandles(plan, "", nil)
+		_, rewrote, err := CanonicalizeHandles(plan, plan, "", nil)
 		if err != nil {
 			t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 		}
@@ -155,7 +155,7 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 			"**Create:**\n- `plan:sub#Draft` -> `func Actual() {}`\n\n**Intent:** one\n",
 			"**Uses:**\n- `plan:sub#Draft`\n\n**Edit:**\n- `sub/other.go`\n\n**Intent:** two\n\n**ImpactSummary:** none\n"})
 
-		_, rewrote, err := CanonicalizeHandles(plan, "", nil)
+		_, rewrote, err := CanonicalizeHandles(plan, plan, "", nil)
 		if err != nil {
 			t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 		}
@@ -177,7 +177,7 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 
 		before := readCardFile(t, dir, 1, "card1")
 
-		_, rewrote, err := CanonicalizeHandles(plan, "", nil)
+		_, rewrote, err := CanonicalizeHandles(plan, plan, "", nil)
 		if err != nil {
 			t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 		}
@@ -208,7 +208,7 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 			t.Fatalf("overlaid plan Dir = %q; want %q", plan.Dir, onDisk.Dir)
 		}
 
-		_, rewrote, err := CanonicalizeHandles(plan, "", nil)
+		_, rewrote, err := CanonicalizeHandles(plan, plan, "", nil)
 		if err != nil {
 			t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 		}
