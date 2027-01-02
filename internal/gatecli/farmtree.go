@@ -31,6 +31,50 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
+// farmTree is the caller's worktree as a farm attempt sends it.
+type farmTree interface {
+	// Identity returns the worktree's commit and whether it holds uncommitted changes.
+	Identity() (buildvcs.Identity, error)
+	// Excludes returns the patterns of the worktree's `info/exclude` and of its `core.excludesFile`.
+	Excludes() (info, global []string, err error)
+	// KeptHome returns the slash paths of the files that never travel:
+	// those with a secret's name that the worktree's commit lacks and git does not ignore.
+	// A worktreeStaysLocal error says why no farm can run without them.
+	// It says so too for the files of a checked-out submodule, which never travel either.
+	KeptHome() ([]string, error)
+	// Delta returns the worktree as the tree of its commit and the files that differ from it, bar those kept home.
+	// The result is for a farm whose store holds the trees held.
+	// An error leaves the worktree to travel whole.
+	Delta(held []string) (treeDelta, error)
+	// Write writes delta to w: its pack and then a tar stream of its changed files.
+	// For a delta that names no base tree, it writes the worktree's every file as a tar stream, bar those kept home.
+	// It returns the regular files and symlinks the farm's tree then holds, each as it was sent.
+	Write(w io.Writer, delta treeDelta) (sentFiles, error)
+	// Dependencies returns the stream of the dependency cache files of missing, which are of language;
+	// an empty language is the run's own.
+	// This machine's dependency cache of that language holds them, or for Go `go mod download` fetches them into it.
+	Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error)
+	// Data returns what the run sends of the directories outside the worktree its tier lists.
+	// An error says why they cannot be sent, with the way forward.
+	Data() (farmcaller.DataDirs, error)
+	// Toolchain returns this machine's toolchain as it resolves where the run's commands run, which the farm's run must use.
+	Toolchain(ctx context.Context) (farmwire.Toolchain, error)
+}
+
+// treeDelta is the worktree as the tree of its commit and the files that differ.
+// The zero treeDelta sends every file of the worktree instead, bar those kept home.
+type treeDelta struct {
+	// base is the tree of the worktree's commit.
+	base string
+	// pack holds the objects of base that none of the farm's held trees reaches; nil when they reach every one.
+	pack []byte
+	// files holds the files of base, bar those of removed.
+	files sentFiles
+	// changed holds the slash paths of the files to send that differ from base or that base lacks.
+	// removed holds the slash paths of base's files that the worktree lacks.
+	changed, removed []string
+}
+
 // worktreeTree is the farmTree of the git worktree at root.
 type worktreeTree struct {
 	root string
