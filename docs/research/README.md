@@ -74,7 +74,9 @@ A study or a bench names one of these only when it holds new facts that change t
   Outcome: open; a landing beam cannot take its parent's place in the landing queue (proposal 3),
   and the change description still lists changed tests as not run although the landing gate runs them (proposal 5).
 - [hard-stuck-cases](hard-stuck-cases.md) — what stood still for long in December 2026, what hid it, what freed it, and what lym could have noticed by itself.
-  Outcome: open; a hold now names what lifts it, and four choices wait for the operator, first a watch on locks held too long.
+  Outcome: open; a hold now names what lifts it, and a lock held too long is told and shown;
+  ending that lock's holder waits until the notices have proved right.
+  Three other choices wait for the operator, first one line for a cause that stops several runs.
 
 ## bug-hunt — code read for faults no test caught
 

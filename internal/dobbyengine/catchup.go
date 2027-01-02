@@ -16,6 +16,7 @@ var ErrOriginUnreachable = errors.New("dobbyengine: origin is unreachable, so th
 type CatchUpDeps struct {
 	// PullBolt fetches Bolt and replays the local display commits.
 	// An unreachable origin is an error wrapping ErrOriginUnreachable.
+	// It must give up within a bound.
 	PullBolt func() error
 	// Register registers this machine when the registry holds no entry of its id, or checks the entry it holds.
 	// A refusal is returned from CatchUp as given.

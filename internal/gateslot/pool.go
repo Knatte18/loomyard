@@ -332,6 +332,7 @@ func (p *Pool) acquireDrain(ctx context.Context, priority Priority, poll time.Du
 				return nil, err
 			}
 			if acquired {
+				drain.MarkLasting()
 				return drain, nil
 			}
 		}
@@ -408,6 +409,7 @@ func (p *Pool) tryAcquireSlot(number int, h Holder) (heldSlot, bool, error) {
 	if err != nil || !acquired {
 		return heldSlot{}, false, err
 	}
+	fileLock.MarkLasting()
 	h.Started = time.Now()
 	recordPath := p.holderRecordPath(number)
 	data, err := yaml.Marshal(h)

@@ -466,6 +466,7 @@ func holdRedundancyLock() (release func(), err error) {
 			return nil, err
 		}
 	}
+	held.MarkLasting()
 	return func() {
 		if err := held.Release(); err != nil {
 			fmt.Fprintln(os.Stderr, "redundancy: release the machine-wide lock:", err)

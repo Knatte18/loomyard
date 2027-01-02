@@ -499,6 +499,8 @@ func (c *orchCLI) beamUp(opts BeamUpOptions) (report BeamUpReport, err error) {
 	if err != nil {
 		return report, err
 	}
+	// The session's start may wait for a pause to lift or for room on an account.
+	startLock.MarkLasting()
 	defer func() { _ = startLock.Release() }()
 	if err := c.refuseUnderStop(); err != nil {
 		return report, err

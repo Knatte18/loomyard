@@ -296,6 +296,7 @@ func tryLock(path string) (release func(), acquired bool, err error) {
 	if err != nil || !acquired {
 		return nil, false, err
 	}
+	held.MarkLasting()
 	return func() { _ = held.Release() }, true, nil
 }
 

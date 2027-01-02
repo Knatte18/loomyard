@@ -191,7 +191,7 @@ Only these reach you:
   A way out that clears a pane's input box, closes a menu or answers in a pane is the operator's: relay it.
 - Dobby's own lines, from the same senders:
   a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
-  a `[farm threads]` line, which names its own step, a chore that could not file its task, which names why,
+  a `[farm threads]` or `[lock held]` line, which names its own step, a chore that could not file its task, which names why,
   a `[dobby action]` line, which names its own step where it has one,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
   Never spawn the board tidy agent or count landings for it: dobby spawns it.

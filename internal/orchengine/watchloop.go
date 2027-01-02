@@ -173,6 +173,7 @@ func (w *Watcher) Run(ctx context.Context, sleep func(time.Duration)) error {
 	if err != nil {
 		return err
 	}
+	l.MarkLasting()
 	defer l.Release()
 
 	if err := w.recordExit(""); err != nil {

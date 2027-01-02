@@ -758,10 +758,11 @@
 // The login keep: only the dobby wired with Deps.Logins.Accounts, the prime's, runs it.
 // It tells the orch once of each account whose login runs out soon or ran out.
 //
-// The farm thread watch:
+// The farm thread watch: the prime's dobby tells the operator once of each change in the threads farm gate records name.
+// The line goes to Slack while the operator is away and Slack reaches them, else to the orch through Deps.Notice.
 //
-//   - The prime's dobby tells the operator once of each change in the threads a farm names in its gate records.
-//     The line goes to Slack while the operator is away and Slack reaches them, else to the orch through Deps.Notice.
+// The held lock watch: the prime's dobby tells the orch once of each lock below Deps.LockDir held for 10 awake minutes.
+// It leaves out a lock its holder marked as lasting, ends no holder, and tells nothing while the dobby's loop blocks.
 //
 // The description rewrite:
 //

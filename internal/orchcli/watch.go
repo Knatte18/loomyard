@@ -228,6 +228,8 @@ func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool, note lau
 	if err != nil {
 		return asked, err
 	}
+	// The session's start may wait for a pause to lift or for room on an account.
+	startLock.MarkLasting()
 	defer func() { _ = startLock.Release() }()
 	if err := c.refuseUnderStop(); err != nil {
 		return asked, err

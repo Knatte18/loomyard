@@ -94,6 +94,7 @@ func (l *relayLock) retake() bool {
 	if err != nil || !acquired {
 		return false
 	}
+	held.MarkLasting()
 	l.held = held
 	return true
 }
@@ -286,6 +287,7 @@ func takeRelayLock(geom Geometry, deps RelayDeps) (*relayLock, error) {
 	if !acquired {
 		return nil, nil
 	}
+	held.MarkLasting()
 	return &relayLock{path: geom.LockPath, held: held}, nil
 }
 

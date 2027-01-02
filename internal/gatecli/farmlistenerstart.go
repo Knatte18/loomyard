@@ -49,6 +49,8 @@ func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
 	if err != nil {
 		return fmt.Errorf("lock the farm listener's start: %w", err)
 	}
+	// The start may wait for a listener's active runs, which last as long as their tests do.
+	starting.MarkLasting()
 	defer starting.Release()
 	return startFarmListenerUnderStartLock(location, bound)
 }

@@ -150,6 +150,8 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (listen
 	if !locked {
 		return replaceLeave, nil
 	}
+	// The start may wait for a listener's active runs, which last as long as their tests do.
+	starting.MarkLasting()
 	defer starting.Release()
 	// Decided again under the lock, so no listener another start wrote meanwhile is ended on the earlier reading.
 	decision, err = decideListenerReplace(location, cfg, peer, selfexec.LymBinary)

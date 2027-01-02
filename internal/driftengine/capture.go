@@ -119,6 +119,7 @@ func RunCapture(ctx context.Context, req CaptureRequest) (CaptureRecord, error) 
 	if !taken {
 		return CaptureRecord{}, lockHeldRefusal(p.CaptureLock)
 	}
+	held.MarkLasting()
 	defer held.Release()
 
 	head, err := req.Check()
@@ -356,6 +357,7 @@ func CaptureCurrent(ctx context.Context, req CaptureRequest) (CurrentCapture, er
 	if err != nil {
 		return result, err
 	}
+	held.MarkLasting()
 	defer held.Release()
 
 	run.Slot = slot

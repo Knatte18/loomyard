@@ -74,6 +74,7 @@ func RunCompare(ctx context.Context, req CompareRequest) (CompareResult, error) 
 	if !taken {
 		return CompareResult{}, fmt.Errorf("drift: a compare is already running (%s); way forward: wait for it, then run it again", lock.HolderNote(p.CompareMarker))
 	}
+	marker.MarkLasting()
 	defer marker.Release()
 
 	result := CompareResult{Log: logPathFor(p.LogsDir, "compare", req.Now())}

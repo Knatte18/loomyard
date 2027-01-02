@@ -7,7 +7,7 @@ A `[dobby cut-off start]` line names an agent whose start was cut off and whose 
 Where the line names a command to start the agent again, run it unless such an agent already runs.
 A line that says your reply was not delivered means no agent saw it:
 where the agent still needs it, take the step the line names.
-A `[farm threads]` line asks only for the step it names.
+A `[farm threads]` or `[lock held]` line asks only for the step it names.
 A motif run's landing line says its entry is now a Sketch, which runs only once promoted.
 Follow it up yourself: promote it with `lym board promote '{"slug":"<slug>"}'`, with no `depends_on`.
 Its raddle run only splits the record into tasks and reads the board as it stands, so it waits on nothing;

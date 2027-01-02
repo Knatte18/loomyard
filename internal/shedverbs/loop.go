@@ -303,6 +303,7 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 		}
 		return endWithoutEnvelope(loop, loopID, reason)
 	}
+	held.MarkLasting()
 	defer held.Release()
 
 	if refusal := loopStartRefusal(loop); refusal != "" {

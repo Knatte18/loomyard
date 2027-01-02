@@ -24,14 +24,16 @@ import (
 // statusResult is the envelope of `beam status`:
 // the prime's entry, then one per local self-driven beam, one adopt check item per subject the hub holds a record of,
 // and the adopt hold the hub's Bolt records, if there is one.
-// It also carries machine_refused, the refusal that keeps every dobby of this machine from starting, when there is one,
-// and the account block a beam's window draws, absent when no engine keeps accounts.
+// It also carries the refusal that keeps every dobby of this machine from starting, when there is one.
+// The account block is the one a beam's window draws, absent when no engine keeps accounts.
+// The long-held locks are those of the hub meant to be held briefly that have been held for long.
 type statusResult struct {
-	Dobbies        []statusEntry        `json:"dobbies"`
-	Accounts       []string             `json:"accounts,omitempty"`
-	AdoptChecks    []adoptcli.CheckView `json:"adopt_checks,omitempty"`
-	Adopt          *adoptSection        `json:"adopt,omitempty"`
-	MachineRefused string               `json:"machine_refused,omitempty"`
+	Dobbies        []statusEntry              `json:"dobbies"`
+	Accounts       []string                   `json:"accounts,omitempty"`
+	AdoptChecks    []adoptcli.CheckView       `json:"adopt_checks,omitempty"`
+	Adopt          *adoptSection              `json:"adopt,omitempty"`
+	LongHeldLocks  []dobbyengine.LongHeldLock `json:"long_held_locks,omitempty"`
+	MachineRefused string                     `json:"machine_refused,omitempty"`
 }
 
 // statusEntry is one beam's view in `beam status`:
@@ -70,6 +72,8 @@ accounts on this machine.
 The adopt_checks and adopt sections hold the hub's lym adopt check items and adopt
 hold, and machine_refused the refusal that keeps every dobby of this machine from
 starting; each is absent when there is none.
+The long_held_locks section lists each lock meant to be held briefly that a live
+process has held for 10 minutes: who holds it, since when, and who waits.
 It starts nothing, and writes only an empty orch directory and what reading the
 accounts writes.
 
@@ -163,10 +167,27 @@ func dobbyStatus(prime *lymcwd.Location, now time.Time, buildListing bool) (stat
 			result.Adopt = adoptSectionOf(owners.Holds[0], owners.Registry.ReadsAsHere(owners.Holds[0].Machine, here))
 		}
 	}
+	if result.LongHeldLocks, err = readLongHeldLocks(prime, now); err != nil {
+		failures = append(failures, fmt.Errorf("held locks: %w", err))
+	}
 	if err := errors.Join(failures...); err != nil {
 		return result, fmt.Errorf("lym beam status: %w; way forward: fix the cause each names, then run `lym beam status` again", err)
 	}
 	return result, nil
+}
+
+// readLongHeldLocks reads the locks of prime's hub that are held long at now.
+// The sleeps the prime's dobby recorded do not count as held.
+func readLongHeldLocks(prime *lymcwd.Location, now time.Time) ([]dobbyengine.LongHeldLock, error) {
+	geom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
+	if err != nil {
+		return nil, err
+	}
+	record, _, err := dobbyengine.ReadState(geom.StatePath)
+	if err != nil {
+		return nil, fmt.Errorf("read the prime dobby's state record: %w", err)
+	}
+	return dobbyengine.LongHeldLocks(geom.HubRoot, record.Sleeps, now)
 }
 
 // readDobbyView reads the view of the dobby of the worktree named worktree at now.

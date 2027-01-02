@@ -23,6 +23,8 @@ func holdStart(runDir string) (*lock.FileLock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("shuttle: hold the start lock: %w", err)
 	}
+	// A start may wait out a usage limit before its session is ready.
+	held.MarkLasting()
 	return held, nil
 }
 

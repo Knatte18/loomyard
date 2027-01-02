@@ -52,6 +52,7 @@ func DriveVerb(out io.Writer, driveLock DriveLock, run func(release func() error
 		}
 		return code
 	}
+	held.MarkLasting()
 	released := false
 	release := func() error {
 		if released {

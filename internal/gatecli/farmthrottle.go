@@ -168,6 +168,7 @@ func holdThrottleSlot(ctx context.Context, dir string, holds func() bool, every 
 		case err != nil:
 			return nil, fmt.Errorf("take this machine's slot on the throttled farm machine: %w", err)
 		case acquired:
+			held.MarkLasting()
 			return held, nil
 		case !holds():
 			return nil, nil

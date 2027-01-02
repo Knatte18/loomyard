@@ -511,6 +511,7 @@ func (s *Shed) Step(ctx context.Context) (StepResult, error) {
 	if !locked {
 		return StepResult{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, s.LockPath, busyWayForward(s.address(), s.PauseWayForward))
 	}
+	runLock.MarkLasting()
 	defer runLock.Release()
 
 	if err := s.refuseUnderRunLock(); err != nil {

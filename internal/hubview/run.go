@@ -123,6 +123,7 @@ func Run(ctx context.Context, opts Options) error {
 	if !acquired {
 		return ErrRunning
 	}
+	serverLock.MarkLasting()
 	releaseLock := sync.OnceValue(serverLock.Release)
 	defer releaseLock()
 

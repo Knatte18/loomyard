@@ -295,7 +295,10 @@ func boltStands(prime *lymcwd.Location) (bool, error) {
 // Each local change the pull's replay lost or refused is recorded in the hub's event record.
 // BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull.
 // The pull goes through the network gate ctx carries.
+// It gives up with an error after a bounded time, so a lock that stays held does not hold the caller.
 func pullBoltForCatchUp(ctx context.Context, prime *lymcwd.Location) error {
+	ctx, cancel := context.WithTimeout(ctx, dobbyengine.BoltPullBound)
+	defer cancel()
 	stands, err := boltStands(prime)
 	if err != nil || !stands {
 		return err
