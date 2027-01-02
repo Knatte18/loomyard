@@ -252,6 +252,7 @@ const (
 // The parent branch is read under refPrefix, and a parent with no ref under originRefPrefix reads false.
 // The work of a beam's merge task is the merge itself, so its parent holds it only with the task's head as an ancestor.
 // Any other task's work is held once merging it would change no file.
+// It is also held when that was so at the run's own landing commit, whatever later commits of the parent changed.
 func parentHoldsTaskWorkAt(reader *snapshotReader, l, pairLocation *lymcwd.Location, slug, refPrefix string) (bool, error) {
 	origin, found, err := ReadOriginFor(l, slug)
 	if err != nil {
@@ -294,7 +295,11 @@ func parentHoldsTaskWorkAt(reader *snapshotReader, l, pairLocation *lymcwd.Locat
 	if mergeTask {
 		return pair.IsAncestor(taskHead, parentRef)
 	}
-	return pair.HoldsWork(parentRef, taskHead)
+	holds, err := pair.HoldsWork(parentRef, taskHead)
+	if err != nil || holds {
+		return holds, err
+	}
+	return pair.landingHoldsWork(slug, parentRef, taskHead)
 }
 
 // isBeamMergeTask reports whether slug, whose origin record is origin, names a merge task forked from a beam.

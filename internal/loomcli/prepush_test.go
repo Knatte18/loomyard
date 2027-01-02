@@ -226,7 +226,7 @@ func TestPrePushCheckGuard(t *testing.T) {
 			report:      fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryEnded, How: "removed"}}},
 			wantStop:    true,
 			wantCalls:   []string{"reconcile", "landed"},
-			wantNotices: []string{"task: stopped before its push: origin shows the run removed; `lym cleanup --apply` from the prime removes its pair"},
+			wantNotices: []string{"task: stopped before its push: origin shows the run removed; pause the run, then `lym fabric remove task` from the prime removes its pair"},
 		},
 		{
 			name:      "EndedWithUnreadableLanding",
@@ -290,8 +290,8 @@ func TestPrePushCheckGuard(t *testing.T) {
 			wantOwed:  true,
 			wantCalls: []string{"reconcile", "landed", "rescue code records"},
 			wantNotices: []string{
-				"task: origin shows the run removed; `lym cleanup --apply` from the prime removes its pair" + fmt.Sprintf(rescueAlarm, "task", codeRescue.Name),
-				"task: origin shows the run removed; `lym cleanup --apply` from the prime removes its pair" + fmt.Sprintf(rescueAlarm, "task-records", recordsRescue.Name),
+				"task: origin shows the run removed; pause the run, then `lym fabric remove task` from the prime removes its pair" + fmt.Sprintf(rescueAlarm, "task", codeRescue.Name),
+				"task: origin shows the run removed; pause the run, then `lym fabric remove task` from the prime removes its pair" + fmt.Sprintf(rescueAlarm, "task-records", recordsRescue.Name),
 			},
 		},
 		{

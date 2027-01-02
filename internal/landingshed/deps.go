@@ -145,7 +145,8 @@ type Deps struct {
 	// RemoveFollowUp returns the step that settles the run's batten record.
 	// A stopped reason whose way forward names `lym fabric remove` ends in that step instead of the resume.
 	// The removal deletes the task worktree the resume runs in.
-	// An empty answer keeps the resume.
+	// The reason of an ended run has the step added after the removal it names.
+	// An empty answer keeps the resume of a stopped reason and adds nothing to an ended one.
 	//
 	// Nil means no follow-up.
 	RemoveFollowUp func() string

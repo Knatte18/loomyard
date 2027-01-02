@@ -176,7 +176,8 @@ func ledgerRunOf(runs []fabriclayout.LedgerRun, slug string) (fabriclayout.Ledge
 
 // FinalizeEnteredByPair judges by the status of a run's own pair whether its landing is past its Finalize merge.
 // how is the way origin ended the run.
-// A history that names Finalize means entered.
+// A history that names Finalize means entered, even when the parent branch lacks the run's work,
+// so a run that stopped in Finalize without landing counts as entered too.
 // So does a run at Raddle-File when how is EndedDone, since that row ends a raddle run's own entry.
 // askParent is set when neither holds and the run is at Finalize.
 // A run reads as at Finalize both before and after the merge, so only the parent branch tells.

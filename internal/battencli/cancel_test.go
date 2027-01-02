@@ -397,7 +397,7 @@ func TestCancelRun(t *testing.T) {
 		{
 			name:    "EndedDoneWithRecordsRefuses",
 			setup:   func(f *cancelFake) { f.worktreePresent = true; f.report = entry(fabriclayout.EntryEnded) },
-			wantErr: `some-slug was landed by another machine; way forward: run "lym cleanup --apply" from the prime`,
+			wantErr: `some-slug was landed by another machine; way forward: run "lym fabric remove some-slug" from the prime, which removes its pair and no other`,
 			noCalls: append([]string{"TakeMarker"}, destructiveCancelCalls...),
 			marker:  "none",
 		},

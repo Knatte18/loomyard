@@ -730,7 +730,7 @@ func judgeOrigin(slug, rerun string, deps cancelDeps) (endOnly bool, err error) 
 				return false, probeRefusal("the run's records", slug, rerun, err)
 			}
 			if recordsHere {
-				return false, fmt.Errorf("%s was landed by another machine; way forward: run \"lym cleanup --apply\" from the prime, whose reconcile tears it down", slug)
+				return false, fmt.Errorf("%s was landed by another machine; way forward: run \"%s %s\" from the prime, which removes its pair and no other", slug, fabricRemoveCommand, slug)
 			}
 		}
 	}

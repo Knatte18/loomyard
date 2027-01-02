@@ -33,6 +33,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/tendercli"
 )
 
+// fabricRemoveCommand is the removal a way forward names for a run origin ended.
+const fabricRemoveCommand = "lym fabric remove"
+
 // errPushStopped marks a push the pre-push check stopped, with a notice to the orch.
 var errPushStopped = errors.New("loomcli: the push was stopped before it ran")
 
@@ -410,7 +413,7 @@ func (c prePushCheck) stopReason(report fabriclayout.OriginReport) loomcore.Push
 				return loomcore.PushStop{}
 			}
 			return loomcore.PushStop{
-				Reason: fmt.Sprintf("origin shows the run %s; `lym cleanup --apply` from the prime removes its pair", entry.How),
+				Reason: fmt.Sprintf("origin shows the run %s; pause the run, then `%s %s` from the prime removes its pair", entry.How, fabricRemoveCommand, c.slug),
 				Rescue: []string{fabriclayout.RepoCode, fabriclayout.RepoRecords},
 			}
 		case fabriclayout.EntryStopped:

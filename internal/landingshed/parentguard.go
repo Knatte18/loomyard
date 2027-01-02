@@ -21,6 +21,8 @@ type parentGuard struct {
 	sleep func(ctx context.Context, d time.Duration) error
 	// onWaitEnd, when set, is told each stretch of a lock wait as it ends: its landing wait kind and its bounds.
 	onWaitEnd func(kind string, from, to time.Time)
+	// landed, when set, reports whether the run has landed and can finish without the lock.
+	landed func() (bool, error)
 }
 
 // newParentGuard builds a parentGuard from deps' told values.
@@ -47,6 +49,7 @@ func newParentGuard(deps Deps) parentGuard {
 // to be returned as a Stuck with Halt set.
 // A wait the operator's pause ended returns its reason together with parentlock.ErrPaused,
 // so the caller's halt can spend the pause.
+// It returns parentlock.ErrNotNeeded, with the lock not held, once landed reports true.
 // A guard with no lock store takes no lock.
 func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (string, error) {
 	if g.lock.Store == nil {
@@ -60,7 +63,7 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 	var waiting bool
 	var waitStarted time.Time
 	var holderSlug string
-	var pauseFailures logger.Episode
+	var pauseFailures, landedFailures logger.Episode
 	var stretchKind string
 	var stretchStarted time.Time
 	endStretch := func(at time.Time) {
@@ -85,9 +88,10 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 				logger.Warn("landingshed: could not write the parent lock wait record", "cause", err)
 			}
 		},
-		Paused: func() bool { return g.pauseRequested(&pauseFailures) },
-		Sleep:  g.sleep,
-		Front:  front,
+		Paused:    func() bool { return g.pauseRequested(&pauseFailures) },
+		NotNeeded: func() bool { return g.runLanded(&landedFailures) },
+		Sleep:     g.sleep,
+		Front:     front,
 	}
 	_, err = g.lock.Store.Acquire(ctx, g.parentBranch, owner, waiter)
 	if waiting {
@@ -105,6 +109,9 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 	switch {
 	case err == nil:
 		return "", nil
+	case errors.Is(err, parentlock.ErrNotNeeded):
+		logger.Info("landingshed: the run has landed, so it finishes without the parent lock", "producer", producer, "branch", g.parentBranch, "cause", err)
+		return "", parentlock.ErrNotNeeded
 	case errors.Is(err, parentlock.ErrPaused):
 		// An empty holder is a wait whose last attempt found the lock free and another run's turn first.
 		if holderSlug == "" {
@@ -183,4 +190,20 @@ func (g parentGuard) pauseRequested(failures *logger.Episode) bool {
 	}
 	failures.Recover("landingshed: the pause flag reads again during the parent lock wait")
 	return paused
+}
+
+// runLanded reports whether the waiting run has landed and can finish without the lock.
+// A read error counts as not landed, and so does a guard that is told no such read.
+// failures is the episode of the read errors, the same one for every call of one wait.
+func (g parentGuard) runLanded(failures *logger.Episode) bool {
+	if g.landed == nil {
+		return false
+	}
+	landed, err := g.landed()
+	if err != nil {
+		failures.Fail("landingshed: could not read whether the run has landed during the parent lock wait", "cause", err)
+		return false
+	}
+	failures.Recover("landingshed: whether the run has landed reads again during the parent lock wait")
+	return landed
 }

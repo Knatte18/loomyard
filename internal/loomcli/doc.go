@@ -409,7 +409,7 @@
 // A run another machine owns stops the push with no pause, naming `lym adopt <subject>`.
 // The landing's and the pull-request record's pushes stop with no pause on a run origin ended.
 // They stop the same way on a run whose own branch origin moved past, rewound, rewrote or no longer has.
-// The notice of an ended run names `lym cleanup --apply`.
+// The notice of an ended run names `lym fabric remove <slug>`.
 // Any other branch stop pauses the run, naming `lym tender resume <slug>`.
 // The pusher's check stops no push but for another machine's ownership.
 // A run origin ended sends the tips of its branches to rescue branches on origin, named from the branch and the time.

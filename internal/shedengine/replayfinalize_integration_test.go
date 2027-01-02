@@ -58,12 +58,18 @@ func TestReplayFinalizeCheck(t *testing.T) {
 		// prime is the status the prime holds of the run, which the local commit carries.
 		prime *shedengine.Status
 		// taskWork commits work on the pair's task branch that its parent branch lacks.
-		taskWork     bool
-		wantSetAside bool
+		taskWork bool
+		// landedThenChanged lands the task work on the parent branch, which then changes the landed file again.
+		landedThenChanged bool
+		// workAfterLanding commits more work on the task branch once the parent holds the landing.
+		workAfterLanding bool
+		wantSetAside     bool
 	}{
 		{name: "ThePairsSelfRunStatusWithAFinalizeRowKeepsTheCommit", pair: runAt("Land", "Finalize"), prime: runAt("Run-Shed")},
 		{name: "AParentHoldingTheTaskWorkKeepsTheCommitOfARunAtFinalize", pair: runAt("Finalize"), prime: runAt("Run-Shed")},
 		{name: "AParentLackingTheTaskWorkSetsTheCommitAside", pair: runAt("Finalize"), prime: runAt("Run-Shed"), taskWork: true, wantSetAside: true},
+		{name: "AParentThatChangedTheLandedFileLaterKeepsTheCommitOfARunAtFinalize", pair: runAt("Finalize"), prime: runAt("Run-Shed"), taskWork: true, landedThenChanged: true},
+		{name: "ALandingThatLacksLaterTaskWorkSetsTheCommitAside", pair: runAt("Finalize"), prime: runAt("Run-Shed"), taskWork: true, landedThenChanged: true, workAfterLanding: true, wantSetAside: true},
 		{name: "APairAtRaddleFileKeepsTheCommitOfARunOriginShowsDone", pair: runAt("Raddle-File"), prime: runAt("Run-Shed")},
 		{name: "ThePrimesStatusAtTheSlugKeepsTheCommitOfAGonePair", prime: runAt("Land")},
 		{name: "APairStatusThatDoesNotDecodeCountsAsEntered", undecodable: true, prime: runAt("Run-Shed")},
@@ -96,6 +102,13 @@ func TestReplayFinalizeCheck(t *testing.T) {
 				}
 				if tt.taskWork {
 					gitkit.CommitFile(t, h.PairCodeWorktree(endedRun), "feature.txt", "task work\n", "task work")
+				}
+				if tt.landedThenChanged {
+					gitkit.CommitFile(t, h.PrimeWorktree(), "feature.txt", "task work\n", "Land the run\n\n"+fabriclayout.LandingTrailerKey+": "+endedRun)
+					gitkit.CommitFile(t, h.PrimeWorktree(), "feature.txt", "another run's work\n", "another run's work")
+				}
+				if tt.workAfterLanding {
+					gitkit.CommitFile(t, h.PairCodeWorktree(endedRun), "later.txt", "later work\n", "later task work")
 				}
 			}
 			_, statusRel, err := shedrun.TreeRunFileRels(endedRun)

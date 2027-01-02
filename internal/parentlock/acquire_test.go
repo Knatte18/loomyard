@@ -253,6 +253,15 @@ func TestAcquire_WatchThatCannotOpenPollsAndWarnsOnce(t *testing.T) {
 	}
 }
 
+// neededOnce returns a NotNeeded hook that answers false to its first call and true to every later one.
+func neededOnce() func() bool {
+	reads := 0
+	return func() bool {
+		reads++
+		return reads > 1
+	}
+}
+
 func TestAcquire_EndsWaitWithTicketRemoved(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -267,6 +276,7 @@ func TestAcquire_EndsWaitWithTicketRemoved(t *testing.T) {
 		wantErr error
 	}{
 		{"paused", context.Background(), Waiter{Paused: func() bool { return true }}, false, ErrPaused},
+		{"lock no longer needed after the first attempt", context.Background(), Waiter{NotNeeded: neededOnce()}, false, ErrNotNeeded},
 		{"cancelled context", cancelled, Waiter{}, false, context.Canceled},
 		{"unreadable record", context.Background(), Waiter{}, true, ErrUnreadable},
 	} {
@@ -280,7 +290,9 @@ func TestAcquire_EndsWaitWithTicketRemoved(t *testing.T) {
 			}
 		}
 		tc.waiter.Sleep = func(context.Context, time.Duration) error {
-			t.Errorf("%s: slept instead of ending the wait", tc.name)
+			if tc.waiter.NotNeeded == nil {
+				t.Errorf("%s: slept instead of ending the wait", tc.name)
+			}
 			return nil
 		}
 

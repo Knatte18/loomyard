@@ -12,15 +12,16 @@ package landingshed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
@@ -159,6 +160,7 @@ func assembleFinalize(deps Deps, resolver resolver, gate verifyGate) *Finalize {
 //
 // A run whose landing is held first waits, with no lock held, until nothing holds it.
 // The parent lock is taken before anything that moves the parent and released on every way out.
+// A run that another run's batch has landed ends its wait for the lock and finishes without it.
 // It is not held while the fixer or a fix review runs.
 // A release of the lock between its last check and the landing goes unnoticed unless the parent moved.
 // Only the machine that owns the run and its parent lands it;
@@ -323,7 +325,10 @@ func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	needsGitHub, readErr := fz.needsGitHubOnDisk()
 	// The decision under the lock ends the call on a failed read, so the read's error only keeps the owed tips out here.
 	takeOwedLocal := readErr == nil && !needsGitHub
-	tip, lockReason, err := parentMergeTip(ctx, fz.deps, fz.guard, finalizeName, front, takeOwedLocal)
+	tip, lockReason, err := parentMergeTip(ctx, fz.deps, fz.landedAwareGuard(), finalizeName, front, takeOwedLocal)
+	if errors.Is(err, parentlock.ErrNotNeeded) {
+		return nil
+	}
 	// This is the call's first fetch of the parent, so an unreachable origin is waited out from here.
 	if err != nil && shedtransient.Class(err) == shedengine.TransientGitTransport {
 		err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
@@ -355,6 +360,7 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 
 // landUnderLock makes one attempt to land the run under the parent lock.
 // It takes the lock, at the front of the queue when front is set, and releases it on every way out.
+// A run that has landed by the time of any attempt to take the lock finishes its landing without it.
 // A landing that merges on GitHub ends before that merge while the parent branch owes a push.
 // One known to need GitHub before the lock ends without taking it.
 // A run whose queue entry has no outcome leads a batch of the queued runs when one holds more than itself.
@@ -381,7 +387,10 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 
 	// Step 1b2: take the parent lock before anything moves the parent.
 	// A lock whose owner process no longer lives, as a dead Finalize leaves, is taken over.
-	lockReason, err := fz.guard.ensure(ctx, finalizeName, front)
+	lockReason, err := fz.landedAwareGuard().ensure(ctx, finalizeName, front)
+	if errors.Is(err, parentlock.ErrNotNeeded) {
+		return fz.landHeld(ctx, fz.configChangeNotice())
+	}
 	if end := lockEnding(ctx, finalizeName, lockReason, err); end != nil {
 		return end
 	}
@@ -588,85 +597,6 @@ func (fz *Finalize) recordWait(kind string, from, to time.Time) {
 	wait := landingwait.Wait{Kind: kind, From: from.UTC(), To: to.UTC()}
 	if err := landingwait.Append(filepath.Join(fz.deps.RecordsDir, landingwait.FileName), wait); err != nil {
 		logger.Warn("landingshed: could not record a landing wait", "producer", finalizeName, "kind", kind, "cause", err)
-	}
-}
-
-// syncParent probes the opened parent pair and, with a push, brings its local branch level with its upstream;
-// it returns a Stuck reason, or "" when Finalize may go on.
-// Under the push skip, syncParent neither fetches nor fast-forwards.
-// A parent ahead of its upstream by landing tips whose push is owed reads as level, so the landing adds its own on top.
-// Finalize never rewrites the parent:
-// a parent behind its upstream is fast-forwarded in its own pair, to the upstream tip, and no local commit is touched.
-// A parent already holding the task's work, as held reports, is past its parent-side merge and is left as it is.
-func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
-	branch := fz.deps.ParentBranch
-	const resume = `then run "lym loom resume"`
-	if held {
-		return "", nil
-	}
-
-	state, err := parent.MidMerge()
-	if err != nil {
-		return "", fmt.Errorf("landingshed: %s: read the merge state of the parent pair of %q: %w", finalizeName, branch, err)
-	}
-	if state.Kind != fabriclayout.MidMergeNone {
-		return fmt.Sprintf("a merge is in progress in the parent pair of %q; way forward: finish or abort that merge in the parent pair, %s", branch, resume), nil
-	}
-	checkout, dirty, err := parent.CodeDirtyPaths()
-	if err != nil {
-		return "", fmt.Errorf("landingshed: %s: read the dirty paths of the parent pair of %q: %w", finalizeName, branch, err)
-	}
-	if len(dirty) > 0 {
-		return DirtyParentRefusal(checkout, dirty), nil
-	}
-	if fz.deps.PushSkipped {
-		return "", nil
-	}
-
-	tips, err := fz.deps.ReadParentTips(true)
-	if err != nil {
-		err = fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, branch, err)
-		if shedtransient.Class(err) == shedengine.TransientGitTransport {
-			err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
-		}
-		return "", err
-	}
-	switch tips.Relation {
-	case fabriclayout.ParentNoUpstream, fabriclayout.ParentEqual:
-		return "", nil
-	case fabriclayout.ParentAhead:
-		if fz.deps.ParentAheadByOwed != nil {
-			owed, err := fz.deps.ParentAheadByOwed()
-			if err != nil {
-				return "", fmt.Errorf("landingshed: %s: read whether parent branch %q is ahead by owed landings alone: %w", finalizeName, branch, err)
-			}
-			if owed {
-				return "", nil
-			}
-		}
-		return fz.aheadParentReason(parent)
-	case fabriclayout.ParentDiverged:
-		return fz.divergedParentReason(parent, fmt.Sprintf("the local parent branch %q has diverged from its upstream", branch))
-	case fabriclayout.ParentBehind:
-	default:
-		return "", fmt.Errorf("landingshed: %s: unknown relation %q of parent branch %q to its upstream", finalizeName, tips.Relation, branch)
-	}
-
-	result, err := parent.FastForwardPair(fabricengine.SyncOptions{SkipPush: fz.deps.PushSkipped})
-	if err != nil {
-		return "", fmt.Errorf("landingshed: %s: fast-forward the parent pair of %q: %w", finalizeName, branch, err)
-	}
-	switch result.Refusal {
-	case "":
-		return "", nil
-	case fabriclayout.FastForwardDirty:
-		return fmt.Sprintf("the parent pair of %q has uncommitted changes; way forward: commit or stash them in the parent pair, %s", branch, resume), nil
-	case fabriclayout.FastForwardMergeInProgress:
-		return fmt.Sprintf("a merge is in progress in the parent pair of %q; way forward: finish or abort that merge in the parent pair, %s", branch, resume), nil
-	case fabriclayout.FastForwardNotFastForward:
-		return fz.notFastForwardReason(parent)
-	default:
-		return "", fmt.Errorf("landingshed: %s: unknown fast-forward refusal %q for parent branch %q", finalizeName, result.Refusal, branch)
 	}
 }
 

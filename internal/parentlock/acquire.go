@@ -25,12 +25,17 @@ const (
 // ErrPaused is returned when a queue wait ends because the caller reports a pause.
 var ErrPaused = errors.New("parent lock wait paused")
 
+// ErrNotNeeded is returned when a queue wait ends because the caller reports that it no longer needs the lock.
+var ErrNotNeeded = errors.New("parent lock no longer needed")
+
 // Waiter carries the caller's hooks and options for a queue wait; each field is optional.
 type Waiter struct {
 	// OnWait is called once when the wait starts and again whenever the holder changes, so the caller can record the wait.
 	OnWait func(holder Record)
 	// Paused is read before every sleep; a true result ends the wait with a pause error.
 	Paused func() bool
+	// NotNeeded is read before every attempt; a true result ends the wait with ErrNotNeeded, even while the lock is free.
+	NotNeeded func() bool
 	// Sleep replaces the timer wait; it returns the context's error when ctx ends first.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Now replaces the clock the least time between two wakes is measured on.
@@ -54,7 +59,7 @@ func (w Waiter) pacer() pacedwait.Pacer {
 }
 
 // Acquire attempts branch's lock for owner until it is granted, waiting in the queue with no time limit, and returns the granted record.
-// A cancelled context, a pause and an attempt error each return with owner's ticket removed.
+// A cancelled context, a pause, a lock no longer needed and an attempt error each return with owner's ticket removed.
 // It only waits and takes: it never frees another owner's live record.
 func (s *Store) Acquire(ctx context.Context, branch string, owner Owner, w Waiter) (Record, error) {
 	var lastHolder Owner
@@ -65,6 +70,9 @@ func (s *Store) Acquire(ctx context.Context, branch string, owner Owner, w Waite
 		wokeAt := pacer.Now()
 		if err := ctx.Err(); err != nil {
 			return Record{}, s.abandonTicket(branch, owner, err)
+		}
+		if w.NotNeeded != nil && w.NotNeeded() {
+			return Record{}, s.abandonTicket(branch, owner, ErrNotNeeded)
 		}
 		attempt, err := s.tryAcquire(branch, owner, w.Front)
 		if err != nil {

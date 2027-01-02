@@ -5,6 +5,7 @@ package landingshed
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -61,6 +62,8 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		refused bool
 		// landedDuringGate makes a lock holder's batch land the run during the first verify.
 		landedDuringGate bool
+		// landedDuringWait makes the lock holder's batch land the run during the lock wait, and keeps the lock held.
+		landedDuringWait bool
 		// takenDuringGate makes the lock holder's batch take the run in during the first verify, and land without it.
 		takenDuringGate bool
 		// movedDuringGate moves the parent during the first verify.
@@ -84,6 +87,7 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		},
 		{name: "a gate that shows no failed run is no pass", refused: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, true}},
 		{name: "a failure of a run landed during the gate runs no fixer", landedDuringGate: true, gates: []verifytree.Result{failing}, wantLockAtVerify: []bool{false}},
+		{name: "a run landed during its lock wait finishes while another run holds the lock", landedDuringWait: true, gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{false}},
 		{name: "a failure of a run in the holder's batch runs no fixer", takenDuringGate: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, true}},
 		{name: "a crashed gate of a run in the holder's batch halts nothing", takenDuringGate: true, gates: []verifytree.Result{crashed, passing}, wantLockAtVerify: []bool{false, true}},
 		{
@@ -114,8 +118,16 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 				t.Fatalf("take the lock for the other run: %v", err)
 			}
 			fx.fz.guard = newParentGuard(fx.deps)
-			// The other run frees the lock while the run waits for it.
+			var queue *landingqueue.Store
+			sleeps := 0
+			// The other run frees the lock while the run waits for it, unless its batch lands the run.
 			fx.fz.guard.sleep = func(context.Context, time.Duration) error {
+				if sleeps++; tt.landedDuringWait {
+					if sleeps > 1 {
+						return errors.New("the landed run still waits for the parent lock")
+					}
+					return queue.SetOutcome("me", landingqueue.OutcomeLanded, "land1")
+				}
 				if tt.whileWaiting != nil {
 					tt.whileWaiting(&parent, &fx.head)
 				}
@@ -127,8 +139,7 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 				writeVerifyLog(t, fx.gate, `{"error":"the farm on septim takes no run of this hub","ok":false}`+"\n")
 			}
 			scripted := fx.gate.fake.onVerify
-			var queue *landingqueue.Store
-			if tt.landedDuringGate || tt.takenDuringGate || tt.movedDuringGate {
+			if tt.landedDuringGate || tt.landedDuringWait || tt.takenDuringGate || tt.movedDuringGate {
 				queue = &landingqueue.Store{Dir: t.TempDir(), Branch: "main", Alive: func(int, string) bool { return true }}
 				fx.fz.deps.Queue = queue
 				fx.fz.deps.RecordsHead = func() (string, error) { return "records-head", nil }
@@ -171,7 +182,10 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 
 			outcome, ptr := fx.call(t)
 
-			if tt.landedDuringGate {
+			if tt.landedDuringGate || tt.landedDuringWait {
+				if holder, held, err := store.Read("main"); err != nil || !held || !holder.Owner.SameProcess(other) {
+					t.Errorf("parent lock after the call = %+v, %v, %v; want it still held by the other run", holder, held, err)
+				}
 				if outcome != shedengine.Done || len(fx.merger.calls) != 0 || fx.sessionRoles() != "" {
 					t.Errorf("Call() = %q with %d parent-side merge(s) and sessions %q; want Done, no merge and no fixer session",
 						outcome, len(fx.merger.calls), fx.sessionRoles())

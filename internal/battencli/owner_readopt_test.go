@@ -90,7 +90,7 @@ func TestOwnerPreflight_GoneTaskWorktree(t *testing.T) {
 			producer:   battenrecipe.NameRunShed,
 			fake:       fakeReadopt{gone: true, report: fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryEnded, How: "done"}}}},
 			wantCalls:  []string{"gone", "reconcile"},
-			wantErrors: []string{"origin ended", "lym cleanup --apply"},
+			wantErrors: []string{"origin ended", "lym fabric remove " + slug},
 		},
 		{
 			name:       "StoppedRefusesBeforeAdd",

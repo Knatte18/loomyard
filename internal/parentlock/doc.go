@@ -41,7 +41,9 @@
 // A Waiter carries the wait's optional hooks and options.
 // Its Front queues the caller at the front, for a run taking back a lock it freed to work outside it.
 // Runs that queued meanwhile wait behind it.
-// A pause, a cancelled context and an attempt error each return with the caller's ticket removed.
+// Its NotNeeded ends the wait of a caller that no longer needs the lock, which then gets ErrNotNeeded and no lock.
+// It is read at each wake, so a wait behind an unchanged holder ends within one poll delay.
+// Every way out of the wait without the lock removes the caller's ticket.
 // The wait only waits and takes; it never frees another owner's live record.
 // A wait is kept on disk as a Wait record at WaitRecordPath.
 // A held landing is kept as one too, which names what holds it, before the lock is asked for.

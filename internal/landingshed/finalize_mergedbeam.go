@@ -5,10 +5,12 @@ package landingshed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -20,6 +22,7 @@ import (
 // It returns nil, with nothing landed, for a run that is no beam's and for a beam whose work is not there yet.
 // It also returns nil for a beam whose head moved meanwhile.
 // So it does for a merged pull request whose merge the local parent lacks once it is level with its upstream.
+// A beam that another run's batch landed before the lock was taken gives nil too.
 func (fz *Finalize) landMergedBeam(ctx context.Context, front bool) *ending {
 	if fz.deps.PullRequest.BeamRecord == nil {
 		return nil
@@ -33,7 +36,10 @@ func (fz *Finalize) landMergedBeam(ctx context.Context, front bool) *ending {
 		return end
 	}
 
-	lockReason, err := fz.guard.ensure(ctx, finalizeName, front)
+	lockReason, err := fz.landedAwareGuard().ensure(ctx, finalizeName, front)
+	if errors.Is(err, parentlock.ErrNotNeeded) {
+		return nil
+	}
 	if end := lockEnding(ctx, finalizeName, lockReason, err); end != nil {
 		return end
 	}

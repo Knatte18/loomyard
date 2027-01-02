@@ -231,6 +231,22 @@ func (f *Fabric) HoldsWork(base, source string) (bool, error) {
 	return merged == baseTree, nil
 }
 
+// landingHoldsWork reports whether the newest landing of the run slug on ref holds the work of source.
+// Only landings on ref's first-parent history that source lacks count,
+// so an earlier run's landing of the same slug that source already holds does not.
+// A landing that a later commit on ref reverts still counts, so the same source is not landed a second time.
+func (f *Fabric) landingHoldsWork(slug, ref, source string) (bool, error) {
+	commits, err := firstParentLog(f.code, source+".."+ref)
+	if err != nil {
+		return false, fmt.Errorf("fabricengine: find the landing of %s on %s: %w", slug, ref, err)
+	}
+	landing, found := fabriccore.NewestLandingOf(commits, slug)
+	if !found {
+		return false, nil
+	}
+	return f.HoldsWork(landing, source)
+}
+
 // LandingSearch is the answer of a search for a landing commit: the landing Commit, or None saying why there is none.
 type LandingSearch struct {
 	Commit string

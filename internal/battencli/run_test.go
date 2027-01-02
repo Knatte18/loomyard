@@ -155,7 +155,7 @@ func TestRunCmd_ResumeDispositions(t *testing.T) {
 		{
 			name: "reconcile_ended", state: shedengine.StateRunning, wantReconcile: 1,
 			report:     fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: slug, State: fabriclayout.EntryEnded, How: "done"}}},
-			wantErrors: []string{"landed", "lym cleanup --apply", "from the prime"},
+			wantErrors: []string{"landed", "lym fabric remove " + slug, "from the prime"},
 		},
 		{
 			name: "reconcile_stopped", state: shedengine.StateRunning, wantReconcile: 1,

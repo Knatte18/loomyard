@@ -66,7 +66,7 @@ func (c *battenCLI) reconcileResume() error {
 // resumeRefusal turns the verdict on slug's entry into the refusal a resume gets.
 // It returns nil for an active entry, or for one the report does not judge.
 // An ended entry refuses, naming the landing or the removal from the board;
-// "lym cleanup --apply" from the prime is the way forward.
+// the removal of its pair from the prime is the way forward.
 // An entry owned elsewhere refuses, naming its owner and the adopt of its subject that takes it over;
 // the subject is the beam or `root`.
 // A stopped entry refuses, naming the branch that stopped it and its state;
@@ -79,8 +79,8 @@ func resumeRefusal(slug string, report fabriclayout.OriginReport) error {
 		switch entry.State {
 		case fabriclayout.EntryEnded:
 			return fmt.Errorf(
-				"battencli: origin ended %q (%s); run \"lym cleanup --apply\" from the prime, whose hub reconcile tears its pair down, instead of resuming it",
-				slug, endedReason(entry.How),
+				"battencli: origin ended %q (%s), so it is not resumed; way forward: run \"%s %s\" from the prime, which removes its pair and no other",
+				slug, endedReason(entry.How), fabricRemoveCommand, slug,
 			)
 		case fabriclayout.EntryOwnedElsewhere:
 			return ownedElsewhereFor(slug, entry.Owner, entry.AdoptSubject)
@@ -121,7 +121,7 @@ func stoppedRefusal(slug, act, reentry string, entry fabriclayout.EntryOutcome, 
 	return fmt.Errorf("battencli: cannot %s %q: origin reconcile stopped it; %s; %s", act, slug, entry.WayForward, reentry)
 }
 
-// fabricRemoveCommand is the removal a way forward names for a branch that only the removal clears.
+// fabricRemoveCommand is the removal a way forward names for an ended run, or for a branch only the removal clears.
 const fabricRemoveCommand = "lym fabric remove"
 
 // resumeReentry returns the step that ends a resume refusal: the run, run again.

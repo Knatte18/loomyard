@@ -203,7 +203,7 @@ func (fz *Finalize) actOnOutcome(ctx context.Context) (queueAction, *ending) {
 }
 
 // landHeld finishes the landing of a run whose work the parent branch already holds.
-// The caller must hold the parent lock.
+// The caller must hold the parent lock, unless the run's queue entry is landed on a commit the parent holds.
 // It merges nothing, runs no gate and writes no landing commit.
 // notice is queued at Done.
 func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
@@ -294,6 +294,27 @@ func (fz *Finalize) landedOnParent() (bool, error) {
 		return false, err
 	}
 	return fz.deps.IsAncestor(entry.Commit, "refs/heads/"+fz.deps.ParentBranch)
+}
+
+// landedAwareGuard returns the run's parent lock guard, whose wait ends once the run has landed.
+func (fz *Finalize) landedAwareGuard() parentGuard {
+	guard := fz.guard
+	guard.landed = fz.finishesWithoutLock
+	return guard
+}
+
+// finishesWithoutLock reports whether the run has landed and nothing is left that needs the parent lock.
+// A beam with a recorded pull request still needs it, since what becomes of that record is decided under the lock.
+func (fz *Finalize) finishesWithoutLock() (bool, error) {
+	landed, err := fz.landedOnParent()
+	if err != nil || !landed || fz.deps.PullRequest.BeamRecord == nil {
+		return landed, err
+	}
+	_, recorded, err := fz.deps.PullRequest.BeamRecord()
+	if err != nil {
+		return false, fmt.Errorf("landingshed: %s: read the beam landing record: %w", finalizeName, err)
+	}
+	return !recorded, nil
 }
 
 // holdsFixerChange reports whether the run's attempt record holds a fixer change in the current row entry.

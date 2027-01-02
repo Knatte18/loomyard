@@ -77,6 +77,11 @@
 // The run then queues in the parent branch's landing queue for the parent lock.
 // A `lym loom pause --after` naming the row that waits for the lock ends the wait and halts the row,
 // and a resume waits in the queue again.
+// A run that a batch has landed ends its wait and finishes without taking the lock.
+// What is left to do writes only records that have locks of their own.
+// Bound: a member may settle its test packages' cost baselines before the batch's leader settles the batch's,
+// so a baseline the leader then sets afresh may not name the rise it was set under.
+// Bound: a beam with a recorded pull request still waits, as the lock covers the decision about that record.
 //
 // Runs on one parent can land in one batch under one gate run.
 // Before it takes the lock, a run waits up to `landing.batch_wait_min` for such runs that are due at Finalize.
@@ -145,6 +150,7 @@
 // A failure there is a notice to the orchestrator and never holds the landing.
 // A parent that already holds the task's work makes Finalize idempotent:
 // it takes the already-landed path rather than merging again.
+// A parent whose later commits changed what the run landed still counts as holding it, by the run's landing commit.
 // A beam lands with no merge-in and no gate once the local parent holds its merged pull request.
 // That is a pull request GitHub merged into the parent branch with every beam commit.
 // So does a beam with none recorded whose tree equals the parent's upstream tip.

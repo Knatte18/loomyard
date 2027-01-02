@@ -141,11 +141,11 @@ func TestFinalize_LockFreePassStops(t *testing.T) {
 		wantTips []string
 	}{
 		{
-			name: "a run origin ended",
+			name: "a run origin ended names the removal of its own pair",
 			configure: func(d *Deps) {
 				d.Reconcile = reconcileTo(fabriclayout.EntryOutcome{Slug: "me", State: fabriclayout.EntryEnded, How: "removed"})
 			},
-			wantHalt: "origin ended this run",
+			wantHalt: `origin ended this run: its board entry was removed from the board; way forward: pause the run, then run "lym fabric remove me" from the prime`,
 		},
 		{
 			name: "a failed second read, under the lock, of whether the parent is ahead by owed landings alone",

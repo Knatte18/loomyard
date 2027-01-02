@@ -138,11 +138,11 @@ func landingDeps(
 		CommitParentRecords: parentRecordsCommitter(l, seedSlug(l.WorktreeName)),
 		Reconcile:           runReconciler(context.Background(), l, seedSlug(l.WorktreeName)),
 		// RemoveFollowUp names the step that settles the run's batten record.
-		// It is for a stopped reason that sends the operator to remove the pair, and it reads the prime at call time.
+		// It is for a stopped or ended reason that sends the operator to remove the pair, and it reads the prime at call time.
 		RemoveFollowUp: func() string {
 			prime, err := primeOfHub(l)
 			if err != nil {
-				logger.Warn("loomcli: the hub's prime is unreadable, so a stopped reason names no follow-up of the removal", "cause", err)
+				logger.Warn("loomcli: the hub's prime is unreadable, so the reason names no follow-up of the removal", "cause", err)
 				return ""
 			}
 			return pairteardown.FollowUpFor(prime, seedSlug(l.WorktreeName))

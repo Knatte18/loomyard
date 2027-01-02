@@ -63,6 +63,7 @@ func readMergeBefore(deps Deps, producer string) (mergeBefore, error) {
 // When front is set, the read waits for the lock at the front of the queue.
 // A paused lock wait and an unreadable lock record come back as the reason, for a halting Stuck.
 // A paused lock wait's reason comes with parentlock.ErrPaused.
+// A wait that guard ends for a run that has landed returns parentlock.ErrNotNeeded and no tip.
 func parentMergeTip(ctx context.Context, deps Deps, guard parentGuard, producer string, front, takeOwedLocal bool) (string, string, error) {
 	branch := deps.ParentBranch
 	readAheadByOwed := func() (bool, error) {

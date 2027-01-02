@@ -122,10 +122,10 @@ func gateEnding(ctx context.Context, producer, reason string, err error) *ending
 // It returns nil when the run is active, when no reconcile is wired, or when origin was unreachable.
 // An unreachable origin logs one Warn; the run is not judged against it.
 // An ended entry gives a halting Stuck naming the landing or the board removal.
-// Its way forward is the end of the run from the prime.
+// Its way forward is the removal of the run's pair from the prime.
 // A stopped entry gives a Stuck naming the branch, its state and its way forward, then the row's re-entry.
 // Each entry of the report's mutation record is logged at Info.
-// followUp, when non-nil, ends a stopped reason whose way forward names the pair's removal.
+// followUp, when non-nil, ends a reason whose way forward names the pair's removal.
 func reconcileVerdict(ctx context.Context, producer string, reconcile func() (fabriclayout.OriginReport, error), followUp func() string) *ending {
 	if reconcile == nil {
 		return nil
@@ -159,14 +159,14 @@ func reconcileReport(ctx context.Context, producer string, reconcile func() (fab
 // reportVerdict maps the ended and stopped entries of a reached origin's report onto the producer's ending.
 // It returns nil when no entry ended or stopped, including an entry another machine owns, so the producer proceeds.
 // An ended entry gives a halting Stuck naming the landing or the board removal.
-// Its way forward is the end of the run from the prime.
+// Its way forward is the removal of the run's pair from the prime.
 // A stopped entry gives a Stuck naming the branch, its state and its way forward, then the row's re-entry.
-// followUp, when non-nil, ends a stopped reason whose way forward names the pair's removal.
+// followUp, when non-nil, ends a reason whose way forward names the pair's removal.
 func reportVerdict(ctx context.Context, producer string, report fabriclayout.OriginReport, followUp func() string) *ending {
 	for _, entry := range report.Entries {
 		switch entry.State {
 		case fabriclayout.EntryEnded:
-			return halt(ctx, producer, endedReason(entry.How))
+			return halt(ctx, producer, endedReason(entry, followUp))
 		case fabriclayout.EntryStopped:
 			return stuck(ctx, producer, stoppedReason(entry, report.Branches, followUp))
 		}
@@ -174,14 +174,20 @@ func reportVerdict(ctx context.Context, producer string, report fabriclayout.Ori
 	return nil
 }
 
-// endedReason words the Stuck reason for a run whose origin ended, given how it ended.
-// The way forward is the end of the run from the prime.
-func endedReason(how string) string {
+// endedReason words the Stuck reason for the run of entry, which origin ended.
+// The way forward is the removal of the run's pair from the prime, then followUp's text when it returns one.
+func endedReason(entry fabriclayout.EntryOutcome, followUp func() string) string {
 	ended := "its board entry was removed from the board"
-	if how == "done" {
+	if entry.How == "done" {
 		ended = "its landing is done and its board entry is done"
 	}
-	return fmt.Sprintf(`origin ended this run: %s; way forward: pause the run, then run "lym cleanup --apply" from the prime, whose hub reconcile tears this pair down`, ended)
+	reason := fmt.Sprintf("origin ended this run: %s; way forward: pause the run, then run \"%s %s\" from the prime, which removes this pair and no other", ended, fabricRemoveCommand, entry.Slug)
+	if followUp != nil {
+		if text := followUp(); text != "" {
+			reason += "; " + text
+		}
+	}
+	return reason
 }
 
 // stoppedReason words the Stuck reason for a run whose origin judgment stopped.
@@ -201,7 +207,7 @@ func stoppedReason(entry fabriclayout.EntryOutcome, branches []fabriclayout.Bran
 // resumeReentry is the step that ends a stopped reason: the resume in the task worktree.
 const resumeReentry = `then run "lym loom resume" in the task worktree`
 
-// fabricRemoveCommand is the removal a way forward names for a branch that only the removal clears.
+// fabricRemoveCommand is the removal a way forward names for an ended run, or for a branch only the removal clears.
 const fabricRemoveCommand = "lym fabric remove"
 
 // reentryAfter returns the step that ends a stopped reason, given that reason's way forward.
