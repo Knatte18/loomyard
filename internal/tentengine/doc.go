@@ -6,7 +6,7 @@
 // # The start
 //
 // Command builds the `tenter run` start of a program from the folders it may write and the packs to leave out.
-// It first sees to it that the hub's camp is up.
+// It first sees to it that the hub's camp is up and that its policy passes tenter's check.
 // Every failure is a refusal that names its way forward, so the caller stops there.
 // A caller never runs the program outside a tent instead,
 // and a new place that starts a program in a tent calls Command, never tenter.
@@ -26,6 +26,9 @@
 // It then waits for no command outside: while one runs, the camp stays as it is and a later look renews it.
 // So a gate called from a tent after an update of tenter can be refused until the next look of the dobby.
 // Bound: a camp the operator starts by hand after an update is renewed once more.
+// A camp runs on when its policy is changed, also to one that tenter refuses.
+// EnsureCamp and ReadStatus therefore have `tenter show` check the policy, which starts no tent and changes nothing.
+// Command leaves the same packs out of that check as out of the tent.
 // Starts at the same time wait for one another behind a lock, and only the first runs `tenter up`.
 // Nothing stores which camp is the hub's: it is found by the hub's present path each time.
 // After a move the camp of the old path is therefore never used, and the next start makes one for the new path.
@@ -34,7 +37,7 @@
 // A `tenter up` needs a yes to a login and to a command outside the tents.
 // It then fails, since lym gives it no terminal and never passes `--yes`.
 // The operator's command is then named in the error and filed as a `user` note, one per machine.
-// The note is closed once the camp is up, and opened again when a yes is needed anew.
+// The note is closed once the camp is up and its policy passes the check, and opened again when a yes is needed anew.
 // A renewal put off leaves it as it is.
 //
 // # The door
@@ -58,5 +61,10 @@
 // # Bounds
 //
 // Linux only.
-// A camp that runs with a policy changed since is not noticed here: `tenter run` itself then refuses the start.
+// A login or a command outside the tents that was added to the policy of a running camp is not noticed here:
+// `tenter run` itself then refuses the start.
+// The check is made for a tent that starts in the hub's folder,
+// so a policy that does not open the folder of the real start passes it, and `tenter run` then refuses.
+// The check runs without the variables that a camp must not inherit,
+// so it refuses a line that takes one of them, such as CODEX_HOME, with no default, though the start itself has it.
 package tentengine

@@ -16,6 +16,7 @@ type Status struct {
 	// One added to the policy of a running camp is not.
 	Waiting []WaitingYes `json:"waiting"`
 	// Problems says why a tent could not start now, or what could not be read, each with its way forward.
+	// A fault in the policy is listed only while the hub has a camp that runs or has crashed.
 	Problems []string `json:"problems"`
 }
 
@@ -71,6 +72,11 @@ func ReadStatus(ctx context.Context, geometry Geometry) Status {
 	}
 	if step.open() {
 		status.Waiting = append(status.Waiting, WaitingYes{What: "a login the tents use, or a command they may have run outside", Run: upCommand(geometry), In: geometry.HubPath})
+	}
+	if state == campRunning || state == campCrashed {
+		if err := checkPolicy(ctx, tenter, geometry, nil); err != nil {
+			problem(err)
+		}
 	}
 	if state != campRunning {
 		return status

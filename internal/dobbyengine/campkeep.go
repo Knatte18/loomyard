@@ -12,12 +12,12 @@ import (
 const (
 	// campCheckEvery is the time between two looks at the camp.
 	campCheckEvery = time.Minute
-	// campRetryCeiling caps that time while the camp does not come up.
+	// campRetryCeiling caps that time while the keep fails, also over a policy that lets no tent start.
 	campRetryCeiling = 10 * time.Minute
 )
 
 // campKeep is what a dobby remembers of its keep of the camp.
-// The zero value is a camp last seen up.
+// The zero value is a keep that has not failed.
 type campKeep struct {
 	// down is open while the keep fails.
 	down logger.Episode
@@ -41,7 +41,7 @@ func (d *daemon) keepCamp(ctx context.Context, now time.Time) {
 			keep.look = nil
 			if err != nil {
 				keep.delay = min(max(keep.delay*2, campCheckEvery), campRetryCeiling)
-				keep.down.Fail("dobbyengine: the hub's tent camp is not up", "worktree", worktree, "error", err)
+				keep.down.Fail("dobbyengine: the hub's tents cannot start", "worktree", worktree, "error", err)
 			} else {
 				keep.delay = campCheckEvery
 				keep.down.Recover("dobbyengine: the keep of the hub's tent camp works again", "worktree", worktree)

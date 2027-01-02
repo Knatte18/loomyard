@@ -117,6 +117,21 @@ func readTenter(ctx context.Context, tenter, dir string, args ...string) ([]byte
 	return out, nil
 }
 
+// checkPolicy returns nil when tenter accepts the hub's policy for a tent that starts in the hub's folder.
+// The tent it judges is one without the packs in without.
+// The hub must have a camp.
+// A login or a command outside the tents that still needs a yes is no error.
+func checkPolicy(ctx context.Context, tenter string, geometry Geometry, without []string) error {
+	args := []string{"show"}
+	for _, pack := range without {
+		args = append(args, withoutFlag, pack)
+	}
+	if _, err := readTenter(ctx, tenter, geometry.HubPath, args...); err != nil {
+		return fmt.Errorf("a tent cannot start: the hub's policy does not pass tenter's check: %w", err)
+	}
+	return nil
+}
+
 // readCamp returns the camp of the policy in the folder policy and how it stands.
 func readCamp(ctx context.Context, tenter, dir, policy string) (camp, campState, error) {
 	out, err := readTenter(ctx, tenter, dir, "camps", "--json")

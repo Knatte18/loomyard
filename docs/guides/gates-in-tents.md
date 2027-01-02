@@ -30,6 +30,7 @@ The operator turns it on, from a shell outside any lym session.
    - Put commands that run outside a tent in a pack of their own, never in the policy itself or `packs/default.yaml`.
      A gate's tent leaves such a pack out.
 3. Run `tenter up` in the hub's folder, and check the camp with `lym tent status`.
+   Run that check again after each change of the policy: `problems` names a fault in it.
 4. In the hub's prime worktree, name the tiers that cannot run in a tent, and then turn the switch on:
 
    ```sh

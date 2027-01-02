@@ -51,12 +51,18 @@ func TestTheStartOfATentIsBuiltFromWhatTenterLists(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// What `tenter camps --json` of tenter v1.7.0 printed on 2027-01-02, over a camp whose policy names a missing pack.
+	laterCamps, err := os.ReadFile(filepath.Join("testdata", "camps-v1.7.0.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct {
 		name, camps, hub string
 		want             campState
 		wantErr          bool
 	}{
 		{name: "running", camps: recordedCamps, hub: "/home/user/shop-LYMHUB", want: campRunning},
+		{name: "running, as tenter v1.7.0 lists it", camps: string(laterCamps), hub: "/home/user/shop-LYMHUB", want: campRunning},
 		{name: "crashed", camps: recordedCamps, hub: "/home/user/toys-LYMHUB", want: campCrashed},
 		{name: "the camp of the path a hub left is not used", camps: recordedCamps, hub: "/srv/shop-LYMHUB", want: campNone},
 		{name: "no camps", camps: "[]", hub: "/home/user/shop-LYMHUB", want: campNone},

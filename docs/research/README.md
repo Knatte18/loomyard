@@ -109,7 +109,7 @@ what is left of those was found and not filed.
 - [farm](bug-hunt-2027-01/farm.md) — faults in sending gates to a farm, C# first, with four filed in two bug notes, those left unfiled, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [tents](bug-hunt-2027-01/tents.md) — faults in running gates and agents in tents, before the first use in a hub, with three filed as bug notes, which kinds of agent to keep out for now, what was tried without a fault and what was not tried.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `tent-status-hides-policy` is fixed, and the other two filed faults are not yet acted on.
 - [moves-and-actions](bug-hunt-2027-01/moves-and-actions.md) — faults in moving a hub, board actions and stopping a hub, with the four shown filed in three bug notes, what was only read in the code and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 

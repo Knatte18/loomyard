@@ -90,13 +90,40 @@ func TestAHubsProgramsStartInItsCampWhichComesBackWhenItDies(t *testing.T) {
 		t.Errorf("lym tent status = %s; want a running camp, nothing that waits and no agent outside", out)
 	}
 
+	filekit.Write(t, filepath.Join(hub, "_tenter", "packs", "broken.yaml"), "no-such-key: 1\n")
+	for _, broken := range []struct{ packs, want string }{
+		{packs: "packs: [no-such-pack]\n", want: "no-such-pack"},
+		{packs: "packs: [\n", want: "policy.yaml"},
+		{packs: "packs: [broken]\n", want: "no-such-key"},
+	} {
+		filekit.Write(t, policy, plainPolicy+broken.packs)
+		if out := status(t, prime); !strings.Contains(out, `"state":"running"`) || strings.Contains(out, `"problems":[]`) || !strings.Contains(out, broken.want) {
+			t.Errorf("lym tent status with %q in the policy = %s; want a running camp and a problem that holds %q", broken.packs, out, broken.want)
+		}
+		if err := tentengine.EnsureCamp(t.Context(), geometry); err == nil || !strings.Contains(err.Error(), broken.want) {
+			t.Errorf("EnsureCamp() with %q in the policy = %v; want a refusal that holds %q", broken.packs, err, broken.want)
+		}
+	}
+	withoutBroken := start
+	withoutBroken.WithoutPacks = []string{"broken"}
+	if command, err := tentengine.Command(t.Context(), geometry, withoutBroken); err != nil {
+		t.Errorf("Command() without the broken pack = %v; want the start of a tent", err)
+	} else {
+		run := exec.CommandContext(t.Context(), command[0], command[1:]...)
+		run.Dir = prime
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Errorf("%q = %v; want it to run: %s", command, err, out)
+		}
+	}
+
 	if err := proc.KillPID(first); err != nil {
 		t.Fatal(err)
 	}
 	pollkit.WaitFor(t, 20*time.Second, 50*time.Millisecond, "the camp has died", func() bool { return daemonOf(t, hub) == 0 })
-	if out := status(t, prime); !strings.Contains(out, `"state":"crashed"`) {
-		t.Errorf("lym tent status = %s; want a crashed camp", out)
+	if out := status(t, prime); !strings.Contains(out, `"state":"crashed"`) || !strings.Contains(out, "no-such-key") {
+		t.Errorf("lym tent status = %s; want a crashed camp and the fault in its policy", out)
 	}
+	filekit.Write(t, policy, plainPolicy)
 	if err := tentengine.EnsureCamp(t.Context(), geometry); err != nil || daemonOf(t, hub) == 0 {
 		t.Errorf("EnsureCamp() after the camp died = %v; want it started again", err)
 	}

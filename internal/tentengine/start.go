@@ -8,7 +8,7 @@ import (
 	"errors"
 )
 
-// The flags of `tenter run`.
+// The flags of `tenter run`, of which `tenter show` takes withoutFlag too.
 const (
 	writeFlag   = "--write"
 	withoutFlag = "--without"
@@ -29,7 +29,8 @@ type Start struct {
 	Label string
 }
 
-// Command returns the command line that runs start in a tent of the hub, once the hub's camp is up.
+// Command returns the command line that runs start in a tent of the hub.
+// It does so once the hub's camp is up and its policy passes tenter's check.
 // The program starts in the directory the command line is run in, which lies in the hub.
 // On an error there is no tent, and the caller refuses the start with that error, which names its way forward.
 func Command(ctx context.Context, geometry Geometry, start Start) ([]string, error) {
@@ -46,7 +47,7 @@ func Command(ctx context.Context, geometry Geometry, start Start) ([]string, err
 			return nil, errors.New("a tent cannot start: the installed tenter cannot leave a pack out of one tent; way forward: the operator updates tenter to a release whose `tenter run --help` lists " + withoutFlag)
 		}
 	}
-	if err := EnsureCamp(ctx, geometry); err != nil {
+	if err := ensureCampFor(ctx, geometry, start.WithoutPacks); err != nil {
 		return nil, err
 	}
 	return append([]string{tenter}, runArguments(start)...), nil

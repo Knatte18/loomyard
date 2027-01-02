@@ -66,8 +66,9 @@ func statusCmd() *cobra.Command {
 
 Prints the switches of the tent config, how the hub's camp stands on this
 machine, what waits for your yes with the command to run and where, and what
-stops a tent from starting, each with its way forward. The words under asked
-are those of the agents that ask. Writes nothing; any caller may run it.
+stops a tent from starting, each with its way forward. A fault in the policy is
+listed once the hub has a camp. The words under asked are those of the agents
+that ask. Writes nothing; any caller may run it.
 
 Under outside stands each agent that runs outside a tent on this machine, with
 its kind, the name tent.agents takes for it, and why it is outside. An agent

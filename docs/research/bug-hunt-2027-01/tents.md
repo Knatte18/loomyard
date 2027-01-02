@@ -6,7 +6,8 @@ commit: 8f1626b53
 by: hunt-tents, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study. Three bug notes are filed, and no fault that loses work was found.
+  open; `tent-status-hides-policy` is fixed; the other two filed faults are not yet acted on.
+  No fault that loses work was found.
 ```
 
 Nothing found here stands in the way of a first trial with reviewers alone.

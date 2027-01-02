@@ -48,13 +48,20 @@ var paneEnv = []string{"TMUX", "TMUX_PANE"}
 // The end of the input with no line ends it, so a starter that died before it wrote starts nothing.
 const upScript = `read -r go || exit 1; exec "$@"`
 
-// EnsureCamp returns nil once the hub's camp runs, and starts the camp when it is missing or has crashed.
+// EnsureCamp returns nil once the hub's camp runs and its policy lets a tent start.
+// It starts the camp when it is missing or has crashed.
 // It renews a running camp that serves its tents no longer, unless a command runs outside for one of them now.
 // It files the operator's step when tenter needs a yes.
 // It closes that step once the camp is started, is renewed or needs no renewal.
-// A renewal put off leaves the step as it is.
+// A renewal put off and a policy that lets no tent start leave the step as it is.
 // Every error names its way forward.
 func EnsureCamp(ctx context.Context, geometry Geometry) error {
+	return ensureCampFor(ctx, geometry, nil)
+}
+
+// ensureCampFor returns nil once the hub's camp runs and its policy, without the packs in without, lets a tent start.
+// It starts or renews the camp when it has to, and keeps the operator's step in line with that.
+func ensureCampFor(ctx context.Context, geometry Geometry, without []string) error {
 	tenter, err := tenterPath()
 	if err != nil {
 		return err
@@ -73,6 +80,9 @@ func EnsureCamp(ctx context.Context, geometry Geometry) error {
 		err = startCamp(ctx, geometry, tenter, policy)
 	case needsRenewal(geometry, tenter, found):
 		putOff, err = renewCamp(ctx, geometry, tenter, policy)
+	}
+	if err == nil {
+		err = checkPolicy(ctx, tenter, geometry, without)
 	}
 	if err != nil || putOff {
 		return err

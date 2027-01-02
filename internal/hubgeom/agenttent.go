@@ -187,7 +187,7 @@ func (t AgentTents) SettlePair() error {
 	return nil
 }
 
-// Check makes the folders agent writes in and sees to it that the hub's camp is up.
+// Check makes the folders agent writes in and sees to it that the hub's camp is up and its policy passes tenter's check.
 func (t AgentTents) Check(agent shuttleengine.TentAgent) error {
 	if _, err := agentTentFolders(t.location, agent); err != nil {
 		return err
