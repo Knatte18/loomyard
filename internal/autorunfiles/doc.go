@@ -4,6 +4,14 @@
 // Such a file that an agent writes runs outside every confinement the agent ran in, so agents must not place one.
 // The list is the one place lym names these files: a newly found trigger file is one more entry.
 // It never covers code that an editor extension runs by design, such as a linter's config.
-// Nor does it cover a skill, a slash command or an agent definition.
-// Most are plain instructions, but one can carry hooks or commands of its own, and a change to it is not caught.
+//
+// A skill, a slash command or an agent definition is mostly plain instructions, so it counts by its content.
+// It counts when it declares hooks or MCP servers, grants tools or a permission mode, or holds an inline command.
+// Claude Code asks for no approval of such hooks and commands beyond trust in the folder.
+// A definition whose content cannot be judged counts too: a link, a nested repository or a header that does not parse.
+// Codex documents no hooks in an agent file and does not rule them out, so one that declares them counts.
+// Every file in the folder of a skill that counts, or of a skill that is a plugin, counts with it:
+// a hook or an inline command there can run it.
+// A script elsewhere that a landed hook or command names is not caught.
+// Neither is a definition reached through a directory link that landed earlier.
 package autorunfiles

@@ -1,8 +1,17 @@
-// autorunfiles.go holds the list of autorun files and the match of a repository path against it.
+// autorunfiles.go holds the list of autorun files, the match of a repository path against it,
+// and the pick of the autorun files a worktree holds.
 
 package autorunfiles
 
-import "strings"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
 
 // patterns are the autorun files, each a slash-separated path that matches at any depth of a repository.
 // A pattern ending in a slash names a directory and everything beneath it.
@@ -33,7 +42,46 @@ var patterns = []string{
 	".codex/rules/",
 }
 
-// Touched returns the paths among paths that are autorun files, in their order.
+// Present returns the paths among paths that the worktree at root holds as autorun files, in their order.
+// A skill, agent or command file is one when its content, or that of its skill's folder, can start something by itself.
+// Each path is slash-separated and relative to root, and root is absolute.
+func Present(root string, paths []string) ([]string, error) {
+	var present []string
+	for _, path := range paths {
+		listed := isAutorun(path)
+		if !listed && !isDefinition(path) {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read whether %s is in the worktree: %w", path, err)
+		}
+		if !listed {
+			starts, err := definitionStarts(root, path, info.Mode())
+			if err != nil {
+				return nil, fmt.Errorf("read whether %s starts something by itself: %w", path, err)
+			}
+			if !starts {
+				continue
+			}
+		}
+		present = append(present, path)
+	}
+	return present, nil
+}
+
+// isDefinition reports whether the repository-relative path is a definition directory or lies beneath one.
+func isDefinition(path string) bool {
+	segments := strings.Split(path, "/")
+	return slices.ContainsFunc(definitionDirs, func(dir string) bool {
+		return indexRun(segments, strings.Split(dir, "/")) >= 0
+	})
+}
+
+// Touched returns the paths among paths that are autorun files by their path alone, in their order.
 // Each path is slash-separated and relative to a repository's root.
 // Names compare without regard to case, since a case-insensitive filesystem opens `.VSCode/tasks.json` as the file.
 func Touched(paths []string) []string {
@@ -54,7 +102,7 @@ func isAutorun(path string) bool {
 	for _, pattern := range patterns {
 		dir, isDir := strings.CutSuffix(pattern, "/")
 		if isDir {
-			if containsRun(segments, strings.Split(dir, "/")) {
+			if indexRun(segments, strings.Split(dir, "/")) >= 0 {
 				return true
 			}
 			continue
@@ -72,14 +120,14 @@ func endsWith(segments, want []string) bool {
 	return len(segments) >= len(want) && equalFold(segments[len(segments)-len(want):], want)
 }
 
-// containsRun reports whether want appears as consecutive segments of segments.
-func containsRun(segments, want []string) bool {
+// indexRun returns where want first appears as consecutive segments of segments, or -1.
+func indexRun(segments, want []string) int {
 	for start := 0; start+len(want) <= len(segments); start++ {
 		if equalFold(segments[start:start+len(want)], want) {
-			return true
+			return start
 		}
 	}
-	return false
+	return -1
 }
 
 // equalFold reports whether the two segment lists are equal without regard to case.
