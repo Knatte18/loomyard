@@ -6,7 +6,7 @@ findings:
     class: consistency
     location: docs/architecture/overview.md:49
     summary: "Two rewritten sentences say the package map lists the shared infrastructure packages, but shared packages such as internal/fslink, internal/beneath and internal/configreg have no line in it (also docs/architecture/overview.md:3135)"
-    fix: "In docs/architecture/overview.md, make line 49 read `What modules share is a thin layer of infrastructure packages.` and line 3135 read `The user-facing modules sit on a thin layer of shared infrastructure packages.`, dropping the `which the [package map](#status) lists` clause from both, so neither claims the map is complete."
+    fix: "In docs/architecture/overview.md, make line 49 read `What modules share is a thin layer of infrastructure packages.` and line 3135 read `The user-facing modules sit on a thin layer of shared infrastructure packages.`, dropping the `which the [package map] (#status) lists` clause from both, so neither claims the map is complete."
     origin: lens:code-scope
   - id: F2
     severity: NIT

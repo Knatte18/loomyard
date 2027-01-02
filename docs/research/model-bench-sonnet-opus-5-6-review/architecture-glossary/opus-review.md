@@ -7,7 +7,7 @@ findings:
     origin: lens:code-affected-set
     location: docs/architecture/overview.md:49
     summary: "Two rewritten sentences (lines 49 and 3135) say the package map lists the shared infrastructure packages, but the map has no line for several of them, such as internal/clihelp, internal/fslink, internal/stencilstore and internal/configreg."
-    fix: "In docs/architecture/overview.md, reword both sentences so they promise no complete list. Line 49: \"What modules share is a thin layer of infrastructure packages, each described in its own package documentation; the [package map](#status) has a line for many of them.\" Line 3135: \"The user-facing modules sit on a thin layer of shared infrastructure packages, many of which have a line in the [package map](#status).\" Keep one sentence or clause per line, as the file does. No map line needs to be added for this finding."
+    fix: "In docs/architecture/overview.md, reword both sentences so they promise no complete list. Line 49: \"What modules share is a thin layer of infrastructure packages, each described in its own package documentation; the [package map] (#status) has a line for many of them.\" Line 3135: \"The user-facing modules sit on a thin layer of shared infrastructure packages, many of which have a line in the [package map] (#status).\" Keep one sentence or clause per line, as the file does. No map line needs to be added for this finding."
   - id: F2
     severity: LOW
     class: consistency
