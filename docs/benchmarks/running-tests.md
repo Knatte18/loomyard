@@ -27,6 +27,7 @@ The hub declares its tiers in `gate.yaml`, and `lym gate test --tier <n>` runs o
   Finalize runs it over the packages a landing's change reaches.
   Its tests read GitHub through `internal/testkit/githublive`, with the machine's GitHub login where it finds one that GitHub accepts.
   A used-up quota makes a test wait for the reset, or fail with a notice that the gate reports as no verdict.
+  A server error or no answer from GitHub makes a test fail with such a notice too.
 - **`tier5`, the release**: `internal/farmlive`'s tests, which install, update and probe a built `lym` and serve it to a peer.
   The production deploy that signs a release runs it before it installs anything,
   and installs and signs nothing when it fails.

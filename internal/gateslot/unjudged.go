@@ -36,6 +36,9 @@ const (
 	CauseTentRefused UnjudgedCause = "tent refused"
 	// CauseQuotaUsedUp means every failed test of a run met a used-up quota of an outside service, such as GitHub's.
 	CauseQuotaUsedUp UnjudgedCause = "quota used up"
+	// CauseServiceDown means an outside service kept every failed test of a run from a verdict.
+	// At least one of them got a server error or no answer from it, and the others may have met a used-up quota.
+	CauseServiceDown UnjudgedCause = "service down"
 )
 
 // Unjudged is one reason a gate call, or a run of it, judged no code.
@@ -158,6 +161,15 @@ var unjudgedRows = []unjudgedRow{
 		detail: "gate test got no verdict, as an outside service's quota was used up: ",
 		stop:   "tests met a used-up quota of an outside service, which is no fault of the code",
 		advice: "the quota has to reset before that run",
+	},
+	{
+		cause:  CauseServiceDown,
+		prefix: "lym gate test: service down: ",
+		closing: "; an outside service gave every failed test of each a server error, no answer or a used-up quota, so no failed run judged the code; " +
+			"way forward: wait until the service answers this machine again, and for the reset of any quota the line names, then re-run the same command",
+		detail: "gate test got no verdict, as an outside service was down: ",
+		stop:   "tests got a server error or no answer from an outside service, which is no fault of the code",
+		advice: "the service has to answer this machine before that run",
 	},
 }
 

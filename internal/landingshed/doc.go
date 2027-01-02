@@ -236,7 +236,7 @@
 // Sort a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:
 // budget-only failures, a memory pressure stop, a shortage of temporary space, a lost prebuilt binary or a farm fault.
-// A used-up quota of an outside service is one too.
+// A used-up quota of an outside service is one too, and so is such a service that is down.
 //
 // Finalize checks the change after each merge of the parent, lock-free or under the parent lock.
 // It halts one that adds or changes a file that an editor, direnv, Claude Code or Codex runs on its own

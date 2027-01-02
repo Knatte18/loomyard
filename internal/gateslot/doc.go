@@ -289,6 +289,7 @@
 // A call whose build or tier needs a program its shell did not find closes with a line naming the program.
 // So does one whose lint step cannot fetch or build the program it pins, and that line names the step.
 // A call whose every failed test met a used-up quota of an outside service closes with a line naming the tests.
+// So does one whose failed tests got a server error or no answer from such a service.
 // A call in which such runs failed and no failed run judged the code closes with a second line, apart from the runs' own.
 // The reasons a call judges no code, and the words each is reported in, stand in one list of UnjudgedCause values.
 // Unjudged.Line renders the closing line of any of them, and FindUnjudged finds which one a log holds.

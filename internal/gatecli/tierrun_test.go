@@ -1455,9 +1455,12 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 		t.Errorf("unjudgedReasons() = %+v; want %+v, the one that decides the closing line first", got, want)
 	}
 
-	const quotaLog = "--- FAIL: TestHead (0.21s)\n    head_test.go:40: read pull request #2: 403 API rate limit exceeded\n" +
-		"    githublive.go:53: no verdict, quota used up: TestHead: GitHub's quota resets at 08:48; wait\n"
+	const outsideLog = "--- FAIL: TestHead (0.21s)\n    head_test.go:40: read pull request #2: 403 API rate limit exceeded\n" +
+		"    githublive.go:53: no verdict, quota used up: TestHead: GitHub's quota resets at 08:48; wait\n" +
+		"--- FAIL: TestRepo (0.35s)\n    repo_test.go:12: list issues: 502\n" +
+		"    githublive.go:55: no verdict, service down: TestRepo: GitHub answered 502 to GET /issues\n"
 	quotaFailures := []runFailure{{pkg: "m/a", test: "TestHead/Open"}, {pkg: "m/a", test: "TestHead/Closed"}}
+	downFailure := runFailure{pkg: "m/b", test: "TestRepo"}
 	for _, tt := range []struct {
 		name     string
 		failures []runFailure
@@ -1465,19 +1468,25 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 		cutShort []string
 		want     string
 	}{
-		{name: "every failed test met the quota", failures: quotaFailures, want: "TestHead: GitHub's quota resets at 08:48, wait"},
+		{name: "every failed test met the quota", failures: quotaFailures, want: "quota used up: TestHead: GitHub's quota resets at 08:48, wait"},
+		{name: "every failed test met a service that was down", failures: []runFailure{downFailure}, want: "service down: TestRepo: GitHub answered 502 to GET /issues"},
+		{
+			name: "one test met the quota and another a service that was down", failures: append(slices.Clone(quotaFailures), downFailure),
+			want: "service down: TestHead: GitHub's quota resets at 08:48, wait, TestRepo: GitHub answered 502 to GET /issues",
+		},
+		{name: "another test failed beside a service that was down", failures: []runFailure{downFailure, {pkg: "m/b", test: "TestRepoOfFork"}}},
 		{name: "another test failed too", failures: append(slices.Clone(quotaFailures), runFailure{pkg: "m/a", test: "TestHeadOfFork"})},
 		{name: "a package failed outside its tests", failures: append(slices.Clone(quotaFailures), runFailure{pkg: "m/b"})},
 		{name: "the run left a stray file", failures: quotaFailures, stray: "gate test: stray file"},
 		{name: "a test binary ended early", failures: quotaFailures, cutShort: []string{"m/a"}},
 	} {
-		result := tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(quotaLog), failures: tt.failures, strayLine: tt.stray, cutShort: tt.cutShort}
-		named := ""
+		result := tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(outsideLog), failures: tt.failures, strayLine: tt.stray, cutShort: tt.cutShort}
+		got := ""
 		for _, reason := range (&execution{ctx: context.Background()}).unjudgedReasons(tierRun{}, result) {
-			named += reason.Named
+			got += string(reason.Cause) + ": " + reason.Named
 		}
-		if named != tt.want {
-			t.Errorf("unjudgedReasons() when %s names %q; want %q", tt.name, named, tt.want)
+		if got != tt.want {
+			t.Errorf("unjudgedReasons() when %s gives %q; want %q", tt.name, got, tt.want)
 		}
 	}
 

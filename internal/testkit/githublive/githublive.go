@@ -1,10 +1,13 @@
-// Package githublive gives a test its client for real GitHub, and keeps a used-up quota from reading as a failed test.
+// Package githublive gives a test its client for real GitHub.
+// It keeps a used-up quota or a fault at GitHub from reading as a verdict on the code.
 //
 // The client reads with the machine's GitHub login where one is found and GitHub accepts it, and anonymously elsewhere.
 // Every process behind one public address shares GitHub's small quota for anonymous reads.
 // A login has a far larger quota of its own.
 // A test that meets a used-up quota waits for its reset when its time allows.
 // Otherwise it fails with a notice that it gives no verdict, and is never skipped.
+// A test that fails after GitHub answered it with a server error, or did not answer, prints such a notice too.
+// A test that had already failed by then prints none for that fault.
 //
 // Finding the login may start the `gh` program, for a bounded time.
 // Bound: a login `gh` keeps under a configuration directory that XDG_CONFIG_HOME names is not found.
@@ -17,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,7 +32,7 @@ import (
 	"github.com/google/go-github/v75/github"
 
 	"github.com/Knatte18/loomyard/internal/githubclient"
-	"github.com/Knatte18/loomyard/internal/quotanotice"
+	"github.com/Knatte18/loomyard/internal/noverdict"
 )
 
 const (
@@ -49,14 +53,21 @@ const (
 func Client(t *testing.T) (client *github.Client, loggedIn bool) {
 	t.Helper()
 	nameLoginDirectory(t)
-	watch := &quotaWatch{}
+	watch := &answerWatch{failed: t.Failed}
 	client, loggedIn = clientOver(t, watch)
 	t.Cleanup(func() {
-		if reset, spent := watch.spentUntil(); spent && t.Failed() {
-			t.Log(quotanotice.Line(t.Name(), describeQuota(loggedIn, reset)))
+		if !t.Failed() {
+			return
+		}
+		if fault := watch.lastFault(); fault != "" {
+			t.Log(noverdict.Line(noverdict.ServiceDown, t.Name(), fault))
+		} else if reset, spent := watch.spentUntil(); spent {
+			t.Log(noverdict.Line(noverdict.QuotaUsedUp, t.Name(), describeQuota(loggedIn, reset)))
 		}
 	})
 	awaitQuota(t, client, loggedIn)
+	// A fault the setup got past cannot be why the test fails later.
+	watch.forgetFault()
 	return client, loggedIn
 }
 
@@ -77,7 +88,7 @@ func nameLoginDirectory(t *testing.T) {
 
 // clientOver returns a client whose requests go through watch, and whether it reads with a login.
 // A login GitHub refuses counts as none.
-func clientOver(t *testing.T, watch *quotaWatch) (client *github.Client, loggedIn bool) {
+func clientOver(t *testing.T, watch *answerWatch) (client *github.Client, loggedIn bool) {
 	t.Helper()
 	over := &http.Client{Transport: watch}
 	err := githubclient.CheckToken()
@@ -127,7 +138,7 @@ func awaitQuota(t *testing.T, client *github.Client, loggedIn bool) {
 		return
 	}
 	if deadline, bounded := t.Deadline(); bounded && wait+testTime > time.Until(deadline) {
-		t.Fatal(quotanotice.Line(t.Name(), describeQuota(loggedIn, reset)))
+		t.Fatal(noverdict.Line(noverdict.QuotaUsedUp, t.Name(), describeQuota(loggedIn, reset)))
 	}
 	t.Logf("githublive: %s; waiting %s for the reset", describeQuota(loggedIn, reset), wait.Round(time.Second))
 	time.Sleep(wait)
@@ -146,17 +157,84 @@ func describeQuota(loggedIn bool, reset time.Time) string {
 	return fmt.Sprintf("GitHub's quota for %s resets %s", reader, when)
 }
 
-// quotaWatch passes each request on and notes an answer that says a quota is used up.
-// It is safe for concurrent use.
-type quotaWatch struct {
+// answerWatch passes each request on and notes a used-up quota, a server error and a request with no whole answer.
+// It is safe for concurrent use when failed is.
+type answerWatch struct {
+	// failed reports whether the test has failed.
+	failed func() bool
+
 	mu    sync.Mutex
 	spent bool
 	// reset is when the quota resets, zero when the answer did not say.
 	reset time.Time
+	// fault describes the last fault noted, empty when there is none.
+	fault string
 }
 
 // RoundTrip implements http.RoundTripper.
-func (w *quotaWatch) RoundTrip(req *http.Request) (*http.Response, error) {
+func (w *answerWatch) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := w.passOn(req)
+	if err != nil {
+		w.noteNoAnswer(req, err)
+		return nil, err
+	}
+	if githubclient.IsTransient(&github.ErrorResponse{Response: resp}) {
+		w.noteFault(fmt.Sprintf("GitHub answered %d to %s %s", resp.StatusCode, req.Method, req.URL.Path))
+	}
+	resp.Body = &watchedBody{ReadCloser: resp.Body, watch: w, req: req}
+	return resp, nil
+}
+
+// watchedBody is an answer's body that notes on watch a read that breaks off.
+type watchedBody struct {
+	io.ReadCloser
+	watch *answerWatch
+	req   *http.Request
+}
+
+// Read implements io.Reader.
+func (b *watchedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.watch.noteNoAnswer(b.req, err)
+	}
+	return n, err
+}
+
+// noteNoAnswer notes that req got no whole answer for err.
+// An err that a later try would meet again, such as a refused certificate, is none of GitHub's faults and is not noted.
+func (w *answerWatch) noteNoAnswer(req *http.Request, err error) {
+	if githubclient.IsTransient(&url.Error{Op: req.Method, URL: req.URL.String(), Err: err}) {
+		w.noteFault(fmt.Sprintf("GitHub gave no whole answer to %s %s: %v", req.Method, req.URL.Path, err))
+	}
+}
+
+// noteFault notes fault, unless the test has already failed for another reason.
+func (w *answerWatch) noteFault(fault string) {
+	if w.failed() {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.fault = strings.Join(strings.Fields(fault), " ")
+}
+
+// lastFault returns the last fault noted, on one line, and "" when there is none.
+func (w *answerWatch) lastFault() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.fault
+}
+
+// forgetFault drops the fault noted so far.
+func (w *answerWatch) forgetFault() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.fault = ""
+}
+
+// passOn sends req and returns its answer, and notes one that says a quota is used up.
+func (w *answerWatch) passOn(req *http.Request) (*http.Response, error) {
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		return nil, err
@@ -201,7 +279,7 @@ func namesSecondaryLimit(resp *http.Response) (bool, error) {
 }
 
 // spentUntil reports whether an answer said a quota was used up, and when that quota resets.
-func (w *quotaWatch) spentUntil() (reset time.Time, spent bool) {
+func (w *answerWatch) spentUntil() (reset time.Time, spent bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.reset, w.spent

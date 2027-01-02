@@ -446,7 +446,7 @@ func (e *execution) unjudgedReasons(run tierRun, result tierResult) []gateslot.U
 	if result.prebuiltLost && result.record.ExitCode != 0 {
 		reasons = append(reasons, gateslot.Unjudged{Cause: gateslot.CausePrebuiltLost})
 	}
-	reasons = append(reasons, quotaUsedUp(result)...)
+	reasons = append(reasons, outsideServiceFault(result)...)
 	faulted := faultedOnFarm(result) && e.ctx.Err() == nil
 	if faulted && len(result.lackedAgain) > 0 {
 		// The closing line that names the reason is read up to its first semicolon.

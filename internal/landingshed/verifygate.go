@@ -712,6 +712,8 @@ func gateHaltKind(result verifytree.Result) HaltKind {
 		return HaltTentRefused
 	case gateslot.CauseQuotaUsedUp:
 		return HaltQuotaUsedUp
+	case gateslot.CauseServiceDown:
+		return HaltServiceDown
 	}
 	if result.Verdict() == verifytree.VerdictBudgetOnly {
 		return HaltBudgetOnly

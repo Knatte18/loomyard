@@ -34,6 +34,7 @@ func TestGateHaltKind(t *testing.T) {
 		{"MissingToolchain", verifytree.Result{Cause: gateslot.CauseMissingToolchain}, HaltMissingToolchain, false},
 		{"TentRefused", verifytree.Result{Cause: gateslot.CauseTentRefused}, HaltTentRefused, false},
 		{"QuotaUsedUp", verifytree.Result{Cause: gateslot.CauseQuotaUsedUp}, HaltQuotaUsedUp, true},
+		{"ServiceDown", verifytree.Result{Cause: gateslot.CauseServiceDown}, HaltServiceDown, true},
 		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, HaltBudgetOnly, true},
 		{"BudgetOnlyBesideATimeout", verifytree.Result{TimedOut: true, BudgetFindings: "pkg over budget"}, HaltBudgetOnly, true},
 		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "", false},
