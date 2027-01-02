@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -292,9 +293,11 @@ func TestAcquireWriteLockWithin(t *testing.T) {
 				got.Release()
 			}
 			// Each row that keeps its holder keeps it past the grace too.
-			if held, err := lock.HeldPastProbe(lockPath); err != nil || held == tt.wantLocked {
-				t.Errorf("HeldPastProbe() = %v, %v; want %v, nil", held, err, !tt.wantLocked)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				if held, err := lock.HeldPastProbe(lockPath); err != nil || held == tt.wantLocked {
+					t.Errorf("HeldPastProbe() = %v, %v; want %v, nil", held, err, !tt.wantLocked)
+				}
+			})
 		})
 	}
 }

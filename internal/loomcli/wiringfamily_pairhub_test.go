@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -212,14 +213,16 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(c.shedPaths.LockPath), 0o755); err != nil {
 			t.Fatalf("MkdirAll() = %v; want nil", err)
 		}
-		probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
-		if err != nil || !free {
-			t.Fatalf("TryAcquireWriteLock(run lock) = %v, %v; want it taken", free, err)
-		}
-		time.AfterFunc(lock.ProbeGrace/5, func() { _ = probe.Release() })
-		if held, err := deps.RunLockHeld(); held || err != nil {
-			t.Errorf("RunLockHeld() during a passing probe = %v, %v; want false, nil", held, err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
+			if err != nil || !free {
+				t.Fatalf("TryAcquireWriteLock(run lock) = %v, %v; want it taken", free, err)
+			}
+			time.AfterFunc(lock.ProbeGrace/5, func() { _ = probe.Release() })
+			if held, err := deps.RunLockHeld(); held || err != nil {
+				t.Errorf("RunLockHeld() during a passing probe = %v, %v; want false, nil", held, err)
+			}
+		})
 
 		// Every arbiter spawn of the run went to stops already handed to the parent,
 		// and the run halts again at their key.

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
@@ -89,14 +90,16 @@ func TestBattenDriverDeps(t *testing.T) {
 	}
 
 	// A driver that took a passing probe for another driver would leave its stop without a hand-back.
-	probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
-	if err != nil || !free {
-		t.Fatalf("TryAcquireWriteLock(run lock) = %v, %v; want it taken", free, err)
-	}
-	time.AfterFunc(lock.ProbeGrace/5, func() { _ = probe.Release() })
-	if held, err := deps.RunLockHeld(); held || err != nil {
-		t.Errorf("RunLockHeld() during a passing probe = %v, %v; want false, nil", held, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
+		if err != nil || !free {
+			t.Fatalf("TryAcquireWriteLock(run lock) = %v, %v; want it taken", free, err)
+		}
+		time.AfterFunc(lock.ProbeGrace/5, func() { _ = probe.Release() })
+		if held, err := deps.RunLockHeld(); held || err != nil {
+			t.Errorf("RunLockHeld() during a passing probe = %v, %v; want false, nil", held, err)
+		}
+	})
 
 	if leaves := battenLoopSpec(c.location, c.slug).LeavesToDriver; leaves == nil || !leaves(shedengine.TransientBoardClaim) {
 		t.Error("battenLoopSpec() leaves a refused board claim to the loop's re-step; want it left to the driver")
