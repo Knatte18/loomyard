@@ -540,21 +540,16 @@ func (c *loomCLI) loomPreStep(ctx context.Context) (string, error) {
 // loomPreStepUnmarked runs the step bootstrap and returns the refusal kind with the error.
 // The error carries no transient mark yet.
 func (c *loomCLI) loomPreStepUnmarked(ctx context.Context) (string, error) {
-	// The MkdirAll runs before the probe because a fresh worktree does not have the lock's parent directory yet.
-	// internal/lock opens the run lock with O_CREATE but never creates a parent directory itself.
-	// A missing-parent error must stay an error and must not read as "lock free":
-	// that would turn a filesystem fault into a false green light on the check against a second driver.
+	// A fresh worktree does not have the run lock's parent directory yet, and taking the lock never creates it.
 	if err := os.MkdirAll(filepath.Dir(c.shedPaths.LockPath), 0o755); err != nil {
 		return shedverbs.KindBootstrap, err
 	}
 	// Without this early probe, step would seed, commit and bring up reed against a task a live driver owns.
-	probe, runLockFree, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
+	held, err := lock.HeldPastProbe(c.shedPaths.LockPath)
 	if err != nil {
 		return shedverbs.KindBootstrap, err
 	}
-	if runLockFree {
-		_ = probe.Release()
-	} else {
+	if held {
 		// If the status file is unreadable or missing, currentProducer stays empty,
 		// and the refusal names the command with a placeholder for the producer.
 		var currentProducer string

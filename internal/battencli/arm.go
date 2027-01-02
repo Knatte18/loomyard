@@ -663,13 +663,11 @@ func (c *battenCLI) battenPreStepUnmarked(ctx context.Context) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(c.shedPaths.LockPath), 0o755); err != nil {
 		return refused(preStepRunLockProbe, err)
 	}
-	probe, runLockFree, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
+	held, err := lock.HeldPastProbe(c.shedPaths.LockPath)
 	if err != nil {
 		return refused(preStepRunLockProbe, err)
 	}
-	if runLockFree {
-		_ = probe.Release()
-	} else {
+	if held {
 		return refused(preStepRunLockHeld, fmt.Errorf("battencli: another batten run already holds the run lock %q", c.shedPaths.LockPath))
 	}
 
