@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ type CheckRecord struct {
 	Gate string `json:"gate"`
 	// Tiers holds each tier as it ended, in order.
 	Tiers []CheckTier `json:"tiers,omitempty"`
-	// Running is the tier in flight, nil between tiers.
+	// Running is the tier in flight that started last, nil between tiers.
 	Running *int `json:"running,omitempty"`
 	// State is running, green or failed.
 	State   string    `json:"state"`
@@ -132,6 +133,12 @@ type checkDeps struct {
 	RunGate        func(ctx context.Context, log io.Writer, observer gatecli.TierObserver) int
 	Notice         func(line string) error
 	Mark           func(mark checkMark) error
+}
+
+// tierInFlight is a tier of the check that runs, and when it started.
+type tierInFlight struct {
+	tier  int
+	start time.Time
 }
 
 // subjectDir returns the scratch directory of the adopt check of subject, a beam slug or `root`, in the hub at hubPath.
@@ -219,11 +226,20 @@ func runCheck(ctx context.Context, deps checkDeps) (CheckRecord, bool, error) {
 		return finish()
 	}
 
+	// inFlight holds the tiers that run, in the order they started.
+	var inFlight []tierInFlight
+	showNewest := func() {
+		record.Running = nil
+		if len(inFlight) > 0 {
+			newest := inFlight[len(inFlight)-1]
+			record.Running, tierStart = &newest.tier, newest.start
+		}
+		save()
+	}
 	observer := gatecli.TierObserver{
 		Started: func(tier int) {
-			record.Running = &tier
-			tierStart = deps.Now()
-			save()
+			inFlight = append(inFlight, tierInFlight{tier, deps.Now()})
+			showNewest()
 		},
 		Ended: func(ended gateslot.RunRecord) {
 			tier := CheckTier{Tier: ended.Tier, Outcome: checkGreen, Passed: ended.Passed, Failed: ended.Failed, Skipped: ended.Skipped, WallSeconds: ended.WallSec, Failures: ended.Failures, Uncounted: ended.Uncounted}
@@ -231,8 +247,10 @@ func runCheck(ctx context.Context, deps checkDeps) (CheckRecord, bool, error) {
 				tier.Outcome = checkFailed
 			}
 			record.Tiers = append(record.Tiers, tier)
-			record.Running = nil
-			save()
+			if at := slices.IndexFunc(inFlight, func(flying tierInFlight) bool { return flying.tier == ended.Tier }); at >= 0 {
+				inFlight = slices.Delete(inFlight, at, at+1)
+			}
+			showNewest()
 			post(tierNotice(deps.Subject, tier, logPath))
 		},
 	}

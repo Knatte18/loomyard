@@ -342,6 +342,9 @@ func TestRunCheck(t *testing.T) {
 		var found bool
 		f.deps.RunGate = func(_ context.Context, _ io.Writer, observer gatecli.TierObserver) int {
 			observer.Started(3)
+			// A tier that ran beside it and ended first leaves it in flight.
+			observer.Started(4)
+			observer.Ended(passedTier(4, 1, 0))
 			seen, found, _ = ReadCheck(f.recordPath())
 			observer.Ended(passedTier(3, 1, 0))
 			return 0
