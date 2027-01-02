@@ -73,6 +73,8 @@ type socketHolder struct {
 	routed map[string]Geometry
 	// noticed holds the keys of the notice episodes that have mailed their notice.
 	noticed map[string]bool
+	// hintTurns holds, per hub path, the lock of whoever writes a hint into the hub's inbox.
+	hintTurns map[string]*sync.Mutex
 	// upkeepRunning, upkeepWanted and resyncWanted schedule the one goroutine that reads the live hubs and pays owed hints.
 	upkeepRunning bool
 	upkeepWanted  bool
@@ -84,16 +86,17 @@ type socketHolder struct {
 // newSocketHolder returns a holder over the seams.
 func newSocketHolder(geom Geometry, dial Dialer, liveHubs LiveHubs, mailbox Mailbox, slack SlackClient, clock Clock) *socketHolder {
 	return &socketHolder{
-		geom:     geom,
-		dial:     dial,
-		liveHubs: liveHubs,
-		mailbox:  mailbox,
-		slack:    slack,
-		clock:    clock,
-		write:    writeHint,
-		owed:     map[string]Geometry{},
-		routed:   map[string]Geometry{},
-		noticed:  map[string]bool{},
+		geom:      geom,
+		dial:      dial,
+		liveHubs:  liveHubs,
+		mailbox:   mailbox,
+		slack:     slack,
+		clock:     clock,
+		write:     writeHint,
+		owed:      map[string]Geometry{},
+		routed:    map[string]Geometry{},
+		noticed:   map[string]bool{},
+		hintTurns: map[string]*sync.Mutex{},
 
 		lastBridgeResync: map[string]time.Time{},
 	}
@@ -419,23 +422,42 @@ func (h *socketHolder) oweStalled(envelopeID string) {
 }
 
 // hint writes the named hint into the hub's inbox.
-// A hub whose write fails is owed a resync hint.
+// A hub whose write fails is owed a resync hint,
+// and the first failed write since one stood mails a notice.
 func (h *socketHolder) hint(geom Geometry, name string) {
-	if err := h.write(geom, name); err != nil {
-		h.hintFailed(geom, err)
-		h.mu.Lock()
-		h.owed[geom.HubPath] = geom
-		h.mu.Unlock()
+	opened, err := h.writeInEpisode(geom, name)
+	if err == nil {
 		return
 	}
-	h.endNotice(hintNoticeKey(geom))
+	if opened {
+		h.mailNotice(h.ctx, hintNoticeKey(geom), fmt.Sprintf(
+			"could not write a wake hint into the inbox %s: %v; the hub's relay reads its channels late until a write stands",
+			geom.InboxDir, err))
+	}
+	h.mu.Lock()
+	h.owed[geom.HubPath] = geom
+	h.mu.Unlock()
 }
 
-// hintFailed mails the notice for a hint the hub's inbox refused.
-func (h *socketHolder) hintFailed(geom Geometry, err error) {
-	h.notice(h.ctx, hintNoticeKey(geom), fmt.Sprintf(
-		"could not write a wake hint into the inbox %s: %v; the hub's relay reads its channels late until a write stands",
-		geom.InboxDir, err))
+// writeInEpisode writes the named hint into the hub's inbox.
+// A write that stands ends the hub's notice episode,
+// and opened reports that a failed write opened one, whose notice the caller then mails.
+func (h *socketHolder) writeInEpisode(geom Geometry, name string) (opened bool, err error) {
+	h.mu.Lock()
+	turn := h.hintTurns[geom.HubPath]
+	if turn == nil {
+		turn = &sync.Mutex{}
+		h.hintTurns[geom.HubPath] = turn
+	}
+	h.mu.Unlock()
+	// Without the turn, a write that stood could end the episode a later failed write has opened or counts on.
+	turn.Lock()
+	defer turn.Unlock()
+	if err := h.write(geom, name); err != nil {
+		return h.openNotice(hintNoticeKey(geom)), err
+	}
+	h.endNotice(hintNoticeKey(geom))
+	return false, nil
 }
 
 // hintNoticeKey names the notice episode of a hub's failing hint writes.
@@ -548,28 +570,32 @@ func (h *socketHolder) payOwed() {
 		h.mu.Lock()
 		delete(h.owed, geom.HubPath)
 		h.mu.Unlock()
-		if err := h.write(geom, resyncHint); err != nil {
-			h.hintFailed(geom, err)
-			h.mu.Lock()
-			h.owed[geom.HubPath] = geom
-			h.mu.Unlock()
-			continue
-		}
-		h.endNotice(hintNoticeKey(geom))
+		h.hint(geom, resyncHint)
 	}
 }
 
 // notice mails the holder hub's orch a `[slack relay]` notice carrying line, at most once per episode of key.
 // The notice is also posted to the hub's prime channel, if its channel map holds that channel open.
 func (h *socketHolder) notice(ctx context.Context, key, line string) {
+	if h.openNotice(key) {
+		h.mailNotice(ctx, key, line)
+	}
+}
+
+// openNotice opens the episode of the notice key and reports whether none was open.
+func (h *socketHolder) openNotice(key string) bool {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.noticed[key] {
-		h.mu.Unlock()
-		return
+		return false
 	}
 	h.noticed[key] = true
-	h.mu.Unlock()
+	return true
+}
 
+// mailNotice mails the holder hub's orch a `[slack relay]` notice carrying line, and posts it to the hub's prime channel.
+// A notice that is not mailed ends the episode of key.
+func (h *socketHolder) mailNotice(ctx context.Context, key, line string) {
 	receiver, err := orchName(h.geom.Shortname, "")
 	if err != nil {
 		logger.Warn("slackengine: could not name the orch to notify", "error", err)

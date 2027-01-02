@@ -321,13 +321,18 @@ func TestSocketHolder(t *testing.T) {
 			t.Errorf("notices across three failures = %d; want 1 for the episode", got)
 		}
 
+		// The write that ends the episode is in the inbox and has not returned when the next one fails.
 		writer.failFor(r.b, nil)
+		release := writer.blockFor(t, r.b)
 		r.clock.awaitWait(t, pingInterval)
 		r.clock.Advance(pingInterval)
 		awaitHint(t, r.b, slackengine.ResyncHint)
 
 		writer.failFor(r.b, diskFull)
-		socket.sendEventAndAwaitAck(eventsEnvelope("e4", "CB", "10.4"))
+		socket.send(eventsEnvelope("e4", "CB", "10.4"))
+		socket.sendEventAndAwaitAck(eventsEnvelope("e5", "CA", "10.5"))
+		socket.sendEventAndAwaitAck(eventsEnvelope("e6", "CA", "10.6"))
+		release()
 		r.awaitNotices(2)
 	})
 
