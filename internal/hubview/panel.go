@@ -71,6 +71,7 @@ func panels() map[string]Panel {
 		runHaltsPanelName:   runHaltsPanel{},
 		runRecordsPanelName: runRecordsPanel{},
 		boardPanelName:      boardPanel{},
+		profilesPanelName:   profilesPanel{},
 		settingsPanelName:   settingsPanel{},
 	}
 }

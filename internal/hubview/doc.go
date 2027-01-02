@@ -49,6 +49,11 @@
 // It writes a key through the action table.
 // A key whose module does not mark it as writable there is shown only.
 //
+// The Profiles layout's profiles panel is one table of the page hub's run profiles, a row each, and changes none of them.
+// A cell says in plain words what the profile sets for one recipe.
+// A review setting or darn outcome the profile leaves out shows as the hub's own.
+// Below the table stand the hub's rules for choosing a profile, rendered from the text that holds them.
+//
 // Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
 // Each run count links to the run list filtered to its state.
 // It also shows the account windows and the inbox count.

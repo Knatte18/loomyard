@@ -1,0 +1,37 @@
+{{- define "profile-row" -}}
+<tr><th>{{.Name}}</th>
+{{- range .Cells}}
+<td>{{if .Default}}<span class="tag">default</span>{{end}}
+{{- range .Lines}}<div>{{.}}</div>{{end}}
+{{- with .Cause}}<div class="cause">{{.}}</div>{{end}}</td>
+{{- end}}</tr>
+{{- end -}}
+<div class="profiles">
+{{- with .Cause}}
+<p class="cause">The table cannot be shown: {{.}}</p>
+{{- else}}
+<p class="quiet">A review round is one pass where another agent reads the work and what it finds is fixed.
+Extra checkers read the code beside the reviewer, each looking for one kind of fault.</p>
+<table>
+<tr><th>Profile</th>{{range .Recipes}}<th>{{.}}</th>{{end}}</tr>
+{{- range .Common}}
+{{template "profile-row" .}}
+{{- end}}
+{{- if .DarnOnly}}
+<tr class="group"><th colspan="{{.Span}}">For darn tasks only</th></tr>
+{{- range .DarnOnly}}
+{{template "profile-row" .}}
+{{- end}}
+{{- end}}
+</table>
+<p class="quiet">A task that names no profile takes the one marked default.
+A task whose design is already discussed takes {{.Discussed}} instead, where {{.Discussed}} covers it.</p>
+{{- end}}
+<h3>When to choose each profile</h3>
+{{- with .RulesCause}}
+<p class="cause">The rules cannot be read: {{.}}</p>
+{{- end}}
+<div class="markdown">
+{{.Rules}}
+</div>
+</div>

@@ -837,3 +837,25 @@ button.current::before {
   padding: 8px;
   overflow: auto;
 }
+
+.profiles table {
+  border-collapse: collapse;
+}
+
+.profiles th,
+.profiles td {
+  padding: 4px 16px 4px 0;
+  border-bottom: 1px solid #30363d;
+  text-align: left;
+  vertical-align: top;
+}
+
+.profiles .group th {
+  padding-top: 16px;
+  color: #8b949e;
+}
+
+.profiles .markdown {
+  margin: 0;
+  padding: 0;
+}

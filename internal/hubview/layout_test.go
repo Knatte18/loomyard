@@ -33,7 +33,7 @@ func TestValidateLayouts(t *testing.T) {
 				t.Errorf("validateLayout(%s) error = %v; want nil", layout.Name, err)
 			}
 		}
-		if want := []string{"now", "runs", "board", "hubs", "settings"}; !slices.Equal(segments, want) {
+		if want := []string{"now", "runs", "board", "hubs", "profiles", "settings"}; !slices.Equal(segments, want) {
 			t.Errorf("LoadConfig() layout segments = %v; want %v", segments, want)
 		}
 	})
@@ -49,7 +49,7 @@ func TestValidateLayouts(t *testing.T) {
 		want string
 	}{
 		{"BelowSmallestSize", viewconfig.Tile{Panel: "hubs", Width: 3, Height: 2}, "width of at least 4"},
-		{"UnknownPanel", viewconfig.Tile{Panel: "nope", Width: 4, Height: 2}, "one of: board, farm, gate-runs, hubs, inbox, run-halts, run-records, run-rows, runs, settings"},
+		{"UnknownPanel", viewconfig.Tile{Panel: "nope", Width: 4, Height: 2}, "one of: board, farm, gate-runs, hubs, inbox, profiles, run-halts, run-records, run-rows, runs, settings"},
 		{"RemovedPanel", viewconfig.Tile{Panel: "cost-live", Width: 4, Height: 3}, "names a panel that is gone from the hub view"},
 		{"PastTheLastColumn", viewconfig.Tile{Panel: "hubs", Col: 10, Width: 4, Height: 2}, "12 columns"},
 		{"ColumnAtTheIntegerMaximum", viewconfig.Tile{Panel: "hubs", Col: math.MaxInt, Width: 4, Height: 2}, "12 columns"},

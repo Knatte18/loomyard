@@ -79,7 +79,7 @@ That script can still read every panel and carry it off by navigating the page, 
 ## Layouts
 
 The layouts are the hub-wide `view.layouts` config, changed with `lym config view` from the prime.
-A hub with no file of its own gets the shipped layouts: `Now`, `Runs`, `Board`, `Hubs` and `Settings`.
+A hub with no file of its own gets the shipped layouts: `Now`, `Runs`, `Board`, `Hubs`, `Profiles` and `Settings`.
 A hub with its own file keeps its own list, so it adds a layout it lacks itself.
 
 A layout has a `name` and `tiles`.
@@ -133,6 +133,7 @@ A small tile shows less of its panel.
 | `run-halts` | 4×2 | the selected run's halts, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records, each opening as a page |
 | `board` | 6×4 | the hub's [board](#board) as one table, which also [writes it](#board-writes) |
+| `profiles` | 8×4 | what each of the hub's run profiles does in a `darn`, `motif`, `arras` and `tapestry` run, and when to choose it |
 | `settings` | 6×4 | the hub's [settings](#settings) by config module |
 
 A run another machine owns is read from its pushed records, as this machine last fetched them,
