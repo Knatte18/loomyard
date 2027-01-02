@@ -182,6 +182,8 @@ func markFarmSkips(skips []toolSkip) []toolSkip {
 // and the farm lease is already released.
 // It prints a line naming every moved test, and returns result as the run here leaves it.
 func (e *execution) runSkippedHere(run, skipped tierRun, missed []toolSkip, result tierResult) tierResult {
+	// Everything before this passed, so space that was short then says nothing of the tests that run now.
+	e.restartTempReadings()
 	label := runLabel(run)
 	line := fmt.Sprintf("gate test: %s skipped %s on the farm machine %s; running only those tests on this machine: %s",
 		label, describeToolSkips(missed), result.record.Host, nameToolSkips(missed))

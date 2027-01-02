@@ -356,6 +356,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	defer release()
 
 	wait.held = e.slotNow()
+	e.restartTempReadings()
 	if e.request.phase != nil {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}

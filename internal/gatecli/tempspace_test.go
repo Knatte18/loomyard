@@ -28,6 +28,8 @@ func TestARunThatFailsShortOfTempSpaceJudgesNoCodeAndNamesTheSpace(t *testing.T)
 		before, after tempSpace
 		record        gateslot.RunRecord
 		budgetOnly    bool
+		// failedHere says a run on another machine passed there and failed in the part that ran on this one.
+		failedHere bool
 		// failedBuild, when set, is the outcome of a build that failed in place of the run.
 		failedBuild *buildOutcome
 		want        []gateslot.Unjudged
@@ -42,6 +44,7 @@ func TestARunThatFailsShortOfTempSpaceJudgesNoCodeAndNamesTheSpace(t *testing.T)
 			failedBuild: &buildOutcome{exit: 127, unjudged: []gateslot.Unjudged{lacked}}, want: append([]gateslot.Unjudged{lacked}, named...)},
 		{name: "APassingRun", before: short, after: short, record: gateslot.RunRecord{Tier: 1}},
 		{name: "ARunOnAnotherMachine", before: short, after: short, record: gateslot.RunRecord{Tier: 1, ExitCode: 1, Host: "septim"}},
+		{name: "ThePartOnThisMachineOfARunOnAnother", before: ample, after: short, record: gateslot.RunRecord{Tier: 1, ExitCode: 1, Host: "septim"}, failedHere: true, want: named},
 		{name: "BudgetFindingsAlone", before: short, after: short, record: failed, budgetOnly: true},
 	}
 	for _, tt := range tests {
@@ -53,7 +56,7 @@ func TestARunThatFailsShortOfTempSpaceJudgesNoCodeAndNamesTheSpace(t *testing.T)
 			reading = tt.after
 			exe := &execution{ctx: context.Background(), out: io.Discard, request: testRequest{root: t.TempDir(), stderr: io.Discard}, runLogDir: t.TempDir(), tempSpace: watch}
 
-			result := tierResult{record: tt.record, budgetOnly: tt.budgetOnly}
+			result := tierResult{record: tt.record, budgetOnly: tt.budgetOnly, failedHere: tt.failedHere}
 			if tt.failedBuild != nil {
 				exe.builds = map[gateslot.BuildID]buildOutcome{exe.cfg.BuildOf(gateslot.Tier{}).ID(): *tt.failedBuild}
 				result = tierResult{buildFailed: true}

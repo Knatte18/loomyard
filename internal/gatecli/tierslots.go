@@ -94,9 +94,7 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 		e.request.observer.Started(run.number)
 	}
 	// Space that was short only while the run waited for its slots says nothing of the run.
-	if e.tempSpace != nil {
-		e.tempSpace.takeLowest()
-	}
+	e.restartTempReadings()
 	return e.report(run, body(env, wait), wait)
 }
 

@@ -236,6 +236,8 @@ type fallbackCase struct {
 	wantSkippedRerun *gateslot.SkippedRerun
 	// wantFarmSkips is the count of tests the farm skipped that the run's end gives the call's closing line.
 	wantFarmSkips farmSkipTally
+	// shortOfSpace says this machine's temporary space is short all along, so the run ends with the temp space reason.
+	shortOfSpace bool
 }
 
 // invocationArgs is the targets and the {args} words of a run of one invocation.
@@ -417,7 +419,7 @@ func fallbackCases() []fallbackCase {
 		},
 		{
 			name: "a refused budget re-run whose local build fails fails the run and files no finding", overBudget: true, refusedRerun: true,
-			rerunBuildFails: true, wantPlacements: []wantPlacement{farmed, farmed}, farm: slowOnTheFarm, piece: quickHere,
+			rerunBuildFails: true, shortOfSpace: true, wantPlacements: []wantPlacement{farmed, farmed}, farm: slowOnTheFarm, piece: quickHere,
 			build: func(prime string) string {
 				return `[ "$(pwd -P)" != "$(cd '` + prime + `' && pwd -P)" ]`
 			},
@@ -437,7 +439,7 @@ func fallbackCases() []fallbackCase {
 			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
 		},
 		{
-			name: "a test moved here that fails here fails the run", takesArgs: true,
+			name: "a test moved here that fails here fails the run", takesArgs: true, shortOfSpace: true,
 			farm: skipsUVOnTheFarm, piece: failsUVHere, wantPlacements: []wantPlacement{farmed},
 			wantLine: "running only those tests on this machine", wantLocal: 1, wantRecords: []string{"failed"}, wantFailed: 1,
 			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
@@ -829,6 +831,12 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		},
 	}
 	farmAttempts := 1
+	if tt.shortOfSpace {
+		exe.tempSpace = watchTempSpace("/tmp", time.Hour, func(string) (tempSpace, error) {
+			return tempSpace{freeMB: 900, sizeMB: 16384}, nil
+		})
+		t.Cleanup(exe.tempSpace.stop)
+	}
 	if tt.keptOff {
 		exe.keptOff = []string{"go"}
 		farmAttempts = 2
@@ -917,6 +925,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if crash.Named != tt.wantCrash || end.shortage != "" || pressured || end.halt || !end.ran {
 		t.Errorf("runGreenAware() = %+v; want a run that ran with crash %q, no shortage, no pressure stop and no halt",
 			end, tt.wantCrash)
+	}
+	if _, short := end.unjudgedBy(gateslot.CauseTempSpace); short != tt.shortOfSpace {
+		t.Errorf("runGreenAware() unjudged = %+v; want the temp space reason %v", end.unjudged, tt.shortOfSpace)
 	}
 	if failed := tt.wantRecords[len(tt.wantRecords)-1] == "failed"; (end.code != 0) != failed || end.toolSkipped != tt.wantToolSkipped {
 		t.Errorf("runGreenAware() code = %d, toolSkipped = %v; want a nonzero code %v and toolSkipped %v",

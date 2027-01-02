@@ -355,6 +355,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 			result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run did not run, since the %s failed; see %s", runLabel(run), built.name, built.failureLog))
 			if result.record.ExitCode == 0 {
 				result.record.ExitCode, result.record.Outcome = built.exit, "failed"
+				result.failedHere = result.record.Host != ""
 			}
 		}
 		return measurement{void: cause, farmUnconfirmed: strings.HasPrefix(cause, farmUnconfirmedCause)}
@@ -374,6 +375,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 			result.causes = append(result.causes, line)
 			if result.record.ExitCode == 0 {
 				result.record.ExitCode, result.record.Outcome = 1, "failed"
+				result.failedHere = result.record.Host != "" && again.record.Host == ""
 			}
 		}
 		return measurement{void: void}
@@ -389,6 +391,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 		if result.record.ExitCode == 0 {
 			result.record.ExitCode, result.record.Outcome = again.record.ExitCode, "failed"
 			result.prebuiltLost = again.prebuiltLost
+			result.failedHere = result.record.Host != "" && again.record.Host == ""
 		}
 	}
 	measured := measurement{

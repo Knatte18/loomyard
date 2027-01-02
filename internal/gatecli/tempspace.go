@@ -97,7 +97,15 @@ func (w *tempSpaceWatch) takeLowest() (tempSpace, bool) {
 	return lowest, known
 }
 
+// restartTempReadings drops the readings so far, so that a later shortage counts only from now on.
+func (e *execution) restartTempReadings() {
+	if e.tempSpace != nil {
+		e.tempSpace.takeLowest()
+	}
+}
+
 // tempShortage returns the reason of a run that failed on this machine while its temporary files were short of space.
+// A run that passed on the farm and failed in a part that ran on this machine is such a run.
 // It returns none for any other run, and for one that failed on package budgets alone.
 // Call it once per run, since each call starts the next run's readings.
 func (e *execution) tempShortage(result tierResult) []gateslot.Unjudged {
@@ -105,8 +113,8 @@ func (e *execution) tempShortage(result tierResult) []gateslot.Unjudged {
 		return nil
 	}
 	lowest, known := e.tempSpace.takeLowest()
-	ranHere := result.record.Host == ""
-	if !known || !ranHere || result.record.ExitCode == 0 || result.budgetOnly || lowest.freeMB >= lowest.floorMB() {
+	onThisMachine := result.record.Host == "" || result.failedHere
+	if !known || !onThisMachine || result.record.ExitCode == 0 || result.budgetOnly || lowest.freeMB >= lowest.floorMB() {
 		return nil
 	}
 	return []gateslot.Unjudged{{
