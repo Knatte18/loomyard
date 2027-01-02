@@ -280,7 +280,7 @@ func TestBackgroundEditRefusal(t *testing.T) {
 		},
 		{
 			"NewTextTheBackgroundAlreadyHolds", held("- A.\n- B.", edit("- B.", "\n- B.")),
-			`the background of PATTERN-a already holds the new text of the edit of "- B.", so the landing would count the edit as made and change nothing; way forward: take more of the text around the place into both the old and the new text, or leave the edit out when the background already reads as you want`,
+			`the background of PATTERN-a already holds the new text of the edit of "- B.", so the landing would change nothing; way forward: take more of the text around the place into both the old and the new text, or leave the edit out when the background already reads as you want`,
 		},
 		{
 			"NewTextAnEarlierEditWrites", held("- A. - B.", edit("- B.", "\n- B."), edit("A. ", "A.\n")),

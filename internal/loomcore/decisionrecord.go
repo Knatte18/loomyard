@@ -158,7 +158,7 @@ func BackgroundEditRefusal(f BackgroundEditFacts) string {
 		return fmt.Sprintf("the background of %s holds the old text %q more than once; "+wayCopy+", with enough of the text around it to name one place", f.ID, f.Edit.Old, slug)
 	}
 	if keepsOldAndReadsAsMade(f.Background, f.Edit) {
-		return fmt.Sprintf("the background of %s already holds the new text of the edit of %q, so the landing would count the edit as made and change nothing; way forward: take more of the text around the place into both the old and the new text, or leave the edit out when the background already reads as you want", f.ID, f.Edit.Old)
+		return fmt.Sprintf("the background of %s already holds the new text of the edit of %q, so the landing would change nothing; way forward: take more of the text around the place into both the old and the new text, or leave the edit out when the background already reads as you want", f.ID, f.Edit.Old)
 	}
 
 	edits := slices.Clone(f.Declared)

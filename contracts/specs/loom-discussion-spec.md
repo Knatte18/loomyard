@@ -52,8 +52,8 @@ A committed entry's background is a file the task's own commits change, so no bu
 Both texts stand in double quotes, with a quote written `\"`, a backslash `\\` and a line break `\n`, and neither is blank.
 The old text is copied word for word from the background and stands there exactly once:
 `lym loom decision add` refuses any other, and the landing writes none of the record's changes and reports it.
-At the landing, an edit whose old text is gone and whose new text, not a part of the old one, stands in the background
-counts as made, so a repeated landing changes nothing.
+At the landing, an edit whose new text, not a part of the old one, stands in the background
+counts as made when that text keeps the old one or the old text is gone, so a repeated landing changes nothing.
 An entry may have several such bullets, each with its own old text, beside a `changes` bullet but never beside `removes`.
 An entry the task adds has no background to edit.
 Each old text stands in the background as it is before any of the edits, and no edit brings an old text back, its own included, unless that text's own new text keeps it.
