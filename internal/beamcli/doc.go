@@ -217,7 +217,8 @@
 // The stop's own stays too once someone asks for a hub pause while it runs.
 // It writes no pause intent, and a Bolt hold stays as it stands.
 // Bound: the stop ends agent steps mid-step; a run's transitions are pushed or owed,
-// so the cut step runs again once `lym beam start --all` or `lym s` brings the hub back.
+// so the next dobby runs the cut step again once `lym beam start --all` or `lym s` brings the hub back.
+// A run that a pause or a hold of its own covers waits until that is lifted.
 // A stop that dies midway leaves its pause entry, which the next `stop --all` or `lym tender resume` lifts.
 //
 // # root-drive

@@ -67,9 +67,17 @@ func End(dir, owner string, callerPID int) ([]Ended, error) {
 
 // EndSparing ends like End, leaving alone every live process registered under owner with a role in spare.
 // The processes below such a process are left alone as well.
-// It serves an end of a session that is not a teardown of the owner's run.
 func EndSparing(dir, owner string, callerPID int, spare ...string) ([]Ended, error) {
 	return productionEnder().end(dir, owner, callerPID, endsEveryRoleBut(spare))
+}
+
+// SuspendSparing ends like EndSparing,
+// and its end notices mark the end as one the next driver of each ended run resumes.
+// It serves the end of a run's session that leaves the run itself to go on later.
+func SuspendSparing(dir, owner string, callerPID int, spare ...string) ([]Ended, error) {
+	e := productionEnder()
+	e.resumes = true
+	return e.end(dir, owner, callerPID, endsEveryRoleBut(spare))
 }
 
 // EndRole ends like End, but only the live processes registered under owner with the given role.

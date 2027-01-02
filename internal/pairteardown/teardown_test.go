@@ -43,7 +43,7 @@ type fakeSubstrates struct {
 	// claim is the board entry's status, and nil reads as no entry.
 	claim *string
 
-	// spared is the roles the last owner-record end spared.
+	// spared is the roles the last suspending end was told to spare.
 	spared []string
 	// parent is the slug's parent, empty for the prime;
 	// cancelling is whether a cancel is under way.
@@ -80,8 +80,12 @@ func (f *fakeSubstrates) teardown() *Teardown {
 		cancelling: func(string) bool { return f.cancelling },
 		gone:       func(string) (bool, error) { return false, nil },
 		driverPID:  func(string) (int, bool) { return 0, false },
-		endOwned: func(_ string, spare ...string) ([]runproc.Ended, error) {
+		endOwned: func(string) ([]runproc.Ended, error) {
 			call("endOwned")
+			return nil, f.endOwnedErr
+		},
+		suspendOwned: func(_ string, spare ...string) ([]runproc.Ended, error) {
+			call("suspendOwned")
 			f.spared = spare
 			return nil, f.endOwnedErr
 		},

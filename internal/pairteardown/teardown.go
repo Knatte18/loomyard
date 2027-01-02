@@ -146,8 +146,11 @@ type Teardown struct {
 	// submoduleRefusal returns an error wrapping ErrSubmoduleWork while the pair's submodules hold work found nowhere else.
 	submoduleRefusal func(slug string) error
 	// endOwned ends the pair's processes.
-	// It spares the caller, its ancestors, roles named in spare, teardown children and the orch.
-	endOwned func(slug string, spare ...string) ([]runproc.Ended, error)
+	// It spares the caller, its ancestors, teardown children and the orch.
+	endOwned func(slug string) ([]runproc.Ended, error)
+	// suspendOwned ends the pair's processes like endOwned, sparing the roles named in spare too,
+	// and marks the end as one the run's next driver resumes.
+	suspendOwned func(slug string, spare ...string) ([]runproc.Ended, error)
 	// driverLockHeld reports whether the present task worktree's Go-driver lock is held.
 	driverLockHeld func(slug string) (bool, error)
 	// battenAlive reports whether the slug's run has a live owner: a registered batten process or a dobby between passes.
@@ -241,6 +244,7 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 	t.gone = t.taskWorktreeGone
 	t.quiet = t.probeQuiet
 	t.endOwned = t.endOwnedProcesses
+	t.suspendOwned = t.suspendOwnedProcesses
 	t.driverLockHeld = t.driverLockHeldIn
 	t.battenAlive = t.registeredBattenAlive
 	t.parentOf = func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }
@@ -751,12 +755,17 @@ func (t *Teardown) topology() (*fabricengine.Topology, error) {
 // endOwnedProcesses ends the pair's registered processes.
 // The calling process and its ancestors are spared,
 // so a teardown run inside one of those processes never ends itself.
-// Processes of the roles in spare are spared too.
 // A teardown child holds the slug's teardown lock to run the remote steps of an earlier teardown.
 // It is always spared; only an operator's deliberate end of it stops those steps.
 // The orch's provider process registers under the beam's slug and is always spared too.
-func (t *Teardown) endOwnedProcesses(slug string, spare ...string) ([]runproc.Ended, error) {
-	return runproc.EndSparing(fabriclayout.RunProcDir(t.prime.HubPath), slug, os.Getpid(), append(spare, runproc.RoleTeardown, runproc.RoleOrch)...)
+func (t *Teardown) endOwnedProcesses(slug string) ([]runproc.Ended, error) {
+	return runproc.EndSparing(fabriclayout.RunProcDir(t.prime.HubPath), slug, os.Getpid(), runproc.RoleTeardown, runproc.RoleOrch)
+}
+
+// suspendOwnedProcesses ends the pair's registered processes for the run's next driver to resume.
+// The calling process, its ancestors, teardown children, the orch and the roles in spare are spared.
+func (t *Teardown) suspendOwnedProcesses(slug string, spare ...string) ([]runproc.Ended, error) {
+	return runproc.SuspendSparing(fabriclayout.RunProcDir(t.prime.HubPath), slug, os.Getpid(), append(spare, runproc.RoleTeardown, runproc.RoleOrch)...)
 }
 
 // driverLockHeldIn reports whether the Go-driver lock of the slug's task worktree is held.

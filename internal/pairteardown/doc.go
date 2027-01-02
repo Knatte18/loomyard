@@ -279,5 +279,6 @@
 // No Go-driver lock is held and the loop lock is free.
 // It then ends the slug's registered processes, sparing the dobby, the orch and teardown children.
 // The dobby is spared because a beam's dobby serves its member runs.
+// The end is marked as one the run's next driver resumes, unlike the end of a teardown, a cancel or a hand-over.
 // A running, unpaused run is refused with an error wrapping ErrRunRunning and nothing ended.
 package pairteardown

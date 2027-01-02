@@ -238,7 +238,8 @@ const (
 const DeliberateStopCause = "loop-ended-by-lym"
 
 // ResumeStopCause is the cause of an interrupted stop whose loop lym ended for the run's next driver to resume.
-// The stop of a driving daemon that is no cancel and no hand-over ends a loop that way.
+// A stop of the run's driving daemon or of its session ends a loop that way.
+// A cancel, a teardown and a hand-over never do.
 const ResumeStopCause = "loop-ended-by-lym-for-resume"
 
 // loopExitedCause is the cause of an interrupted stop whose loop is gone without an envelope.

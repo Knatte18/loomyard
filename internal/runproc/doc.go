@@ -31,7 +31,8 @@
 // Where no start time can be read, as on Windows, a record with an empty start time lives while its pid runs.
 // Owners lists every owner directory the same way.
 //
-// End, EndSparing, EndRole, SuspendRole, EndRecord, EndSubject and QuitRecord alone signal a registered process.
+// Only these functions signal a registered process:
+// End, EndSparing, SuspendSparing, EndRole, SuspendRole, EndRecord, EndSubject and QuitRecord.
 // End is the base sequence.
 // End ends an owner's live records, leaving out the caller and its ancestors.
 // Before its first signal it writes an EndNotice for each record it ends and each process below one.
@@ -53,8 +54,8 @@
 // EndSparing is End with named roles left alone, the processes below them included.
 // EndRole is End for one role.
 // It ends only the live records of that role under the owner, and the processes below them.
-// SuspendRole is EndRole whose notices carry Resumes,
-// so a run whose loop it ends is resumed by the run's next driver instead of left halted.
+// SuspendRole is EndRole, and SuspendSparing is EndSparing, whose notices carry Resumes,
+// so a run whose loop they end is resumed by the run's next driver instead of left halted.
 // EndRecord is End for one record.
 // It ends only the live record of that pid under the owner, even among records of one role,
 // and the processes below it.
@@ -73,7 +74,7 @@
 // EndProcess runs the end sequence on one unregistered pid.
 //
 // On Windows no start time can be read and no group can be signalled.
-// End, EndSparing, EndRole, SuspendRole, EndRecord, EndSubject, QuitRecord and EndProcess therefore signal nothing.
+// None of these functions, EndProcess included, therefore signals anything there.
 //
 // The package imports only the standard library and these internal packages:
 // `internal/proc`, `internal/state`, `internal/logger` and `internal/lymcwd`.

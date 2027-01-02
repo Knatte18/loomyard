@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -57,7 +58,7 @@ func TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens(t *testing.T)
 
 	prime := a.prime()
 	slug := hubforge.TemplatePairSlug
-	a.seedRunningBattenRun()
+	seedRunningBattenRun(t, prime, slug)
 	engine := probeReedEngine(t, a.location)
 	reedGeometry, err := hubgeom.ReedGeometry(a.location)
 	if err != nil {
@@ -129,19 +130,18 @@ func TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens(t *testing.T)
 	}
 }
 
-// seedRunningBattenRun writes batten's seed and a status running at Run-Shed for the pair's run, in the prime.
-func (a *awaitHub) seedRunningBattenRun() {
-	a.t.Helper()
-	prime := a.prime()
+// seedRunningBattenRun writes batten's seed and a status running at Run-Shed for the run slug, in prime.
+func seedRunningBattenRun(t *testing.T, prime *lymcwd.Location, slug string) {
+	t.Helper()
 	for path, content := range map[string]string{
-		shedrun.SeedFile(prime, hubforge.TemplatePairSlug):   `{"recipe":"batten","driver":"go"}`,
-		shedrun.StatusFile(prime, hubforge.TemplatePairSlug): `{"state":"running","current_producer":"Run-Shed"}`,
+		shedrun.SeedFile(prime, slug):   `{"recipe":"batten","driver":"go"}`,
+		shedrun.StatusFile(prime, slug): `{"state":"running","current_producer":"Run-Shed"}`,
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			a.t.Fatalf("create %s: %v", filepath.Dir(path), err)
+			t.Fatalf("create %s: %v", filepath.Dir(path), err)
 		}
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			a.t.Fatalf("write %s: %v", path, err)
+			t.Fatalf("write %s: %v", path, err)
 		}
 	}
 }

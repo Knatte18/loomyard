@@ -59,7 +59,7 @@ func TestRunHubStop(t *testing.T) {
 	t.Parallel()
 
 	owned := &tenderengine.EntryRef{Scope: pauserecord.ScopeHub, Caller: stopPauseCaller}
-	order := []string{"pause", "down t1", "beam-down prime", "beam-down b1", "down b1", "reap", "lift", "down prime", "end relay", "end listener"}
+	order := []string{"pause", "beam-down prime", "beam-down b1", "down t1", "down b1", "reap", "lift", "down prime", "end relay", "end listener"}
 	without := func(calls []string, dropped ...string) []string {
 		return slices.DeleteFunc(slices.Clone(calls), func(call string) bool { return slices.Contains(dropped, call) })
 	}
