@@ -26,6 +26,8 @@
 // The reviewer explores the target, judges it against the fasit and writes the review file;
 // its write surface is the review file alone, in every fix scope.
 // Its gate is the review-parse entry (ReviewGateEntry), then the round-check entry (RoundCheckGateEntry).
+// The entries of RunOpts.Gate follow, and judge a review only when its verdict is APPROVED.
+// One that never passes on its cap leaves the round with no verdict when the approval cannot satisfy it.
 // A done reviewer's end is accepted when the review file passes ParseCurrentReview
 // and, for a fanned round, the cluster audit passes.
 // ReviewResult carries the verdict, the findings and the Digest, the hex SHA-256 of the accepted bytes.

@@ -286,10 +286,10 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 
 // placementHistory is what the weighings of one placement know of earlier runs.
 type placementHistory struct {
-	// recent are the run records of the last day, in start order.
-	recent []gateslot.RunRecord
-	// retained returns every run record the machine keeps.
-	retained func() []gateslot.RunRecord
+	// recent is the history of the last day.
+	recent gateslot.PlacementHistory
+	// retained returns the history of the latest runs of a tier, whatever their age.
+	retained func(tier string) gateslot.RunHistory
 	// host is this machine's name, empty when it could not be read.
 	host string
 }
@@ -302,7 +302,10 @@ func (e *execution) readPlacementHistory() placementHistory {
 	if err != nil {
 		logger.Warn("gate test: could not read this machine's name, so the machine choice reads every record as this machine's", "cause", err)
 	}
-	return placementHistory{recent: recent, host: host, retained: e.allRecords}
+	return placementHistory{
+		recent: gateslot.NewPlacementHistory(recent, host), host: host,
+		retained: func(tier string) gateslot.RunHistory { return e.retainedHistory(tier, host) },
+	}
 }
 
 // warnUnreadRecords logs that the machine choice lacks run times when err, of a read of the run records, is not nil.
@@ -312,23 +315,27 @@ func (e *execution) warnUnreadRecords(err error) {
 	}
 }
 
-// allRecords returns every run record the machine keeps, in start order, as they stood at the first call.
-// Each holds only what a run time is read from:
-// the tier, gate key, host, start, wall time, command, outcome, and the build, carried and abandoned marks.
+// retainedRuns caps the runs to a verdict read for a tier that has not run for a day.
+// An expected run time takes a few of them, and reading every kept record of a large tier costs seconds of CPU.
+const retainedRuns = 200
+
+// retainedHistory returns the history of tier's latest runs, whatever their age.
+// Every call for a tier gives the runs as they stood at the first one.
+// host is this machine's name, which a record that names no host ran on.
 // It is safe for concurrent use.
-func (e *execution) allRecords() []gateslot.RunRecord {
-	e.retainedRead.Do(func() {
-		records, err := gateslot.ReadRunRecords(e.runLogDir)
-		e.warnUnreadRecords(err)
-		e.retainedRecords = make([]gateslot.RunRecord, len(records))
-		for i, record := range records {
-			e.retainedRecords[i] = gateslot.RunRecord{
-				Tier: record.Tier, GateKey: record.GateKey, Host: record.Host, Start: record.Start, WallSec: record.WallSec,
-				Command: record.Command, Outcome: record.Outcome, Build: record.Build, Carried: record.Carried, Abandoned: record.Abandoned,
-			}
-		}
-	})
-	return e.retainedRecords
+func (e *execution) retainedHistory(tier, host string) gateslot.RunHistory {
+	e.retainedMu.Lock()
+	defer e.retainedMu.Unlock()
+	if history, read := e.retained[tier]; read {
+		return history
+	}
+	records, err := e.recordReader.LatestOfTier(e.runLogDir, tier, retainedRuns)
+	e.warnUnreadRecords(err)
+	if e.retained == nil {
+		e.retained = map[string]gateslot.RunHistory{}
+	}
+	e.retained[tier] = gateslot.NewRunHistory(records, host)
+	return e.retained[tier]
 }
 
 // recentRecords returns the run records of the last day, in start order.
@@ -810,7 +817,7 @@ func (e *execution) weighMachines(run tierRun, history placementHistory, farms [
 	}
 	placement := gateslot.Placement{
 		Now: e.choiceNow(), Tier: tierName(run.number), GateKey: e.request.gate, Slots: run.tier.Slots, Priority: e.priority,
-		PID: os.Getpid(), Worktree: e.request.root, Records: history.recent, Retained: history.retained, Host: history.host,
+		PID: os.Getpid(), Worktree: e.request.root, History: history.recent, Retained: history.retained, Host: history.host,
 		Local: local, LocalBarred: localBarred,
 	}
 	for _, farm := range farms {

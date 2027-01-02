@@ -412,12 +412,18 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 
 		// The pass above is on this tree, so the next call needs a record of its own to run.
 		// The tree-scoped command is the key's call followed by targets, which run alone and still leave the changed tests unrun.
+		// It carries --guards when a touched tree has no target.
 		f.removeGreen(t)
 		targeted := f.gate(t, f.pair, nil, "--gate", "darn-write", "./other")
 		f.wantArgs(t, targeted, []string{"./other"})
 		want := "gate test: the change adds or edits tier3 tests in lib that this call does not run: TestLate; way forward: lym gate test --tier 3 ./lib -- -run '^(TestLate)$'\n"
 		if !strings.Contains(targeted.stdout.String(), want) {
 			t.Errorf("explicit-targets stdout = %q; want the line %q", targeted.stdout.String(), want)
+		}
+		f.removeGreen(t)
+		guarded := f.gate(t, f.pair, nil, "--gate", "darn-write", "--guards", "./other")
+		if !strings.Contains(guarded.stdout.String(), want) {
+			t.Errorf("guarded explicit-targets stdout = %q; want the line %q", guarded.stdout.String(), want)
 		}
 	})
 

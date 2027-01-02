@@ -270,20 +270,21 @@ func TestTreeScopedTargets(t *testing.T) {
 
 	trees := map[string]string{"docs": "", "tools": "./tools/...", "scripts": "./tools/...", "cmd/x": "./cmd/x"}
 	tests := []struct {
-		name       string
-		trees      map[string]string
-		paths      []string
-		want       []string
-		wantScoped bool
+		name           string
+		trees          map[string]string
+		paths          []string
+		want           []string
+		wantUntargeted bool
+		wantScoped     bool
 	}{
 		{name: "tree scope off with no tree", trees: map[string]string{}, paths: []string{"docs/a.md"}},
-		{name: "a docs and a tools path", paths: []string{"docs/a.md", "tools/x/y.go"}, want: []string{"./tools/..."}, wantScoped: true},
+		{name: "a docs and a tools path", paths: []string{"docs/a.md", "tools/x/y.go"}, want: []string{"./tools/..."}, wantUntargeted: true, wantScoped: true},
 		{name: "two trees sharing one target yield it once", paths: []string{"scripts/a.sh", "tools/b.go"}, want: []string{"./tools/..."}, wantScoped: true},
 		{name: "targets come in tree-path order", paths: []string{"tools/b.go", "cmd/x/main.go"}, want: []string{"./cmd/x", "./tools/..."}, wantScoped: true},
 		{name: "a path under nested trees touches both", trees: map[string]string{"docs": "./docs-tests", "docs/api": "./api"}, paths: []string{"docs/api/a.md"}, want: []string{"./docs-tests", "./api"}, wantScoped: true},
 		{name: "a tree does not claim a path sharing only its name prefix", paths: []string{"toolsx/a.go"}},
 		{name: "a path equal to a tree path lies in it", paths: []string{"tools"}, want: []string{"./tools/..."}, wantScoped: true},
-		{name: "a non-ASCII path lies in its tree", paths: []string{"docs/ä.md"}, wantScoped: true},
+		{name: "a non-ASCII path lies in its tree", paths: []string{"docs/ä.md"}, wantUntargeted: true, wantScoped: true},
 		{name: "one production path makes the diff not tree-scoped", paths: []string{"docs/a.md", "internal/x/x.go"}},
 		{name: "an empty path list is scoped with no targets", wantScoped: true},
 	}
@@ -295,8 +296,8 @@ func TestTreeScopedTargets(t *testing.T) {
 				configured = tt.trees
 			}
 			got, scoped := TreeScopedTargets(Config{TreeScope: configured}, tt.paths)
-			if !slices.Equal(got, tt.want) || scoped != tt.wantScoped {
-				t.Errorf("TreeScopedTargets(%q) = %q, %v; want %q, %v", tt.paths, got, scoped, tt.want, tt.wantScoped)
+			if !slices.Equal(got.Targets, tt.want) || got.Untargeted != tt.wantUntargeted || scoped != tt.wantScoped {
+				t.Errorf("TreeScopedTargets(%q) = %+v, %v; want targets %q, untargeted %v, %v", tt.paths, got, scoped, tt.want, tt.wantUntargeted, tt.wantScoped)
 			}
 		})
 	}

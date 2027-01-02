@@ -10,6 +10,7 @@
 // Acquire takes the first free slot and writes its Holder record as YAML at `<Dir>/slot-<n>.yaml`.
 // A tier run's record also carries the environment marker of the processes the run starts.
 // Limits is read at every attempt.
+// CachedLimits keeps such a read from loading the config again while it is unchanged.
 // A lowered count takes effect on the next acquire, while a running holder of a higher slot finishes.
 // A read that fails falls back to the limits the pool last read or was told through Pool.KeepLimits, with a warning,
 // so a gate config another lym build rewrites during a call never fails that call's slot wait.
@@ -98,8 +99,10 @@
 // RecentRunHistory and RunHistory.Expected give that run time to any reader.
 // The wait is that of the machine's queue.
 // Locally it counts the holders and the queue tickets of the run's priority or above.
-// A holder or ticket whose tier ran on neither host in the last day takes its run time from every retained run.
-// Only then does a weighing ask for the records older than HistoryMaxAge, through Placement.Retained.
+// A run that waits is weighed again and again.
+// Its records are read into one PlacementHistory before the first weighing.
+// A holder or ticket whose tier ran on neither host in the last day takes its run time from older runs of that tier.
+// Only then does a weighing ask for runs from before HistoryMaxAge, through Placement.Retained.
 // On the farm it reads the queue report.
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
 // Any peer's request that waits to have the farm alone is ahead of every run but one of PriorityLockHolder.
@@ -317,7 +320,8 @@
 // SettleMeasurement folds in what was measured on the tree that landed, once the task's work has landed.
 // A task's gate runs on several trees, such as before and after a merge of the parent or over a part of a batch,
 // so a measurement of a tree that did not land is dropped there.
-// The processes, git calls and tmux servers of a baseline are those of the newest landing, higher or lower.
+// The processes, git calls and tmux servers of a baseline are those of the newest landing measured with its own tests.
+// They follow that landing higher or lower, and a later landing with fewer tests may raise them.
 // So a rise that landed with a notice, such as one of an untouched package, is not charged to the next change.
 // Its sleep and CPU times follow their package down alone, since load on a machine raises both.
 // One whose measurement the record does not name is set again at the next landing, so that each figure names its landing.
@@ -328,12 +332,29 @@
 // and each CPU time it lowers names it per machine in `cpu_lowered_by`,
 // so a branch that lacks that landing, and may still run the tests it replaced, can be told.
 // A later landing that lowers no count clears `counts_lowered_by` when a count rises past its noise.
-// A figure set where there was none, such as after a rise, names no commit there.
+// A figure set where no baseline bounded the run, such as after a rise, names no commit there.
+// Bound: the first landing of a set of skipped tests is named also when a figure is lower for the skipped tests alone.
 // `counts_source` and `cpu_source` name the machine, landing commit and time of every figure's measurement:
 // the first per judged count, and the second per machine,
 // and `landed` keeps per machine the newest landing's whole measurement, so a cost finding can name both.
 // `landed_before` keeps those of a few landings before it, so the figure of a landing a branch holds is not lost.
 // The sleep time is sampled, so it follows down only past SleepSlack.
+// A landing's run may skip some tests of a package, and what it measured is then less than the package costs.
+// `skipping` keeps such figures apart from `tiers`, in one baseline per set of skipped tests, each with their names.
+// Bounding gives a run the newest baseline measured with every test the run runs,
+// so a figure that lacks a test is never held against a run of that test.
+// The first baseline of a set of skipped tests starts from the one that bounded those runs before,
+// so it keeps that one's landings and the CPU times of other machines.
+// A baseline over more tests rises to at least the counts of such a landing.
+// `lifted` says per count when such a landing last raised it.
+// Bounding raises the counts of the baseline it gives to those another was so raised to after it was measured.
+// A rise that landed so is not charged to the next change as far as the counts show it.
+// Bound: a rise smaller than the cost of the skipped tests stays unseen in the baselines over more tests.
+// Bound: a run can still be charged with a rise that landed in a run skipping other tests.
+// That is so when the rise lifted no baseline that bounds the charged run.
+// Bound: a build that does not know `skipping` keeps that key when it raises a package and lands the raise.
+// A run may then be judged against a figure from before the raise.
+// That lasts until a newer build raises the package or lands a newer figure that bounds the run.
 // RaiseBaselines lets a change past its baselines land: a stated rise drops them and keeps them open for its task.
 // Each task's rise of a package stands beside the others.
 // Only a landing of a task that raised it sets them again, until BaselineRaiseHold lapses the rise,
@@ -364,6 +385,8 @@
 // ReadRunRecordsSince opens only the files written since a moment, which their names tell.
 // A RunRecordReader makes that read repeatedly and decodes each file once.
 // Its Keep limits what it holds of each record.
+// Its LatestOfTier returns one tier's newest records of runs to a verdict.
+// It opens the tier's files, which their names tell, from the newest until it has enough of them.
 // The record is a domain log.
 // A run reads the last day's to choose its machine and to keep its heaviest packages apart, and it proceeds without them.
 // Each write also sweeps the directory, and SweepRunLog runs the same sweep.

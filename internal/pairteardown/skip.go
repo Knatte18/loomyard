@@ -61,6 +61,7 @@ var ErrRunRunning = errors.New("the run is running and unpaused")
 
 // EndBeforeSessionDown ends the pair's registered processes ahead of a session end that is not part of a teardown,
 // and it returns the processes it ended.
+// The end leaves the run to its next driver, which resumes it once no pause covers it.
 // It reads only local state, and ends them when a live pause entry covers the slug, the slug's board entry reads done,
 // the status history holds a Finalize Done with no registered batten alive, or the run is not running:
 // no Go-driver lock is held, the loop lock is free and no registered batten is alive.
@@ -87,7 +88,7 @@ func (t *Teardown) EndBeforeSessionDown(ctx context.Context, slug string) ([]run
 	if err := t.awaitOrPass(ctx, slug, covered, hubEntry, false, "`lym reed down`"); err != nil {
 		return nil, err
 	}
-	ended, err := t.endOwned(slug, runproc.RoleDobby)
+	ended, err := t.suspendOwned(slug, runproc.RoleDobby)
 	var survivors *runproc.SurvivorsError
 	if errors.As(err, &survivors) {
 		return ended, fmt.Errorf("processes of pair %q survived the end: %s; run `lym reed down` again once they are gone: %w", slug, survivorNames(survivors.Survivors), err)

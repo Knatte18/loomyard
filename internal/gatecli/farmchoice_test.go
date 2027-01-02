@@ -507,6 +507,57 @@ func finalizeOnAHeldFarmWithItsWaitSpent(t *testing.T, e *execution, requests *[
 	e.waitedForPeers = farmcore.FarmFirstWait
 }
 
+// waitWork counts what a waiting run does, and how often it weighed its wait again.
+type waitWork struct {
+	recordsRead, farmReads atomic.Int32
+}
+
+// longFarmWait arranges a run that waits on septim's farm until it has read that farm 50 times.
+// This machine's slot is held by a run of a tier whose only record is two days old.
+// It counts in work the run records decoded.
+func longFarmWait(work *waitWork) placementArrange {
+	return func(t *testing.T, e *execution, requests *[2]atomic.Int32) {
+		now := time.Now()
+		for _, record := range []gateslot.RunRecord{
+			{Tier: 4, Command: "go test", Outcome: "passed", WallSec: 1000, Start: now.Add(-48 * time.Hour)},
+			{Tier: 1, Command: "go test", Outcome: "passed", WallSec: 10, Start: now},
+		} {
+			if _, err := gateslot.WriteRunRecord(e.runLogDir, record, nil, record.Start); err != nil {
+				t.Fatal(err)
+			}
+		}
+		holder, err := e.pool.Acquire(e.ctx, gateslot.Holder{Tier: "tier4"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { releaseSlot(holder, "") })
+		e.recordReader.Keep = func(record gateslot.RunRecord) gateslot.RunRecord {
+			work.recordsRead.Add(1)
+			return record
+		}
+		e.pool.Limits = func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil }
+		e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
+		waited := make(chan struct{})
+		e.farmLeaser = scriptedLeaser{
+			farm: func() (farmView, error) {
+				if work.farmReads.Add(1) == 50 {
+					close(waited)
+				}
+				return upFarm("septim")()
+			},
+			request: func() (farmLease, error) {
+				requests[0].Add(1)
+				select {
+				case <-waited:
+					return heldLease{}, nil
+				case <-e.ctx.Done():
+					return nil, e.ctx.Err()
+				}
+			},
+		}
+	}
+}
+
 // barredFromTheFarm arranges a run whose config bars the farm.
 // placeOn is where the call's beam.gate_host places its tier runs, and hostFlag its --host value.
 func barredFromTheFarm(farmDisabled bool, placeOn, hostFlag string) placementArrange {
@@ -593,6 +644,7 @@ func TestPlacement(t *testing.T) {
 		}
 	}
 
+	var work waitWork
 	tests := []struct {
 		name string
 		call string
@@ -640,6 +692,14 @@ func TestPlacement(t *testing.T) {
 		{name: "AKeptOffRunWaitsForAFarmRedialingAndAsksAgain", call: callPlaceTier, tier: 1,
 			arrange:  lostRequest(farmRedialing, "the connection to the farm on septim was lost", "go"),
 			wantFarm: true, wantRequests: [2]int32{2, 0}},
+		{name: "ALongWaitReadsEachRecordOnce", call: callPlaceTier, tier: 1,
+			arrange:  longFarmWait(&work),
+			wantFarm: true, wantRequests: [2]int32{1, 0},
+			also: func(t *testing.T, _ *execution, _ placement, _ string) {
+				if records, reads := work.recordsRead.Load(), work.farmReads.Load(); records != 2 || reads < 50 {
+					t.Errorf("a wait of %d readings decoded %d records; want at least 50 readings and 2 records", reads, records)
+				}
+			}},
 		{name: "AFarmAlreadyBackOnANewerConnectionIsAskedAgain", call: callPlaceTier, tier: 1,
 			arrange:  lostRequest(farmNewer, "the connection to the farm on septim was lost"),
 			wantFarm: true, wantRequests: [2]int32{2, 0}},

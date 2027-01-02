@@ -8,9 +8,10 @@ status: open
 outcome: >-
   open; changes 1 and 3 are made: a gate process decodes one day of run records, and each file once.
   The exception is a slot holder or waiter of a tier that ran on neither host in the last day,
-  for which every kept record is still read.
-  Change 2 is made for the package graph and the marker scans.
-  They share one listing per module, and the marker scans parse each test file once.
+  for which the newest 200 runs to a verdict of that tier are read once per call.
+  A run that waits builds its run times from the records once, not at each weighing.
+  Change 2 is made for the package graph, the marker scans and the search for the packages that hold a test of a tier.
+  The first two share one listing per module, and each of the last two parses a test file once.
   Of the reads of a dobby tick that were timed, the triage's read of the open notes cost the most:
   2.0 CPU-seconds with no branch moved, 95 % of it the changed paths of the runs in flight.
   Those paths are now kept until a run's branch or its parent moves, which brought that read to 0.16.

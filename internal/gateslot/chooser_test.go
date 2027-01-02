@@ -512,9 +512,9 @@ func TestChooseMachine(t *testing.T) {
 			t.Parallel()
 			placement := Placement{
 				Now: now, Tier: "tier0", GateKey: "card", Slots: 1, Priority: tt.priority, PID: self, Worktree: tree,
-				Records: tt.records, Host: caller, Local: tt.local, Waiting: tt.waiting, WaitingPeer: farm, Pinned: tt.pinned,
+				History: NewPlacementHistory(tt.records, caller), Host: caller, Local: tt.local, Waiting: tt.waiting, WaitingPeer: farm, Pinned: tt.pinned,
 				FarmFirst: tt.farmFirst, LocalBarred: tt.localBarred,
-				Retained: func() []RunRecord { return slices.Concat(tt.retained, tt.records) },
+				Retained: func(string) RunHistory { return NewRunHistory(slices.Concat(tt.retained, tt.records), caller) },
 			}
 			if tt.farm != nil {
 				placement.Farms = append(placement.Farms, FarmQueue{Peer: farm, Host: farm, Report: *tt.farm})

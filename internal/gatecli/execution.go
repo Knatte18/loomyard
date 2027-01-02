@@ -63,11 +63,10 @@ type execution struct {
 	runLogDir string
 	// recordReader reads the run records of runLogDir for the whole call.
 	recordReader gateslot.RunRecordReader
-	// retainedRecords are every run record of runLogDir, read once for the whole call under retainedRead.
-	// Each holds only the fields a placement reads of a retained record.
-	retainedRead    sync.Once
-	retainedRecords []gateslot.RunRecord
-	slug            string
+	// retained holds the history of each tier whose older run records the call has read, by tier key, under retainedMu.
+	retainedMu sync.Mutex
+	retained   map[string]gateslot.RunHistory
+	slug       string
 	// priority is the rank every tier of the call waits for its slots with.
 	priority gateslot.Priority
 	tierList []int

@@ -219,9 +219,10 @@ with Esc, and holds every path that would start agent or network work until
 
 A second Esc goes only after the provider's settle time, and only into a pane
 still showing a running turn. A session whose turn ended with background work
-is sent no Esc and is reported under "background". A pair with no reed session,
-as after a crash, has no running turn: it is reported under "skipped" and the
-pause goes on.
+is sent no Esc and is reported under "background". A session whose pane shows no
+turn though its state says one runs gets no further Esc and is under "turn_not_shown":
+its turn may go on. A pair with no reed session, as after a crash, has no running
+turn: it is reported under "skipped" and the pause goes on.
 
 With no slug it covers the whole hub; with a slug it covers that pair. A repeated
 pause adds no entry and interrupts only the sessions in a running turn now. A

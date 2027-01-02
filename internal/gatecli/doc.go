@@ -1,6 +1,7 @@
 // Package gatecli provides the cobra command tree for `lym gate`.
 // Its verb `test` is the sanctioned route for running the hub's test tiers.
 // Its verb `status` shows who holds the hub's gate slots, and its verb `report` totals the run records per gate key.
+// Its verb `tests-judged` answers whether the tests of the committed tree are settled.
 // Its verb `card-verify` runs a plan card's `**Verify:**` line.
 // Its verb `red-first` runs the tests the worktree's diff adds or changes on the base's code.
 // It reports whether any of them failed there.
@@ -20,7 +21,7 @@
 //   - `stepsdoc.go`: the runs a call adds to its listed tiers, and the watched and held tests.
 //   - `builddoc.go`: the build step that tiers share.
 //   - `slotsdoc.go`: the gate slots, `lym gate status` and a call inside an enclosing run's slot.
-//   - `greendoc.go`: the green record, by which a passed tier is carried.
+//   - `greendoc.go`: the green record, by which a passed tier is carried, and the record of the judged tree.
 //   - `goflagsdoc.go`: the `-trimpath` line and the test result cache.
 //   - `countersdoc.go`: the counter kinds, and the run record and log.
 //   - `budgetdoc.go`: a Go test package's time budget, test count check and cost ratchet.

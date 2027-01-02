@@ -41,7 +41,7 @@
 // A test file is one the test-file patterns of the hub's language table name,
 // and a fixture file is one under a fixture directory the table names for Go packages.
 // A `finalize` call over the whole tree notices an exempt package measured within the default, whose exemption can go.
-// It gives no such notice for a package it skipped a watched test of.
+// It gives no such notice for a package it skipped a watched test of that its tier would have run.
 // Bound: one budget re-run per tier run.
 // The budget is an upper bound in wall seconds on every machine, for a test that hangs;
 // the cost ratchet below holds a package to what it cost.
@@ -100,7 +100,7 @@
 // Nor can one in WSL, whose Windows host may hold it unseen.
 // There a CPU rise counts only beside a rise of the processes, git calls or tmux servers that the change made.
 // Alone it passes with a notice line, and asks for no re-run.
-// A package with no baseline, or one a stated rise keeps open, is judged by its time budget alone.
+// A package with no baseline for the run, or one a stated rise keeps open, is judged by its time budget alone.
 // A touched package past its baseline runs once more, with the touched set the time budget reads.
 // That run also holds the packages over their time budget.
 // It is a cost finding for the measures past their allowance in its run.
@@ -143,12 +143,19 @@
 // A landing may follow once the failed tests alone have passed again.
 // A call whose passes were carried from a tree that differs by inert files or formatting alone keeps that tree's figures.
 // A call over uncommitted changes keeps nothing.
-// Only a run of a whole package is kept.
+// A run that skipped a watched test of a package keeps its figure with the names of the tests it skipped there.
+// The figure sets a baseline of its own, and a run is judged against it only when it skips all those tests too.
+// Of the baselines that so bound a run, the one the newest landing measured counts.
+// It takes the higher counts that a later landing raised another of them to.
+// A run of a test the newest landings skipped is judged against an older baseline measured with every test it runs.
+// That is the newest one the record keeps, and the time budget alone judges the run when it keeps none, as after a raise.
+// Such a baseline still rises to at least the counts of the newer landings that skipped more.
+// A test of a tier that the run's tier neither is nor covers would not run, so skipping it takes nothing from the run.
+// A narrowed run that skipped a watched test keeps nothing.
 // A run on a farm held to fewer CPUs than it has sets no CPU baseline.
 // A package with a test skipped for what the host lacks is left out.
 // A package whose tests always skip so on a host gets no baseline from it,
 // and a raise of it drops a baseline that no landing on that host sets again.
-// So is one a whole run skipped a watched test of, and a narrowed run that skipped one keeps nothing.
 // `lym gate baseline raise <package>... --reason <why>` lets a change past its baseline land:
 // it records the rise for the worktree's task.
 // It refuses a folder's path unless the baseline record holds it or it is the import path of a package with Go files.

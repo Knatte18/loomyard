@@ -115,7 +115,9 @@ Both can write `.scratch` and lym's logs, and neither can write lym's own files 
    The socket folder is the one under `/tmp/lym-<your user id>/creel` whose name starts with the hub's short name.
    They stand in this pack since a gate's tent leaves it out.
 3. Run `tenter up` in the hub's folder, and answer yes to the login and to the command outside.
-4. In the hub's prime worktree, name the kinds. Begin with reviewers, which write only records:
+4. Turn `tent.gates` on, as [Turn it on](#turn-it-on) says, before you name `burler` or `burler-fixer`:
+   a gate call leaves a tent only then, and a code review that cannot run the tests stops and asks.
+   In the hub's prime worktree, name the kinds. Begin with reviewers, which write only records:
 
    ```sh
    lym config tent --set agents='[burler, bouncer-seed, bouncer-judge, fix-review]'

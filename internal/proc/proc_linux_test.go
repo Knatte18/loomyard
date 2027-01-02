@@ -191,6 +191,29 @@ func TestProcessTreeReads(t *testing.T) {
 		return ProcessSample{}, false
 	}
 
+	// The first sample knows every process that runs now, so the late child is one only a later sample can find.
+	var sampler TreeSampler
+	if _, err := sampler.Sample(os.Getpid()); err != nil {
+		t.Fatalf("Sample(own pid): %v", err)
+	}
+	late := exec.Command("sleep", "30")
+	if err := late.Start(); err != nil {
+		t.Fatalf("start sleep: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = late.Process.Kill()
+		_ = late.Wait()
+	})
+	again, err := sampler.Sample(os.Getpid())
+	if err != nil {
+		t.Fatalf("second Sample(own pid): %v", err)
+	}
+	for _, pid := range []int{os.Getpid(), childPID, late.Process.Pid} {
+		if _, found := find(again, pid); !found {
+			t.Errorf("second Sample(own pid) = %+v; want it to hold pid %d", again, pid)
+		}
+	}
+
 	tree, err := TreeSample(os.Getpid())
 	if err != nil {
 		t.Fatalf("TreeSample(own pid): %v", err)

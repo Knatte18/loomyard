@@ -455,6 +455,7 @@ func TestHubDelivery(t *testing.T) {
 			{"sent text in draft", fmt.Errorf("wrapped: %w", shuttleengine.ErrSentTextInDraft), creelengine.ErrNotLanded},
 			{"foreign box text", fmt.Errorf("wrapped: %w", shuttleengine.ErrForeignBoxText), creelengine.ErrNotLanded},
 			{"no running turn", fmt.Errorf("wrapped: %w", shuttleengine.ErrNoRunningTurn), creelengine.ErrNoRunningTurn},
+			{"turn not shown", fmt.Errorf("wrapped: %w", shuttleengine.ErrTurnNotShown), creelengine.ErrTurnNotShown},
 			{"other", other, other},
 			{"nil", nil, nil},
 		}

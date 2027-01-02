@@ -289,6 +289,8 @@
 // A retried clear or compact types nothing when the session has restarted for it since the earlier paste.
 // Every interrupt sends its key only to a running turn;
 // a pane with no running turn gets no key and ErrNoRunningTurn, and an open rewind picker fails with ErrRewindPickerOpen.
+// When the session's state says a turn runs and the pane shows none, the interrupt sends no key either.
+// It then fails with ErrTurnNotShown and logs the pane's text with its width and height.
 //
 // # Gates
 //

@@ -32,9 +32,10 @@ func TestFindWatchedTests(t *testing.T) {
 			want: []WatchedTest{{Name: "TestA", File: file, Patterns: []string{"*.cs", "internal/*/x.go"}}},
 		},
 		{
-			name: "two watch lines on one test concatenate their patterns in order",
-			pkg:  "package p\n\n// TestA watches two kinds.\n//\n//lym:watch *.cs\n//lym:watch *.sql *.go\nfunc TestA(t *testing.T) {}\n",
-			want: []WatchedTest{{Name: "TestA", File: file, Patterns: []string{"*.cs", "*.sql", "*.go"}}},
+			name: "two watch lines on one test of tier1 concatenate their patterns in order",
+			pkg: "package p\n\nimport \"" + RequireImportPath + "\"\n\n" +
+				"// TestA watches two kinds.\n//\n//lym:watch *.cs\n//lym:watch *.sql *.go\nfunc TestA(t *testing.T) {\n\ttiergate.Require(t, 1)\n}\n",
+			want: []WatchedTest{{Name: "TestA", File: file, Tier: 1, Patterns: []string{"*.cs", "*.sql", "*.go"}}},
 		},
 		{
 			name: "a watch line stacked with a guard, a seam and a keep line in any order is found",

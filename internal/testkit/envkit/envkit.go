@@ -157,6 +157,7 @@ var nilLegal = map[string]bool{
 	"DocumentSubject":                 true,
 	"CodeSubject":                     true,
 	"CodeDiff":                        true,
+	"TestsJudged":                     true,
 	"MergeInOnly":                     true,
 	"RecordHead":                      true,
 	"Harden":                          true,
@@ -617,6 +618,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			return shedadapters.Subject{Kind: shedadapters.SubjectCode, MergeBase: "merge-base", Head: "head", FullHash: "full-hash", PatchID: "patch-id"}, true, nil
 		},
 		CodeDiff:           func() (string, error) { return "", nil },
+		TestsJudged:        func() (bool, []string, error) { return true, nil, nil },
 		MergeInOnly:        func(string) (bool, error) { return false, nil },
 		RecordHead:         func() (string, error) { return "record-head", nil },
 		ReviewBase:         func() (string, error) { return "review-base", nil },

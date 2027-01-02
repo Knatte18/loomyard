@@ -72,6 +72,8 @@ type costCount struct {
 	of    func(testcost.Counts) float64
 	// source picks where a baseline's count was measured, nil when the baseline does not say.
 	source func(gateslot.CountsSource) *gateslot.FigureSource
+	// lifted picks when a baseline's count was last raised by a landing of fewer tests; it is nil for a timed count.
+	lifted func(gateslot.CountLifts) time.Time
 }
 
 // fixedFloor returns a floor of least at every baseline.
@@ -83,11 +85,14 @@ func fixedFloor(least float64) func(float64) float64 {
 // The kernel counts are not among them: they are recorded and reported until their spread between runs is known.
 var costCounts = []costCount{
 	{name: "processes", floor: fixedFloor(gateslot.ProcessNoise), of: func(c testcost.Counts) float64 { return float64(c.Processes) },
-		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.Processes }},
+		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.Processes },
+		lifted: func(l gateslot.CountLifts) time.Time { return l.Processes }},
 	{name: "git calls", floor: fixedFloor(gateslot.GitCallNoise), of: func(c testcost.Counts) float64 { return float64(c.GitCalls) },
-		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.GitCalls }},
+		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.GitCalls },
+		lifted: func(l gateslot.CountLifts) time.Time { return l.GitCalls }},
 	{name: "tmux servers", floor: fixedFloor(gateslot.TmuxServerNoise), of: func(c testcost.Counts) float64 { return float64(c.TmuxServers) },
-		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.TmuxServers }},
+		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.TmuxServers },
+		lifted: func(l gateslot.CountLifts) time.Time { return l.TmuxServers }},
 	{name: "sleep seconds", timed: true, floor: gateslot.SleepSlack, of: func(c testcost.Counts) float64 { return c.SleepSeconds },
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.SleepSeconds }},
 }
@@ -179,12 +184,14 @@ func newRatchetPolicy(cfg gateslot.Config, request testRequest, hubGateDir strin
 	}
 }
 
-// baselineOf returns pkg's baseline in tier, else its baseline in the lowest tier that covers tier.
+// baselineOf returns the baseline that pkg's cost in run is judged against.
+// It is the package's one in run's tier, else its one in the lowest tier that covers that tier.
 // The number it returns is the tier that holds the baseline.
 // A covering tier runs at least the covered tier's tests, so its figures bound the covered tier's from above.
-func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg string, tier int) (gateslot.TierBaseline, int, bool) {
-	for _, number := range append([]int{tier}, p.covering[tier]...) {
-		if baseline, found := baselines.Of(pkg, number, p.now); found {
+// A baseline measured without a test that run does not skip bounds nothing and is passed over.
+func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg string, run tierRun) (gateslot.TierBaseline, int, bool) {
+	for _, number := range append([]int{run.number}, p.covering[run.number]...) {
+		if baseline, found := baselines.Bounding(pkg, number, run.skip, p.now); found {
 			return baseline, number, true
 		}
 	}
@@ -192,21 +199,21 @@ func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg strin
 }
 
 // overruns returns the packages of times past what their baseline in baselines allows.
-// times were measured in a run of tier on host.
+// times were measured in run on host.
 // A package that failed, was never measured or printed no cost line is not judged.
-// Nor is one with no baseline in tier or in a tier that covers it.
+// Nor is one with no baseline for run in its tier or in a tier that covers it.
 // A count is past its baseline when it exceeds the baseline by more than both the margin's share and its floor.
 // The CPU time is judged only against the baseline of the same host, and only while cpuFactor is set;
 // it is past it when it exceeds the baseline times the factor plus a fixed slack of CPU seconds.
 // A rise that counts only beside a count's rise is no overrun when no count rose, and is returned in lone instead.
 // Both lists come sorted by package.
-func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, host costHost, times map[string]packageTime) (overruns, lone []gateslot.CostOverrun) {
+func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, run tierRun, host costHost, times map[string]packageTime) (overruns, lone []gateslot.CostOverrun) {
 	for _, pkg := range slices.Sorted(maps.Keys(times)) {
 		measured := times[pkg]
 		if !measured.measured || measured.failed || !measured.costed {
 			continue
 		}
-		baseline, _, found := p.baselineOf(baselines, pkg, tier)
+		baseline, _, found := p.baselineOf(baselines, pkg, run)
 		if !found {
 			continue
 		}
@@ -255,7 +262,7 @@ func (e *execution) judgeCosts(run tierRun, result tierResult) costJudgment {
 		return costJudgment{}
 	}
 	judged := costJudgment{host: costHost{name: e.hostOf(result.record), farm: result.record.Host != "", cpus: result.record.FarmCPUs}}
-	judged.overruns, judged.lone = e.ratchet.overruns(e.costBaselines(), run.number, judged.host, result.packageTimes)
+	judged.overruns, judged.lone = e.ratchet.overruns(e.costBaselines(), run, judged.host, result.packageTimes)
 	judged.touched = e.touchedPackages(run, overrunPackages(judged.overruns))
 	judged.loneTouched = e.touchedPackages(run, overrunPackages(judged.lone))
 	return judged
@@ -282,9 +289,9 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 	}
 	one := map[string]packageTime{overrun.Package: again}
 	rerunHost := costHost{name: rerun.host, farm: rerun.farm, cpus: rerun.farmCPUs}
-	second, secondLone := e.ratchet.overruns(e.costBaselines(), run.number, rerunHost, one)
+	second, secondLone := e.ratchet.overruns(e.costBaselines(), run, rerunHost, one)
 	isCPU := func(rise gateslot.CostRise) bool { return rise.Measure == gateslot.CPUMeasure }
-	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run.number)
+	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run)
 	cpuStands := rerunHost.cpuBasis(baseline) == cpuUnjudged
 	var secondRises []gateslot.CostRise
 	if len(second) > 0 {
@@ -339,9 +346,9 @@ func (e *execution) sortRises(run tierRun, host costHost, overrun gateslot.CostO
 	var sorted sortedRises
 	finding, loaded, remeasured := e.confirmed(run, overrun, rerun)
 	sorted.cleared = risesWithout(overrun.Rises, finding.Rises, loaded)
-	finding.Origins = e.riseOrigins(finding, run.number)
-	finding, sorted.inherited = e.splitInherited(finding, run.number)
-	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run.number)
+	finding.Origins = e.riseOrigins(finding, run)
+	finding, sorted.inherited = e.splitInherited(finding, run)
+	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run)
 	basis := host.cpuBasis(baseline)
 	sorted.finding, sorted.lone = splitLone(finding, basis)
 	sorted.finding.Repeated = measuredAgain(sorted.finding.Rises, remeasured)
@@ -429,7 +436,7 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 		if len(finding.Rises) == 0 {
 			continue
 		}
-		finding.LackedCommit = e.lackedBaselineCommit(finding, run.number)
+		finding.LackedCommit = e.lackedBaselineCommit(finding, run)
 		result.record.CostFindings = append(result.record.CostFindings, finding)
 		line := gateslot.CostFindingLine(label, finding)
 		result.log = append(result.log, line+"\n"...)
@@ -447,13 +454,13 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 }
 
 // splitInherited splits overrun into the rises the change under test made and those its branch had from its parent.
-// overrun, of a run of tier, must name the origin of each rise.
+// overrun, of run, must name the origin of each rise.
 // A rise is judged against the figure of the newest landing that HEAD of the worktree under test holds.
 // It is inherited when it is within an allowance over that figure:
 // the larger of the one the rise has over its baseline and the one the ratchet allows over the figure.
 // The origin of each returned rise names that figure.
-func (e *execution) splitInherited(overrun gateslot.CostOverrun, tier int) (own, inherited gateslot.CostOverrun) {
-	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, tier)
+func (e *execution) splitInherited(overrun gateslot.CostOverrun, run tierRun) (own, inherited gateslot.CostOverrun) {
+	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run)
 	own, inherited = overrun, overrun
 	own.Rises, own.Origins, inherited.Rises, inherited.Origins = nil, nil, nil, nil
 	for i, origin := range overrun.Origins {
@@ -555,16 +562,25 @@ func costCountNamed(name string) costCount {
 }
 
 // addMeasurement adds costs, what result's run of run measured on host, to the call's measurements.
-// Only a run of the whole package counts, since a partial one costs less than the package does.
-// So a package with a skip for what the host lacks, or one the run skipped a watched test of, is left out.
+// A package the run skipped a watched test of, one its tier would have run, costs more when it runs whole.
+// Its cost is therefore added with the names of those tests.
+// One with a skip for what the host lacks is left out, and so is one whose skipped watched tests the run does not tell.
 func (e *execution) addMeasurement(run tierRun, result tierResult, host costHost, costs map[string]testcost.Cost) {
-	whole := maps.Clone(costs)
-	maps.DeleteFunc(whole, func(pkg string, _ testcost.Cost) bool { return run.skipsWatchedIn(pkg) })
+	whole, partial := maps.Clone(costs), map[string]gateslot.PartialCost{}
 	for _, skip := range result.toolSkips {
 		delete(whole, skip.pkg)
 	}
-	if len(whole) > 0 {
-		e.measured = append(e.measured, gateslot.Measurement{Tier: run.number, Host: host.name, CPUs: host.cpus, Costs: whole})
+	for pkg, cost := range whole {
+		if !run.skipsWatchedIn(pkg) {
+			continue
+		}
+		delete(whole, pkg)
+		if skipped := run.watchedSkippedIn(pkg); len(skipped) > 0 {
+			partial[pkg] = gateslot.PartialCost{Skipped: skipped, Cost: cost}
+		}
+	}
+	if len(whole)+len(partial) > 0 {
+		e.measured = append(e.measured, gateslot.Measurement{Tier: run.number, Host: host.name, CPUs: host.cpus, Costs: whole, Partial: partial})
 	}
 }
 
@@ -597,15 +613,15 @@ func (e *execution) costBaselines() gateslot.PackageBaselines {
 	return *e.ratchet.baselines
 }
 
-// lackedBaselineCommit returns the commit of a landing behind finding, of a run of tier.
+// lackedBaselineCommit returns the commit of a landing behind finding, of run.
 // That landing lowered a baseline figure the finding rose past.
 // With no such landing, it is a newest landing whose figure one of the rises is within the allowance of.
 // finding must name the origin of each rise.
 // It returns "" when no such landing is one the branch lacks and its parent branch holds.
 // A branch that lacks a lowering landing may still run the costlier tests it replaced.
 // One that lacks such a newest landing has not merged what that landing measured.
-func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int) string {
-	baseline, _, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, tier)
+func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, run tierRun) string {
+	baseline, _, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, run)
 	if !found {
 		return ""
 	}
@@ -626,15 +642,15 @@ func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int)
 	return ""
 }
 
-// riseOrigins returns where the baseline of each rise of finding, of a run of tier, was measured.
+// riseOrigins returns where the baseline of each rise of finding, of run, was measured.
 // Each origin also holds the newest landing's figure of the same measure where the record keeps one:
 // a CPU time only from the finding's own machine, and a count from the newest landing of any machine.
 // A landing measured on several machines gives the count of the finding's own machine where it has one.
 // A later landing whose measurement set the baseline's count, and which no kept one holds, gives that count instead.
 // For a measurement the baseline does not name, a CPU time gives the landing that last lowered it on that machine,
 // and a count gives an empty source.
-func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gateslot.RiseOrigin {
-	baseline, number, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, tier)
+func (e *execution) riseOrigins(finding gateslot.CostOverrun, run tierRun) []gateslot.RiseOrigin {
+	baseline, number, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, run)
 	if !found {
 		return nil
 	}
@@ -642,7 +658,7 @@ func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gatesl
 	newest, newestFound := newestLanding(baseline, finding.Host)
 	origins := make([]gateslot.RiseOrigin, 0, len(finding.Rises))
 	for _, rise := range finding.Rises {
-		origin := gateslot.RiseOrigin{Measure: rise.Measure, Tier: number, RunTier: tier}
+		origin := gateslot.RiseOrigin{Measure: rise.Measure, Tier: number, RunTier: run.number}
 		if rise.Measure == gateslot.CPUMeasure {
 			source, recorded := baseline.CPUSource[finding.Host]
 			if !recorded {
@@ -700,7 +716,8 @@ func unkeptFigure(baseline gateslot.TierBaseline, host, measure string) (gateslo
 	source := count.source(baseline.CountsSource)
 	newest, found := newestLanding(baseline, host)
 	value := count.of(baseline.Counts)
-	if source == nil || source.Commit == "" || !found || !baseline.Updated.After(newest.LandedAt) || value <= count.of(newest.Counts) {
+	later := baseline.Updated.After(newest.LandedAt) || count.lifted(baseline.Lifted).After(newest.LandedAt)
+	if source == nil || source.Commit == "" || !found || !later || value <= count.of(newest.Counts) {
 		return gateslot.LandedFigure{}, false
 	}
 	return gateslot.LandedFigure{FigureSource: *source, Value: value}, true

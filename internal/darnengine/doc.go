@@ -18,6 +18,7 @@
 // TreeScopedTargets classifies a diff's changed paths; an empty path list is tree-scoped.
 // A diff whose touched trees have no target, such as one of documents alone, runs the module's guard tests and no others,
 // so a broken link between documents stops the run that made it.
+// A diff that touches such a tree and one with a target runs the guard tests beside that target.
 // A diff that changes no file runs nothing.
 // A tree-scoped diff gets no whole-module run before it lands.
 // A break outside the listed trees reaches the parent unless the trees' tests or the guard-marked scans exercise it.

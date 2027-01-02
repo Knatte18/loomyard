@@ -813,6 +813,18 @@ func Tier0BaseCall(call, base string) string {
 	return call + " --" + Tier0BaseFlag + " " + base
 }
 
+// GuardsFlag is the `lym gate test` flag, without its dashes, that runs the guard tests after a call's listed tiers.
+const GuardsFlag = "guards"
+
+// WithGuards returns call, a `lym gate test` call that holds no `--`, with GuardsFlag added last.
+// In a hub none of whose languages has guard tests, it returns call unchanged, since the gate refuses the flag there.
+func (c Config) WithGuards(call string) string {
+	if !c.GoExtras() {
+		return call
+	}
+	return call + " --" + GuardsFlag
+}
+
 // GuardsOnlyFlag is the `lym gate test` flag, without its dashes, that runs the guard tests of a `--gate` call alone.
 // No listed tier of the key then runs a command.
 const GuardsOnlyFlag = "guards-only"

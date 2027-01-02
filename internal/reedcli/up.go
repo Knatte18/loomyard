@@ -191,7 +191,8 @@ running, or when it is parked at a dependency wait row. Parked is read from the
 committed park mark, and then no batten process, driver or step loop of the
 pair may be live. A run that is running and not paused is refused with the way forward "lym tender pause <slug>", then "lym
 reed down" again, and its session is left alone. The prime is no pair and is
-brought down as before.
+brought down as before. A run whose step it cut goes on under its next driver
+once no pause covers it.
 
 When this worktree's state was recorded against a DIFFERENT session that is
 still running on the hub's server — after the worktree directory was renamed,

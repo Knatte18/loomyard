@@ -54,7 +54,7 @@ func newWatchdog(window, period time.Duration, out io.Writer) watchdog {
 	return watchdog{
 		window:   window,
 		period:   period,
-		sample:   proc.TreeSample,
+		sample:   new(proc.TreeSampler).Sample,
 		runnable: proc.HasRunnableThread,
 		signal:   sendQuit,
 		now:      time.Now,

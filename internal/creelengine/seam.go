@@ -51,7 +51,7 @@ type Delivery interface {
 	Command(strand Strand, command Command) error
 	// Interrupt sends the guarded interrupt to the strand's running turn.
 	// It clears the prompt that the interrupt restores.
-	// Callers check for ErrNoRunningTurn, and for ErrClearFailed with `errors.Is`.
+	// Callers check for ErrNoRunningTurn and ErrTurnNotShown, and for ErrClearFailed with `errors.Is`.
 	Interrupt(strand Strand) error
 }
 
@@ -115,6 +115,10 @@ var (
 	ErrNotLanded = errors.New("creel: the text was typed but not confirmed")
 	// ErrNoRunningTurn means an interrupt found no running turn and sent nothing.
 	ErrNoRunningTurn = errors.New("creel: the receiver has no running turn")
+	// ErrTurnNotShown means an interrupt sent nothing:
+	// the pane shows no turn though the session's state says one runs.
+	// The turn may still be running.
+	ErrTurnNotShown = errors.New("creel: the session's state says a turn runs, but the receiver's pane shows none, so no interrupt key was sent and the turn may go on; the pane's text is in lym's log; way forward: interrupt it again, or press Esc in its pane")
 	// ErrClearFailed means the interrupt was sent and only the clear of the prompt it restored failed.
 	ErrClearFailed = errors.New("creel: the interrupt was sent, but clearing the prompt it restored failed")
 )

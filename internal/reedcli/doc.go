@@ -16,6 +16,7 @@
 //
 // In a task pair, `down` ends processes before it kills the session.
 // That step reads local state only and never waits at the network gate.
+// A run whose loop it ends is left to its next driver, which resumes it once no pause covers it.
 // The envelope carries `ended_processes`, the `{pid, role}` of each process ended.
 // `DownWorktree` runs the same `down` for a worktree its caller names, with no envelope.
 //

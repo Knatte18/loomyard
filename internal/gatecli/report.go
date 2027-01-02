@@ -547,16 +547,17 @@ type latestPeak struct {
 }
 
 // packageCostRow is one row of a report's package_costs.
-// A row of a package and tier holds its baseline, newest cost and newest memory peak where they exist,
+// A row of a package and tier holds its baselines, newest cost and newest memory peak where they exist,
 // and the package's stated rises.
-// A package a stated rise holds with none of the three in any tier gets one row with no tier.
+// A package a stated rise holds with none of these in any tier gets one row with no tier.
 type packageCostRow struct {
-	Package  string                   `json:"package"`
-	Tier     *int                     `json:"tier,omitempty"`
-	Baseline *gateslot.TierBaseline   `json:"baseline,omitempty"`
-	Raise    []gateslot.BaselineRaise `json:"raise,omitempty"`
-	Latest   *latestCost              `json:"latest,omitempty"`
-	Peak     *latestPeak              `json:"latest_peak,omitempty"`
+	Package  string                      `json:"package"`
+	Tier     *int                        `json:"tier,omitempty"`
+	Baseline *gateslot.TierBaseline      `json:"baseline,omitempty"`
+	Skipping []gateslot.SkippingBaseline `json:"skipping,omitempty"`
+	Raise    []gateslot.BaselineRaise    `json:"raise,omitempty"`
+	Latest   *latestCost                 `json:"latest,omitempty"`
+	Peak     *latestPeak                 `json:"latest_peak,omitempty"`
 }
 
 // packageCostRows joins baselines with latest and peaks into the report's rows, sorted by package and then tier.
@@ -564,6 +565,9 @@ func packageCostRows(baselines gateslot.PackageBaselines, latest map[costKey]lat
 	keys := map[costKey]bool{}
 	for pkg, entry := range baselines.Packages {
 		for tier := range entry.Tiers {
+			keys[costKey{pkg: pkg, tier: tier}] = true
+		}
+		for tier := range entry.Skipping {
 			keys[costKey{pkg: pkg, tier: tier}] = true
 		}
 	}
@@ -575,8 +579,9 @@ func packageCostRows(baselines gateslot.PackageBaselines, latest map[costKey]lat
 	}
 	rows := []packageCostRow{}
 	for key := range keys {
-		row := packageCostRow{Package: key.pkg, Tier: &key.tier, Raise: baselines.Packages[key.pkg].Raise}
-		if baseline, found := baselines.Packages[key.pkg].Tiers[key.tier]; found {
+		entry := baselines.Packages[key.pkg]
+		row := packageCostRow{Package: key.pkg, Tier: &key.tier, Skipping: entry.Skipping[key.tier], Raise: entry.Raise}
+		if baseline, found := entry.Tiers[key.tier]; found {
 			row.Baseline = &baseline
 		}
 		if cost, found := latest[key]; found {

@@ -125,6 +125,15 @@ func testCapturePaneArgv(t *testing.T) {
 			if got != tt.wantCapture {
 				t.Errorf("capture = %q; want %q", got, tt.wantCapture)
 			}
+			fake.answerFunc("display-message", func(args []string) (string, error) {
+				if args[len(args)-1] == paneSizeFormat {
+					return "53 50\n", nil
+				}
+				return "$0|4321|1787000000", nil
+			})
+			if width, height, err := e.PaneSize("a"); err != nil || width != 53 || height != 50 {
+				t.Errorf("PaneSize() = %d, %d, %v; want 53, 50", width, height, err)
+			}
 		})
 	}
 }

@@ -228,17 +228,23 @@ func WithEditorWayForward(err error) error {
 	return fmt.Errorf("%w; fix the named %s key in lym config darn's editor from the prime, then re-run the lym command that refused", err, keyName(treeScopeKey))
 }
 
-// TreeScopedTargets reports whether a diff is tree-scoped and returns the targets of the trees it touches.
-// Tree scope is off when cfg holds no tree; the answer is then (nil, false).
+// TouchedTrees is what the trees a tree-scoped diff touches have to test them.
+type TouchedTrees struct {
+	// Targets are the trees' non-empty targets, deduplicated, in tree-path order, so no path text reaches them.
+	Targets []string
+	// Untargeted means some touched tree has no target, so Targets leave its files untested.
+	Untargeted bool
+}
+
+// TreeScopedTargets reports whether a diff is tree-scoped and returns what the trees it touches have to test them.
+// Tree scope is off when cfg holds no tree, and no diff is then tree-scoped.
 // A diff is tree-scoped when every path lies in some tree, an empty path list included.
 // A path lies in a tree when it equals the tree or sits below it.
 // A path touches every tree it lies in, nested trees included.
-// The targets are the touched trees' non-empty targets, deduplicated, in tree-path order, so no path text reaches them.
-// When no touched tree has a target, as for a docs-only or empty diff, the answer is (nil, true).
-// That scoped answer means the trees have no tests of their own to run.
-func TreeScopedTargets(cfg Config, paths []string) ([]string, bool) {
+// A diff that is not tree-scoped gets the zero TouchedTrees, and so does an empty one.
+func TreeScopedTargets(cfg Config, paths []string) (TouchedTrees, bool) {
 	if len(cfg.TreeScope) == 0 {
-		return nil, false
+		return TouchedTrees{}, false
 	}
 	trees := make([]string, 0, len(cfg.TreeScope))
 	for tree := range cfg.TreeScope {
@@ -256,16 +262,21 @@ func TreeScopedTargets(cfg Config, paths []string) ([]string, bool) {
 			}
 		}
 		if !inAnyTree {
-			return nil, false
+			return TouchedTrees{}, false
 		}
 	}
 
-	var targets []string
+	var found TouchedTrees
 	for _, tree := range trees {
+		if !touched[tree] {
+			continue
+		}
 		target := cfg.TreeScope[tree]
-		if touched[tree] && target != "" && !slices.Contains(targets, target) {
-			targets = append(targets, target)
+		if target == "" {
+			found.Untargeted = true
+		} else if !slices.Contains(found.Targets, target) {
+			found.Targets = append(found.Targets, target)
 		}
 	}
-	return targets, true
+	return found, true
 }

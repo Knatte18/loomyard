@@ -693,7 +693,8 @@ func TestPause(t *testing.T) {
 		}},
 		{"a second Esc whose settle leaves no running turn on the pane is interrupted", func(t *testing.T) {
 			p := newPair("p1", "a")
-			p.busy["g-a"] = []bool{true}
+			// The readings are the grace's probe, the check before each Esc, then the one after the second.
+			p.busy["g-a"] = []bool{true, true, true, false}
 			e := newEnv(t, p)
 
 			report := e.pause("", 0)
@@ -739,6 +740,25 @@ func TestPause(t *testing.T) {
 			}
 			if live := e.record().Live; len(live) != 1 || !reflect.DeepEqual(live[0].Sessions, []pauserecord.Session{recorded("p1", "a")}) {
 				t.Errorf("live entries = %+v; want the session still recorded", live)
+			}
+		}},
+		{"a turn the pane does not show at either Esc or after the second is turn_not_shown alone and stays recorded", func(t *testing.T) {
+			notShown := fmt.Errorf("%w (strand g-a)", shuttleengine.ErrTurnNotShown)
+			for _, errs := range [][]error{{notShown}, {nil, notShown}, {nil, nil}} {
+				p := newPair("p1", "a")
+				p.busy["g-a"] = []bool{true}
+				p.interruptErrs["g-a"] = errs
+				e := newEnv(t, p)
+
+				report := e.pause("", 0)
+
+				if len(p.interrupts) != len(errs) || !reflect.DeepEqual(report.TurnNotShown, []string{"a"}) ||
+					len(report.NoRunningTurn)+len(report.Interrupted)+len(report.AlreadyIdle)+len(report.Refused) != 0 {
+					t.Errorf("interrupts %v and report %+v; want %d Esc and a turn_not_shown alone", p.interrupts, report, len(errs))
+				}
+				if live := e.record().Live; len(live) != 1 || !reflect.DeepEqual(live[0].Sessions, []pauserecord.Session{recorded("p1", "a")}) {
+					t.Errorf("live entries = %+v; want the session still recorded", live)
+				}
 			}
 		}},
 		{"a background session holds no grace, gets no Esc, is not recorded and is listed with its tasks", func(t *testing.T) {

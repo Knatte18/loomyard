@@ -31,7 +31,8 @@ var planWordPattern = regexp.MustCompile(`(?i)\b(?:plans?|cards?|batch(?:es)?)\b
 // Each is read whether or not the run has a plan.
 var codeReviewerTexts = []string{
 	"burler-step-1-explore", "burler-step-review", "burler-review-format",
-	"loom-fragment-test-economy", "loom-fragment-tooling-names", "pattern-fragment-changes", "pattern-fragment-entry-bar",
+	"loom-fragment-test-economy", "loom-fragment-tests-not-run", "loom-fragment-tooling-names",
+	"pattern-fragment-changes", "pattern-fragment-entry-bar",
 }
 
 func TestLoomRubrics(t *testing.T) {

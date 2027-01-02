@@ -683,6 +683,43 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		}
 		_ = firstLease.Release()
 		_ = secondLease.Release()
+
+		// Only a call that computes its own scope settles the tests of the tree, and only of the tree it ran on.
+		requireJudged := func(want bool, after string) {
+			t.Helper()
+			if got, _, err := TestsJudgedHead(f.hub.Location); err != nil || got != want {
+				t.Errorf("TestsJudgedHead() after %s = %t, %v; want %t", after, got, err, want)
+			}
+			if g, code := callGate(t, gateRun{cwd: f.prime, args: []string{"tests-judged"}}); (code == 0) != want {
+				t.Errorf("gate tests-judged after %s = exit %d, %s; want ok %t", after, code, g.stdout.String(), want)
+			}
+		}
+		requireJudged(false, "a --gate call")
+		// The fixture is no Go module, so a computed scope needs a language that derives none.
+		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) { cfg["scoper"] = "none" }))
+		passGate(t, gateRun{cwd: f.prime, args: []string{"test", "./pkg"}})
+		requireJudged(false, "a call over a target")
+		passGate(t, gateRun{cwd: f.prime, args: []string{"test"}})
+		requireJudged(true, "a call with no words")
+		gitkit.CommitFile(t, f.prime, "code/more.go", "package code\n", "add a file")
+		requireJudged(false, "a new commit")
+		stray := filepath.Join(f.prime, "stray.txt")
+		if err := os.WriteFile(stray, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, uncommitted, err := TestsJudgedHead(f.hub.Location); err != nil || !slices.Contains(uncommitted, "stray.txt") {
+			t.Errorf("TestsJudgedHead() with a stray file = %q, %v; want it to name stray.txt", uncommitted, err)
+		}
+		if err := os.Remove(stray); err != nil {
+			t.Fatal(err)
+		}
+		f.writeConfig(t, []byte("tiers: ["))
+		if _, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test"}}); code == 0 {
+			t.Error("a call under a broken gate config exits 0; want it refused")
+		}
+		requireJudged(false, "a refused call")
+		f.writeConfig(t, []byte("slots: 2\n"))
+		requireJudged(true, "the hub dropped its tiers")
 	})
 
 	t.Run("a free slot runs the tier under its env, exits with its code and records the run", func(t *testing.T) {

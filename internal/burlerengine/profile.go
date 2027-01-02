@@ -123,7 +123,8 @@ type RunOpts struct {
 	// An empty NoteID gives this round no note path.
 	NoteID string
 	// Gate is the per-invocation list of mechanical validators this round's shuttle run is gated by.
-	// An empty list is ungated.
+	// On the review half the entries judge an approving review alone, after the half's own entries.
+	// An empty list adds no validator.
 	Gate shuttleengine.GateSpec
 	// DecisionsRouted marks a fix whose review's decision-class findings go to the run's parent.
 	// Those findings are then not fixer work; false keeps every finding as fixer work.

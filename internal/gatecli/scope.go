@@ -62,8 +62,8 @@ type tierScope struct {
 	unselected []string
 	// skip names the `//lym:watch` tests that the tier's diff leaves alone, sorted.
 	skip []string
-	// skipPackages are the import paths of the packages that hold the tests of skip; nil leaves them untold.
-	skipPackages []string
+	// skipIn maps the import path of each package that holds tests of skip to those tests; nil leaves them untold.
+	skipIn map[string][]impactset.WatchedTest
 }
 
 // scope is what a call's tiers run over.
@@ -115,8 +115,8 @@ type scope struct {
 	// skip names the `//lym:watch` tests that the scope's changed files leave alone, sorted.
 	// Each listed tier's run skips them.
 	skip []string
-	// skipPackages are the import paths of the packages that hold the tests of skip; nil leaves them untold.
-	skipPackages []string
+	// skipIn maps the import path of each package that holds tests of skip to those tests; nil leaves them untold.
+	skipIn map[string][]impactset.WatchedTest
 	// unwatched names, per worktree-relative package directory, the `//lym:watch` tests a landing's change leaves alone.
 	// The guard step leaves them out.
 	unwatched map[string][]string
@@ -155,7 +155,7 @@ func (s scope) forTier(number int) scope {
 	s.noCode = slices.Contains(s.noCodeTiers, number)
 	if share, ok := s.tiers[number]; ok {
 		s.whole, s.modules, s.noTests, s.unselected = share.whole, share.modules, share.noTests, share.unselected
-		s.skip, s.skipPackages = share.skip, share.skipPackages
+		s.skip, s.skipIn = share.skip, share.skipIn
 	}
 	return s
 }
@@ -314,8 +314,7 @@ func printLines(w io.Writer, lines []string) {
 // The guard step then takes the guard tests of the packages that depend on them.
 // Such a key also runs tier1 over the packages where the change edits a test file, as a --card scope does.
 // It reads the change's files from the parent merge base as a --card scope does.
-// That holds whether the derivation narrowed, widened to whole or took explicit targets.
-// A --guards call over explicit targets reads none.
+// That holds whether the derivation narrowed, widened to whole or took explicit targets, with --guards or without.
 // So the call names the changed tests it leaves unrun; explicit targets run no tier1 beside them.
 // A change touching a gate.risk.high_paths pattern's path widens a key of scope own to the dependents.
 // A change whose every file a gate.risk.low_paths pattern matches narrows a key of scope diff.
@@ -363,10 +362,14 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		if request.tier0Base != "" {
 			printLine(request.stderr, fmt.Sprintf("gate test: explicit targets replace the scope of --gate %s, so --%s narrows nothing", request.gate, gateslot.Tier0BaseFlag))
 		}
+		sc := scope{form: scopeTargets}
 		if request.guards {
-			return targetsReach(ctx, cfg.ExtrasView(), location, root, request)
+			var err error
+			if sc, err = targetsReach(ctx, cfg.ExtrasView(), location, root, request); err != nil {
+				return scope{}, err
+			}
 		}
-		return withChangedTests(ctx, cfg.ExtrasView(), location, root, request, scope{form: scopeTargets}), nil
+		return withChangedTests(ctx, cfg.ExtrasView(), location, root, request, sc), nil
 	case request.all:
 		sc := allScope(ctx, cfg, location, root, request)
 		var err error

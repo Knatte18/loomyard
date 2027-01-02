@@ -26,6 +26,8 @@
 // The engine sends Esc only, never text; it kills no pane, strand or process and never touches the orch.
 // A session whose turn ended with background work is sent no key and is listed under `background`.
 // A session still running after its last interrupt is reported, not interrupted again.
+// A session whose state says a turn runs while its pane shows none is sent no further key.
+// It is listed under `turn_not_shown`, since its turn may go on.
 //
 // # Resume
 //

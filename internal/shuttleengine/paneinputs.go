@@ -54,7 +54,7 @@ func (r *Runner) Inject(guid string, inputs []PaneInput) error {
 // The engine is the one the run's record names, or for a strand with no run record the live strand's provider.
 // Accepting a gate is the engine's own choreography, so the call grants no permission the strand did not already ask for.
 func (r *Runner) AcceptStartupGate(guid string) (bool, error) {
-	engine, err := r.interruptEngine(guid)
+	engine, _, err := r.interruptTarget(guid)
 	if err != nil {
 		return false, err
 	}

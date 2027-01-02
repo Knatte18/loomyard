@@ -1,6 +1,7 @@
 // baseline.go keeps the cost baselines of a hub's Go test packages in the hub's gate directory.
 // A baseline holds a package's counts per tier and its CPU time per tier and machine.
-// Its processes, git calls and tmux servers are what the newest landing measured, and its times the least one measured.
+// Its processes, git calls and tmux servers are what the newest landing with its tests measured.
+// A later landing with fewer tests may have raised them, and its times are the least a landing measured.
 // A task's measurement waits in the record beside the baselines until the task's work lands.
 
 package gateslot
@@ -42,15 +43,19 @@ type PackageBaselines struct {
 
 // PackageBaseline is one package's baseline in each tier, and the stated rises that keep them open.
 type PackageBaseline struct {
-	// Tiers maps a tier number to the package's baseline in that tier's runs.
+	// Tiers maps a tier number to the package's baseline in that tier's runs, measured with all its tests.
 	Tiers map[int]TierBaseline `json:"tiers,omitempty"`
+	// Skipping maps a tier number to the baselines that runs skipping some of the package's tests measured.
+	// Each is for another set of tests, and they come in the order they were last set.
+	Skipping map[int][]SkippingBaseline `json:"skipping,omitempty"`
 	// Raise holds the stated rises that keep the package's baselines open, at most one per task.
 	Raise []BaselineRaise `json:"raise,omitempty"`
 }
 
 // TierBaseline is the cost of one package in one tier that a change is judged against.
 type TierBaseline struct {
-	// Counts holds the processes, git calls and tmux servers of the newest landing's run.
+	// Counts holds the processes, git calls and tmux servers of the newest landing's run with the baseline's own tests.
+	// A later landing with fewer tests may have raised them.
 	// Its sleep time is the least a landing's run took, lowered only by one below it by more than SleepSlack.
 	// Its kernel counts are the least too; they are kept and reported, and no call is judged against them.
 	Counts testcost.Counts `json:"counts"`
@@ -61,6 +66,8 @@ type TierBaseline struct {
 	CPUCounts map[string]int `json:"cpu_counts,omitempty"`
 	// Updated is when a landing's measurement was last folded into the baseline.
 	Updated time.Time `json:"updated"`
+	// Lifted says when landings measured with fewer tests last raised the counts of the baseline.
+	Lifted CountLifts `json:"lifted,omitzero"`
 	// RaisedBy is the stated rise the baseline was set under, nil for one no rise set.
 	RaisedBy *BaselineRaise `json:"raised_by,omitempty"`
 	// CountsLoweredBy is the landing commit whose measurement last lowered a judged count.
@@ -99,6 +106,14 @@ type CountsSource struct {
 	GitCalls     *FigureSource `json:"git_calls,omitempty"`
 	TmuxServers  *FigureSource `json:"tmux_servers,omitempty"`
 	SleepSeconds *FigureSource `json:"sleep_seconds,omitempty"`
+}
+
+// CountLifts says when a landing measured with fewer tests last raised each judged count of a baseline.
+// A field is zero for a count none has raised.
+type CountLifts struct {
+	Processes   time.Time `json:"processes,omitzero"`
+	GitCalls    time.Time `json:"git_calls,omitzero"`
+	TmuxServers time.Time `json:"tmux_servers,omitzero"`
 }
 
 // LandedCost is what one landing's measurement of a package cost, without its kernel counts.
@@ -143,8 +158,10 @@ type Measurement struct {
 	Tier  int       `json:"tier"`
 	Host  string    `json:"host"`
 	// CPUs are the CPUs a farm named for the run; the zero CPUs is a run on the gate's own machine or a farm that names none.
-	CPUs  farmwire.CPUs            `json:"cpus,omitzero"`
-	Costs map[string]testcost.Cost `json:"costs"`
+	CPUs farmwire.CPUs `json:"cpus,omitzero"`
+	// Costs holds the packages the run ran whole, and Partial those it skipped some tests of.
+	Costs   map[string]testcost.Cost `json:"costs"`
+	Partial map[string]PartialCost   `json:"partial,omitempty"`
 }
 
 // PendingMeasurement is what a task's gate calls measured, on every tree they ran on, kept until the task's work lands.
@@ -194,7 +211,8 @@ func (b PackageBaselines) RaisedBy(pkg, slug string, now time.Time) bool {
 	return slices.ContainsFunc(b.Packages[pkg].Raise, func(raise BaselineRaise) bool { return raise.Slug == slug && raise.holds(now) })
 }
 
-// Of returns pkg's baseline in tier, and false when it has none there or a stated rise keeps it open at now.
+// Of returns pkg's baseline in tier over all its tests.
+// It returns false when pkg has none there or a stated rise keeps it open at now.
 func (b PackageBaselines) Of(pkg string, tier int, now time.Time) (TierBaseline, bool) {
 	if b.Holds(pkg, now) {
 		return TierBaseline{}, false
@@ -235,7 +253,7 @@ func KeepMeasurement(path, slug string, tree MeasuredTree, measured []Measuremen
 // SettleMeasurement folds what the task slug measured on landing's tree into the baselines of the record at path.
 // It is for a landing of the work of slug and of every task of landed, which slug's gate covered.
 // A measurement of any other tree is dropped, and so is every one when the tree is unknown.
-// A package with no baseline in a tier takes the measured cost as its baseline there.
+// A measured cost that no baseline in its tier bounds sets one as it is.
 // One with a baseline takes the measured processes, git calls and tmux servers, higher or lower,
 // so the next change is never charged with a rise that has landed.
 // It keeps the lower of the two sleep times and the lower CPU time on the host, since load on a machine raises both.
@@ -245,8 +263,12 @@ func KeepMeasurement(path, slug string, tree MeasuredTree, measured []Measuremen
 // A lowered judged count or CPU time names landing's commit as what lowered it.
 // A judged count is lowered or raised by how it ended against the baseline from before landing, per tier.
 // The counts lose their name when landing lowered none of them and raised one past its noise.
-// A figure set where there was none names no such commit, since it replaced no costlier one and may follow a rise.
+// A figure set where no baseline bounded the run names no such commit.
+// It replaced no costlier one and may follow a rise.
 // Every figure taken from a measurement names it as its source.
+// A cost measured with some tests skipped goes by the same rules into the baseline over those skipped tests alone.
+// Where there is none over exactly those tests, it starts from a copy of the one that bounds a run skipping them.
+// It also raises the processes, git calls and tmux servers of each baseline over more tests to at least its own.
 // Each measured cost is also kept as the package's newest landed one on its host, a costlier one included.
 // The one it replaces is kept among the landings before it, when it names another commit.
 // A rise of slug or of a task of landed ends, and the measured costs become the package's baselines afresh.
@@ -273,6 +295,9 @@ func SettleMeasurement(path, slug string, landing Landing, landed []string, now 
 			for pkg := range measurement.Costs {
 				packages[pkg] = true
 			}
+			for pkg := range measurement.Partial {
+				packages[pkg] = true
+			}
 		}
 		for _, pkg := range slices.Sorted(maps.Keys(packages)) {
 			foldPackage(&b, pkg, measured, slug, landing.Commit, landed, now)
@@ -284,9 +309,87 @@ func SettleMeasurement(path, slug string, landing Landing, landed []string, now 
 // foldPackage folds what measurements hold of pkg into its baselines in b, by the rules for settling a measurement.
 func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, slug, commit string, landed []string, now time.Time) {
 	entry := b.Packages[pkg]
-	var ended *BaselineRaise
-	var live []BaselineRaise
-	for _, raise := range entry.Raise {
+	ended, live := splitRaises(entry.Raise, slug, landed, now)
+	entry.Raise = live
+	if ended == nil && len(live) > 0 {
+		b.Packages[pkg] = entry
+		return
+	}
+	if ended != nil {
+		entry.Tiers, entry.Skipping = nil, nil
+	}
+	folded := entry.measuredBaselines(pkg, measurements)
+	for _, measurement := range measurements {
+		cost, skipped, measured := measurement.costOf(pkg)
+		if !measured {
+			continue
+		}
+		source := FigureSource{Host: measurement.Host, Commit: commit, At: measurement.At}
+		current, found := entry.startOf(measurement.Tier, skipped)
+		if !found {
+			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended}
+		}
+		current.foldCounts(cost.Counts, source)
+		if !measurement.CPUs.Held() {
+			whole := cost
+			whole.Counts = judgedCounts(cost.Counts)
+			current.keepLanded(LandedCost{FigureSource: source, LandedAt: now, Cost: whole})
+			current.foldCPU(cost.CPUSeconds(), measurement.CPUs.Allowed, source)
+		}
+		current.Updated = now
+		entry.setBaselineOver(measurement.Tier, skipped, current)
+		if len(skipped) > 0 {
+			entry.liftOver(measurement.Tier, skipped, cost.Counts, source, now)
+		}
+	}
+	for _, baseline := range folded {
+		current, found := entry.baselineOver(baseline.tier, baseline.skipped)
+		if !found || baseline.before == nil {
+			continue
+		}
+		current.nameCountsLanding(*baseline.before, commit)
+		entry.setBaselineOver(baseline.tier, baseline.skipped, current)
+	}
+	if b.Packages == nil {
+		b.Packages = map[string]PackageBaseline{}
+	}
+	b.Packages[pkg] = entry
+}
+
+// measuredBaseline is a baseline that a landing's measurements measured.
+type measuredBaseline struct {
+	tier    int
+	skipped []string
+	// before holds the counts the baseline starts from, nil when it starts from none.
+	before *testcost.Counts
+}
+
+// measuredBaselines returns, once each, the baselines of pkg that measurements measured.
+// Each holds the counts it starts from as p holds them.
+func (p PackageBaseline) measuredBaselines(pkg string, measurements []Measurement) []measuredBaseline {
+	var baselines []measuredBaseline
+	for _, measurement := range measurements {
+		_, skipped, measured := measurement.costOf(pkg)
+		seen := slices.ContainsFunc(baselines, func(earlier measuredBaseline) bool {
+			return earlier.tier == measurement.Tier && slices.Equal(earlier.skipped, skipped)
+		})
+		if !measured || seen {
+			continue
+		}
+		baseline := measuredBaseline{tier: measurement.Tier, skipped: skipped}
+		if start, found := p.startOf(measurement.Tier, skipped); found {
+			baseline.before = &start.Counts
+		}
+		baselines = append(baselines, baseline)
+	}
+	return baselines
+}
+
+// splitRaises returns the rise of raises that a landing of slug and of every task of landed ends, and those still open.
+// Of several ended rises it returns slug's own where there is one, and nil when the landing ends none.
+// A rise that has lapsed at now is in neither.
+func splitRaises(raises []BaselineRaise, slug string, landed []string, now time.Time) (ended *BaselineRaise, live []BaselineRaise) {
+	for _, raise := range raises {
 		switch {
 		case !raise.holds(now):
 		case raise.Slug == slug || slices.Contains(landed, raise.Slug):
@@ -297,52 +400,7 @@ func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, sl
 			live = append(live, raise)
 		}
 	}
-	entry.Raise = live
-	if ended == nil && len(live) > 0 {
-		b.Packages[pkg] = entry
-		return
-	}
-	if ended != nil {
-		entry.Tiers = nil
-	}
-	// before holds, per measured tier that had a baseline, its counts from before the first of measurements.
-	before := map[int]testcost.Counts{}
-	seen := map[int]bool{}
-	for _, measurement := range measurements {
-		cost, measured := measurement.Costs[pkg]
-		if !measured {
-			continue
-		}
-		source := FigureSource{Host: measurement.Host, Commit: commit, At: measurement.At}
-		current, found := entry.Tiers[measurement.Tier]
-		if !found {
-			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended}
-		} else if !seen[measurement.Tier] {
-			before[measurement.Tier] = current.Counts
-		}
-		seen[measurement.Tier] = true
-		current.foldCounts(cost.Counts, source)
-		if !measurement.CPUs.Held() {
-			whole := cost
-			whole.Counts = judgedCounts(cost.Counts)
-			current.keepLanded(LandedCost{FigureSource: source, LandedAt: now, Cost: whole})
-			current.foldCPU(cost.CPUSeconds(), measurement.CPUs.Allowed, source)
-		}
-		current.Updated = now
-		if entry.Tiers == nil {
-			entry.Tiers = map[int]TierBaseline{}
-		}
-		entry.Tiers[measurement.Tier] = current
-	}
-	for tier, counts := range before {
-		current := entry.Tiers[tier]
-		current.nameCountsLanding(counts, commit)
-		entry.Tiers[tier] = current
-	}
-	if b.Packages == nil {
-		b.Packages = map[string]PackageBaseline{}
-	}
-	b.Packages[pkg] = entry
+	return ended, live
 }
 
 // keepLanded makes landing b's newest landed measurement on its machine.
@@ -443,6 +501,7 @@ func RaiseBaselines(path string, packages []string, slug, reason string, now tim
 			b.Packages[pkg] = PackageBaseline{Raise: append(raises, BaselineRaise{Slug: slug, Reason: reason, At: now})}
 			for _, measurement := range b.Pending[slug].Measurements {
 				delete(measurement.Costs, pkg)
+				delete(measurement.Partial, pkg)
 			}
 		}
 		return b

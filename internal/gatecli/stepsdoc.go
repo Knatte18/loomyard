@@ -98,7 +98,6 @@
 // A call of a key of scope `own` names them too.
 // It reads the change from the parent merge base, whatever its derivation narrowed to.
 // A high-risk, whole or explicit-targets call is included.
-// A `--guards` call over explicit targets names none.
 // A test counts when its file is a changed `_test.go` file in a package of the scope.
 // Its tier must be declared and not manual, and the call must not run it.
 // A run of its tier, or of a tier covering it, runs the test when the run holds the test's package
@@ -116,6 +115,7 @@
 // Under the `go` scoper, it also runs after any computed, `--base` or `--card` scope.
 // So it runs after a `--gate` call of scope `all` that narrows tier0 or a `gate.tiers.<tier>.diff_only` tier.
 // It covers the module's `//lym:guard` tests outside the scope, so a narrower gate keeps full guard coverage.
+// Beside explicit targets, a key of scope `own` leaves out the watched ones that the change leaves alone.
 // A `--gate card` call without `--guards` takes only the guard tests of the tiers its listed runs are or cover.
 // That catches a break of a cheap repository-wide guard before the commit,
 // while a higher tier's guard tests, whose runs build and vet the whole module, wait for the `--gate batch` call.
@@ -162,7 +162,7 @@
 // A call of the `finalize` key skips such a test in the tiers it runs whole too, over the diff from that merge base.
 // For a landing batch that is the diff of the whole batch.
 // It skips none without a base, or when a Go module's packages cannot be listed.
-// Every other whole scope and explicit targets skip nothing.
+// Every other whole scope skips nothing, and neither do the listed tiers' runs over explicit targets.
 // `-skip` matches by name in every package of the run.
 // So the run skips no name that a test it has to run shares in another package, and the watched test then runs too.
 //

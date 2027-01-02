@@ -112,7 +112,7 @@ type Holder struct {
 type Pool struct {
 	// Dir is the directory that holds the slot locks and holder records.
 	Dir string
-	// Limits is read at every acquire attempt.
+	// Limits is read at every acquire attempt, so a call of it must cost little.
 	// A lowered count takes effect at the next acquire, and a running holder of a higher slot finishes.
 	Limits func() (Limits, error)
 	// Poll is the pause between attempts while every slot is held; zero means two seconds.

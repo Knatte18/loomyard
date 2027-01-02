@@ -35,4 +35,4 @@ Read and execute each of the following files in turn, in this order — never pr
 2. `{{.instruction_2_path}}` — step 2: the cluster/review rules and where the review-file format is. Write the review to `{{.review_path}}`.
 
 Your work is done once `{{.review_path}}` is fully written on disk.
-You write no other file and send no message.
+{{template "burler-fragment-reviewer-output"}}

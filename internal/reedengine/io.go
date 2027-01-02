@@ -270,6 +270,25 @@ func (e *Engine) CapturePaneStyled(guid string) (string, error) {
 	return e.capturePane(guid, true)
 }
 
+// paneSizeFormat is the tmux format that answers a pane's width and height in cells.
+const paneSizeFormat = "#{pane_width} #{pane_height}"
+
+// PaneSize returns the width and height of guid's live pane, in cells.
+// It is read-only: no reconcile, re-apply, or persist.
+func (e *Engine) PaneSize(guid string) (width, height int, err error) {
+	err = e.withStrandPane(guid, func(paneID string) error {
+		out, err := e.tmux.output("display-message", "-p", "-t", paneID, paneSizeFormat)
+		if err != nil {
+			return fmt.Errorf("read the pane's size: %w", err)
+		}
+		if _, err := fmt.Sscanf(out, "%d %d", &width, &height); err != nil {
+			return fmt.Errorf("read the pane's size from %q: %w", out, err)
+		}
+		return nil
+	})
+	return width, height, err
+}
+
 // capturePane reads guid's live pane, with its SGR attributes when styled.
 func (e *Engine) capturePane(guid string, styled bool) (string, error) {
 	var captured string

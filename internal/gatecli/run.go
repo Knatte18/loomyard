@@ -142,9 +142,16 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	// A plain worktree's call therefore neither reads nor writes either.
 	var green *greenRun
 	var uncommitted bool
+	// judging is the clean tree the call judges as a whole, and zero for a call that judges part of one.
+	var judging startTree
+	// The words as typed decide this, so it is read before they are expanded.
+	ownScope := request.computesOwnScope()
 	if plainRoot == "" {
 		if start, read := readStartTree(request.root, request.frontTree); read {
 			uncommitted = len(start.dirty) > 0
+			if !uncommitted && ownScope {
+				judging = start
+			}
 			green = openGreen(gateslot.WaitDir(location.AnchorPath()), hubGateDirOf(location, inHub), start, request.goBinary, cfg, request.gate)
 			// A checkout root builds another tree's code, whose stamp the worktree's tree does not give.
 			if request.checkoutRoot == "" {
@@ -210,7 +217,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
-	if refusal := request.tents.doorRefusal(plan); refusal != "" {
+	if refusal := request.tents.doorRefusal(plan, ownScope); refusal != "" {
 		return output.Err(out, refusal)
 	}
 	plan, err = withOwnerTargets(preCtx, cfg, withRerootedTargets(plan, request), request)
@@ -383,6 +390,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	budget.printLine(request.stderr)
 	code := failed.code
+	if len(reached) == len(plan) && len(failed.unjudged.runs) == 0 && runCtx.Err() == nil {
+		recordJudgedTree(gateslot.WaitDir(location.AnchorPath()), judging)
+	}
 	exe.keepMeasurements()
 	// A --card scope and a --gate key of scope own read the change's files, so both name the changed tests they leave unrun.
 	printLines(request.stderr, unrunEditedTestLines(cfg.ExtrasView(), request.root, sc, reached))

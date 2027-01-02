@@ -20,17 +20,20 @@ func TestACallFromATentStartsNoTierOutsideOne(t *testing.T) {
 	confined, open := []tierRun{{number: 0}, {number: 1}}, []tierRun{{number: 0}, {number: 7}}
 
 	t.Setenv(agentname.DoorEnv, "")
-	if got := tents.doorRefusal(open); got != "" {
+	if got := tents.doorRefusal(open, true); got != "" {
 		t.Errorf("doorRefusal() of a call from outside = %q; want none", got)
 	}
 	hub := t.TempDir()
 	own := &lymcwd.Location{HubPath: hub, WorktreeName: "mine", AnchorRel: "."}
 	t.Setenv(agentname.DoorEnv, own.WorktreePath())
-	if got := tents.doorRefusal(confined); got != "" {
+	if got := tents.doorRefusal(confined, false); got != "" {
 		t.Errorf("doorRefusal() of tiers in a tent = %q; want none", got)
 	}
-	if got := tents.doorRefusal(open); !strings.Contains(got, "tier7") || !strings.Contains(got, "way forward: ") {
-		t.Errorf("doorRefusal() of tier7 = %q; want a refusal that names it and its way forward", got)
+	if got := tents.doorRefusal(open, false); !strings.Contains(got, "tier7") || !strings.Contains(got, "way forward: ") || strings.Contains(got, "`lym gate test`") {
+		t.Errorf("doorRefusal() of tier7 = %q; want a refusal that names it and its way forward, and no plain call", got)
+	}
+	if got := tents.doorRefusal(open, true); !strings.Contains(got, "`lym gate test`") {
+		t.Errorf("doorRefusal() of a call that computes its own scope = %q; want the way to the plain call", got)
 	}
 
 	// A repository made inside the agent's worktree is in no hub, and gets no run of its own.

@@ -539,6 +539,8 @@ func mapDeliveryError(err error) error {
 		return creelengine.ErrNotLanded
 	case errors.Is(err, shuttleengine.ErrNoRunningTurn):
 		return creelengine.ErrNoRunningTurn
+	case errors.Is(err, shuttleengine.ErrTurnNotShown):
+		return creelengine.ErrTurnNotShown
 	case errors.Is(err, shuttleengine.ErrInterruptClearFailed):
 		return fmt.Errorf("%w: %s", creelengine.ErrClearFailed, err)
 	default:

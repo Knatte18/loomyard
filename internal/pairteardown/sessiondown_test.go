@@ -29,12 +29,12 @@ func TestEndBeforeSessionDown(t *testing.T) {
 		{
 			name:      "APausedRunIsEnded",
 			fakes:     fakeSubstrates{paused: true},
-			wantCalls: "awaitOrPass,endOwned", wantAwait: awaitCall{paused: true},
+			wantCalls: "awaitOrPass,suspendOwned", wantAwait: awaitCall{paused: true},
 		},
 		{
 			name:      "ARunThatIsNotRunningIsEnded",
 			fakes:     fakeSubstrates{quiets: []quietState{{quiet: true}}},
-			wantCalls: reads + ",quiet,awaitOrPass,endOwned",
+			wantCalls: reads + ",quiet,awaitOrPass,suspendOwned",
 		},
 		{
 			name:    "AParkedRunWithALiveDriverIsRefused",
@@ -69,7 +69,7 @@ func TestEndBeforeSessionDown(t *testing.T) {
 		{
 			name:    "ASurvivingProcessIsReturned",
 			fakes:   fakeSubstrates{paused: true, endOwnedErr: survivors},
-			wantErr: survivors, wantCalls: "awaitOrPass,endOwned", wantAwait: awaitCall{paused: true},
+			wantErr: survivors, wantCalls: "awaitOrPass,suspendOwned", wantAwait: awaitCall{paused: true},
 		},
 	}
 	for _, tt := range tests {
@@ -89,7 +89,7 @@ func TestEndBeforeSessionDown(t *testing.T) {
 				t.Errorf("run-lock wait called with %+v; want %+v", f.awaitSeen, tt.wantAwait)
 			}
 			// A beam's dobby serves its member runs, so a bare session end leaves it live.
-			if slices.Contains(f.calls, "endOwned") && !slices.Equal(f.spared, []string{runproc.RoleDobby}) {
+			if slices.Contains(f.calls, "suspendOwned") && !slices.Equal(f.spared, []string{runproc.RoleDobby}) {
 				t.Errorf("owned-process end spared %v; want the dobby", f.spared)
 			}
 		})

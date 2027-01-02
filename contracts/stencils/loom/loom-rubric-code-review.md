@@ -65,8 +65,11 @@ When it answers `done: false`, run the same command again in a turn that does no
   is no new finding:
   say in the review's prose which test failed and what causes it, and say so when the cause lies in the review range.
   A failure that an open prior finding already names is carried as that finding.
-- A call that ran no test because the hub declares no such tier, or that failed for a reason outside the tree, such as a farm fault, is no finding:
-  say in the review's prose that the tests were not run, and why.
+
+{{template "loom-fragment-tests-not-run"}}
+
+A call that did not run the tests is never a finding, and the review file is what you hold back.
+lym accepts an approval only when this call, given no other words, finished on the committed tree in a clean worktree.
 
 ## Do not flag
 

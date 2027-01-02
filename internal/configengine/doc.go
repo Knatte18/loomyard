@@ -159,6 +159,11 @@
 // The local and machine layers judge a path under a per-name map against the template entry holding the rest of it.
 // This holds whatever the name.
 //
+// # Repeated loads
+//
+// [InputDigest] digests what a load reads, without parsing any of it.
+// A caller that needs a value again and again loads it once more only when the digest changes.
+//
 // # Build skew
 //
 // [ConfigWriterPath] names the file that records the lym build that last committed the hub-wide config.

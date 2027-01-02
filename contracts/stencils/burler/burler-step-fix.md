@@ -83,7 +83,8 @@ commit the real change under its final message before you break anything, so the
 A test that still passes with its code broken covers nothing:
 change its assertions until it fails, then check again.
 Name each test you checked, and how it failed, in the fixer-report's list of changes.
-When the round has no gate to run the test, name the test there as not red-checked, with the refusal.
+When the hub declares no tier that runs the test, name the test there as not red-checked, with the gate's answer.
+Any other call that did not run it follows your prompt's `## When the tests did not run`.
 
 ## Change description rule
 

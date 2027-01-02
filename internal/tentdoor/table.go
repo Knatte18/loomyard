@@ -160,6 +160,7 @@ var agentRows = []Row{
 	{Command: "gate red-first", roles: builders, RunsCode: true, Flags: []Flag{{Name: "base", Kind: Word}, {Name: "gate", Kind: Word}}},
 	{Command: "gate baseline raise", roles: builders, Argument: Word, Flags: []Flag{{Name: "reason", Kind: Text}}},
 	{Command: "gate status", roles: everyAgent},
+	{Command: "gate tests-judged", roles: everyAgent},
 	{Command: "drift check", roles: builders, RunsCode: true},
 	{Command: "rewrite check", roles: sampler, Argument: Word, RunsCode: true},
 	{Command: "rewrite divide", roles: sampler, Argument: Word, Flags: []Flag{

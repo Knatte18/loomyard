@@ -68,7 +68,9 @@
    the property that makes its tests run is the one that condition names.
    When the tier's command holds `{args}`, run the same gate call once more with `-p:<property>=true` among the args after `--`,
    and never the raw command the report's line suggests.
-   When that run still runs no test, or the tier's command holds no `{args}`, name the tests to your parent.
+   When that run still runs no test, or the tier's command holds no `{args}`, report the tests with `lym creel post --parent --expect-reply "<text>"`.
+   End your turn there, and hand off only once the cause is removed and a gate call has run them.
+   With no parent, name them in the change description.
 {{- end}}
 {{- else}}
    This hub declares no test tier, so no `lym gate test` call runs a test, and the verify gate of your commits runs none either:

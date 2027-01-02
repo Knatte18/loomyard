@@ -16,6 +16,10 @@ import (
 // A caller that only needs the turn stopped treats it as success.
 var ErrNoRunningTurn = errors.New("shuttle: the pane shows no running turn, so there is nothing to interrupt; way forward: \"lym creel post <strand> <text>\" gives the agent a turn")
 
+// ErrTurnNotShown marks an interrupt refused because the session's state says a turn runs while its pane shows none.
+// No key was sent, and the turn may still be running, so a caller never treats it as a stopped turn.
+var ErrTurnNotShown = errors.New("shuttle: the session's state says a turn runs, but its pane shows none, so no interrupt key was sent and the turn may go on; the pane's text is in lym's log; way forward: press Esc in the agent's pane, or interrupt it again")
+
 // ErrRewindPickerOpen marks an operation that found the provider's rewind picker open in the pane.
 // It does not wrap the busy-session error, so no caller retries a picker as a busy session.
 var ErrRewindPickerOpen = errors.New("shuttle: the rewind picker was open in the pane")
@@ -24,10 +28,11 @@ var ErrRewindPickerOpen = errors.New("shuttle: the rewind picker was open in the
 // only when it is a ready agent pane that shows a running turn.
 // An open rewind picker is closed with one key and yields ErrRewindPickerOpen,
 // and a pane with no running turn gets nothing and yields ErrNoRunningTurn.
+// It yields ErrTurnNotShown instead, and logs the pane, when stateRunsTurn reports that a turn runs.
 // The guard only withholds a key:
 // a turn that ends between the capture and the key, or a capture quoting the running-turn hint,
 // costs one key on an idle prompt, which opens nothing.
-func guardedInterrupt(reed ReedOps, engine Engine, clock Clock, guid string) error {
+func guardedInterrupt(reed ReedOps, engine Engine, clock Clock, guid string, stateRunsTurn func() bool) error {
 	if err := requireReadyAgentPane(reed, engine, guid); err != nil {
 		return err
 	}
@@ -43,9 +48,24 @@ func guardedInterrupt(reed ReedOps, engine Engine, clock Clock, guid string) err
 		return err
 	}
 	if !guard.RunningTurn(capture) {
+		// The state is read after the capture, so a turn that ended in between reads as no running turn.
+		if stateRunsTurn() {
+			logTurnNotShown(reed, guid, capture)
+			return fmt.Errorf("%w (strand %q)", ErrTurnNotShown, guid)
+		}
 		return fmt.Errorf("%w (strand %q)", ErrNoRunningTurn, guid)
 	}
 	return playInputs(reed, guid, engine.InterruptSequence())
+}
+
+// logTurnNotShown logs capture, the text of guid's pane, with the pane's width and height.
+func logTurnNotShown(reed ReedOps, guid, capture string) {
+	width, height, err := reed.PaneSize(guid)
+	if err != nil {
+		logger.Warn("shuttle: the pane shows no running turn though the session's state says one runs", "strandGUID", guid, "sizeError", err, "pane", capture)
+		return
+	}
+	logger.Warn("shuttle: the pane shows no running turn though the session's state says one runs", "strandGUID", guid, "width", width, "height", height, "pane", capture)
 }
 
 // ErrInterruptClearFailed marks an interrupt whose key was sent but whose clear of the restored prompt did not finish.

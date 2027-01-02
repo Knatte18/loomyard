@@ -547,6 +547,11 @@ func (r *Reed) CapturePane(guid string) (string, error) {
 	return "", nil
 }
 
+// PaneSize answers 220 by 50 cells.
+func (r *Reed) PaneSize(guid string) (width, height int, err error) {
+	return 220, 50, nil
+}
+
 // CapturePaneStyled answers CapturePaneStyledFn, else an empty capture.
 func (r *Reed) CapturePaneStyled(guid string) (string, error) {
 	if r.CapturePaneStyledFn != nil {

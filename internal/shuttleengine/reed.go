@@ -16,6 +16,7 @@ import (
 // StrandLossCause says why Status lists no strand under a guid it once listed.
 // SendText, SendKey, CapturePane, CapturePaneStyled and PasteSubmit are the pane-transport ops;
 // PasteSubmit is one bracketed paste with an optional Enter behind it.
+// PaneSize answers the width and height of the strand's pane, in cells.
 // OperatorActive answers whether an attached client is active on the strand's pane within a quiet window.
 // SetWaitMark sets the strand's pane wait mark, or clears it when label is empty; the mark is display only.
 // EndStrandProcess, ReleaseStrandHold and RelaunchStrand are the hold ops:
@@ -33,6 +34,7 @@ type ReedOps interface {
 	SendKey(guid, key string) error
 	CapturePane(guid string) (string, error)
 	CapturePaneStyled(guid string) (string, error)
+	PaneSize(guid string) (width, height int, err error)
 	PasteSubmit(guid, text string, submit bool) error
 	OperatorActive(guid string) (active bool, quiet time.Duration, err error)
 	SetWaitMark(guid, label string, start time.Time) error

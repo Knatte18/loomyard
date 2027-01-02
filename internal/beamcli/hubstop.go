@@ -304,8 +304,8 @@ func hubStopWorktrees(prime *lymcwd.Location) (beams, tasks []*lymcwd.Location, 
 
 // runHubStop takes the hub of prime down on this machine, whoever owns each worktree, and returns what it did.
 // It pauses the hub and confirms the pause.
-// It downs each task pair's processes and reed session.
-// It takes down the prime's and each beam's orch and dobby, and downs the beams' reed sessions.
+// It takes down the prime's and each beam's orch and dobby.
+// It downs each task pair's processes and reed session, and the beams' reed sessions.
 // It then ends the run processes no run owns, lifts the pause entry it owns, and downs the prime's reed session.
 // It ends the processes that serve the whole hub last.
 // The script of a running action is left running and named as a failed step.
@@ -345,15 +345,16 @@ func runHubStop(prime *lymcwd.Location, steps hubStopSteps) hubStopReport {
 	if err != nil {
 		failed("list the hub's worktrees", err)
 	}
-	for _, task := range tasks {
-		downSession(task, &report.Pairs)
-	}
+	// The dobbies go first: one that outlives a task pair's batten step loop records that batten run as failed.
 	for _, worktree := range append([]*lymcwd.Location{prime}, beams...) {
 		down, err := steps.beamDown(worktree)
 		report.Orchs = append(report.Orchs, down)
 		if err != nil {
 			failed("take down the orch and dobby of "+worktree.WorktreeName, err)
 		}
+	}
+	for _, task := range tasks {
+		downSession(task, &report.Pairs)
 	}
 	for _, beam := range beams {
 		downSession(beam, &report.Sessions)
