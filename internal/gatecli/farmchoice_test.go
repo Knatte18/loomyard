@@ -861,8 +861,8 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 			lock: `{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`, wantOwn: 1},
 		{name: "AnUnrestoredProjectOutsideTheSolutionOfTheCommandIsLeftOut", scoper: "dotnet", command: "dotnet test src/Tests.sln {args}", files: map[string]string{
 			"src/Tests.sln":                `Project("{FAE04EC0}") = "Tests", "Tests\Tests.csproj", "{11111111}"` + "\nEndProject\n",
-			"src/Tests/Tests.csproj":       "<Project />",
-			"src/Tests/packages.lock.json": `{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`,
+			"src/Tests/Tests.csproj":       `<Project><ItemGroup><PackageReference Include="Serilog" Version="2.0.0" /></ItemGroup></Project>`,
+			"src/Tests/packages.lock.json": `{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","requested":"[2.0.0, )","resolved":"2.0.0"}}}}`,
 			"Outside/Outside.csproj":       "<Project />",
 		}, wantOwn: 1},
 		{name: "APythonTierOfAGoHubSendsItsWheelsAsItsOwn", scoper: "go", tierScoper: "python", tiers: pythonTier, moduleLines: 3,

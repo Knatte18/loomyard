@@ -103,7 +103,8 @@ type RunCommand struct {
 // The project SDKs of its projects and global.json files are named, and so are the tools of its tool manifests.
 // One that no packages folder of this machine holds is left out.
 // It names each package once, ordered by id and version.
-// Projects with neither a lock file nor a current restore result give an *UnrestoredError.
+// Projects with neither a lock file that fits their references nor a current restore result give an *UnrestoredError.
+// A restore result is current when no file that decides the project's packages is newer.
 // So does a project with a lock file alone that targets another framework than the one of toolchain's own version.
 // Its lock file does not name the targeting packs that takes.
 // A project that takes a package at a floating version with no lock file gives an error that matches ErrOnlyHere.
@@ -187,8 +188,10 @@ type packagesLock struct {
 	Dependencies map[string]map[string]struct {
 		// Type is Direct, Transitive, CentralTransitive or Project;
 		// a project names no package.
-		Type     string `json:"type"`
-		Resolved string `json:"resolved"`
+		Type string `json:"type"`
+		// Requested is the range the project asks for, and empty for a package it does not ask for itself.
+		Requested string `json:"requested"`
+		Resolved  string `json:"resolved"`
 	} `json:"dependencies"`
 }
 

@@ -76,10 +76,17 @@
 // The project SDKs that project files and global.json name, and the tools of dotnet-tools.json, are packages too.
 // No restore result names those, so each is named where a packages folder of this machine holds it.
 // UnrestoredError names the projects with no current restore result and no lock file that names all their packages.
+// A restore result is out of date once a file that decides the project's packages is newer.
+// Those are the project file and the nearest Directory.Build.props, Directory.Build.targets and Directory.Packages.props.
+// The files these import count too, and so does each nuget.config in the project's directory or above it.
+// An import whose path only MSBuild can tell is not read, so a change there goes unseen.
 // A lock file names no targeting pack, so one for another framework than the SDK's own names not all.
+// Nor does one that lacks a package the project references, or asks for another version of it.
+// Where only MSBuild can tell, as for a version a property gives, the lock file counts while no such file is newer.
 // DependencySource's RestoreProjects restores them.
 // Its ErrRestoreElsewhere marks a restore whose result is not beside its project.
-// Its ConfiguredDependencies names what the projects need under the build configurations a run's commands name.
+// Its ConfiguredDependencies names what the projects need under the MSBuild properties a run's commands set.
+// The build configuration is one of those.
 // ErrOnlyHere marks a run no farm can restore, such as one with a floating version and no lock file.
 // A run's uv.lock, package-lock.json or Cargo.lock is the one its tool takes in the directory of each command:
 // that of the uv, npm or cargo workspace the directory belongs to, also when a member keeps an old lock of its own.

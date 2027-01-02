@@ -113,6 +113,7 @@ func TestWorktreeDependencies(t *testing.T) {
 		name     string
 		language farmwire.Language
 		// files are the worktree's files, in which {root} stands for its path.
+		// A name that ends with " (edited)" is a file written after the last restore.
 		files map[string]string
 		want  []farmwire.Dependency
 		// wantErr is what the error holds;
@@ -283,6 +284,36 @@ func TestWorktreeDependencies(t *testing.T) {
 		{"DotnetALockFileForTheSDKsOwnFrameworkNeedsNoRestore", farmwire.Language("dotnet"), map[string]string{
 			"App.csproj": "<Project />", "packages.lock.json": lockOf("App.Pkg"),
 		}, []farmwire.Dependency{{Name: "App.Pkg", Version: "1.0.0"}}, "", "8.0.420", ""},
+		{"DotnetARestoreOlderThanTheCentralVersionsIsRefused", farmwire.Language("dotnet"), map[string]string{
+			"Directory.Packages.props (edited)": "<Project />",
+			"src/App/App.csproj":                "<Project />",
+			"src/App/obj/project.assets.json":   assets,
+		}, nil, "run `dotnet restore` in the worktree", "", ""},
+		{"DotnetARestoreOlderThanAnImportOfTheSharedBuildFileIsRefused", farmwire.Language("dotnet"), map[string]string{
+			"Directory.Build.props":           `<Project><Import Project="eng\Packages.props" /></Project>`,
+			"eng/Packages.props (edited)":     "<Project />",
+			"src/App/App.csproj":              "<Project />",
+			"src/App/obj/project.assets.json": assets,
+		}, nil, "run `dotnet restore` in the worktree", "", ""},
+		{"DotnetARestoreOlderThanTheNuGetSettingsIsRefused", farmwire.Language("dotnet"), map[string]string{
+			"NuGet.Config (edited)":           "<configuration />",
+			"src/App/App.csproj":              "<Project />",
+			"src/App/obj/project.assets.json": assets,
+		}, nil, "run `dotnet restore` in the worktree", "", ""},
+		// Checked out together, the project and its lock file tell nothing by their age.
+		{"DotnetALockFileAtAnotherVersionThanTheCentralOneIsRefused", farmwire.Language("dotnet"), map[string]string{
+			"Directory.Packages.props": `<Project><ItemGroup><PackageVersion Include="App.Pkg" Version="2.0.0" /></ItemGroup></Project>`,
+			"App.csproj":               `<Project><ItemGroup><PackageReference Include="App.Pkg" /></ItemGroup></Project>`,
+			"packages.lock.json":       `{"version":2,"dependencies":{"net8.0":{"App.Pkg":{"type":"Direct","requested":"[1.0.0, )","resolved":"1.0.0"}}}}`,
+		}, nil, "run `dotnet restore` in the worktree", "8.0.420", ""},
+		{"DotnetALockFileThatFitsTheReferencesHoldsWhateverItsAge", farmwire.Language("dotnet"), map[string]string{
+			"App.csproj (edited)": `<Project><ItemGroup><PackageReference Include="app.pkg"><Version>1.0</Version></PackageReference></ItemGroup></Project>`,
+			"packages.lock.json":  `{"version":1,"dependencies":{"net8.0":{"App.Pkg":{"type":"Direct","requested":"[1.0.0, )","resolved":"1.0.0"}}}}`,
+		}, []farmwire.Dependency{{Name: "App.Pkg", Version: "1.0.0"}}, "", "8.0.420", ""},
+		{"DotnetAnOlderLockFileOfAVersionOnlyMSBuildKnowsIsRefused", farmwire.Language("dotnet"), map[string]string{
+			"App.csproj (edited)": `<Project><ItemGroup><PackageReference Include="App.Pkg" Version="$(AppVersion)" /></ItemGroup></Project>`,
+			"packages.lock.json":  `{"version":1,"dependencies":{"net8.0":{"App.Pkg":{"type":"Direct","requested":"[1.0.0, )","resolved":"1.0.0"}}}}`,
+		}, nil, "run `dotnet restore` in the worktree", "8.0.420", ""},
 		{"PythonBesideAnotherHubsLanguageNamesNone", farmwire.Language("python"), map[string]string{"uv.lock": string(uvLock)}, nil, "", "", ""},
 		{"APythonHubWithNoUVLockIsRefused", farmwire.Language("python"), nil, nil, "the worktree holds no readable uv.lock", "3.12.7+uv0.13.9", ""},
 		{"PythonReadsTheLockOfTheFolderTheCommandRunsIn", farmwire.Language("python"), map[string]string{
@@ -351,15 +382,20 @@ func TestWorktreeDependencies(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			for name, content := range tt.files {
+				name, edited := strings.CutSuffix(name, " (edited)")
 				file := filepath.Join(root, filepath.FromSlash(name))
 				mustDo(t, os.MkdirAll(filepath.Dir(file), 0o755))
 				content = strings.ReplaceAll(content, "{root}", filepath.ToSlash(root))
 				mustDo(t, os.WriteFile(file, []byte(content), 0o644))
 				// A restore is newer than the files it read.
-				if !strings.Contains(name, "obj/") {
-					written := time.Unix(1_000_000_000, 0)
-					mustDo(t, os.Chtimes(file, written, written))
+				written := time.Unix(1_000_000_000, 0)
+				if strings.Contains(name, "obj/") {
+					written = written.Add(time.Hour)
 				}
+				if edited {
+					written = written.Add(2 * time.Hour)
+				}
+				mustDo(t, os.Chtimes(file, written, written))
 			}
 			var commands []farmcaller.RunCommand
 			if tt.command != "" {

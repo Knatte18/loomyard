@@ -60,7 +60,7 @@ type toolchainRead struct {
 	err       error
 }
 
-// configuredRead is what one restore with the build configurations of a run's commands gave.
+// configuredRead is what the restores with the build configurations and properties of a run's commands gave.
 type configuredRead struct {
 	dependencies []farmwire.Dependency
 	err          error
@@ -240,15 +240,20 @@ func (e *execution) ownDependencies(run tierRun) ([]farmwire.Dependency, error) 
 	return dependencies, nil
 }
 
-// configuredDependencies returns the dependencies that commands need under the build configurations they name.
+// configuredDependencies returns the dependencies that commands need under the MSBuild properties they set.
+// A build configuration is one such property.
 // commands are those of run.
-// It returns none for commands that name no such configuration.
+// It returns none for commands that set none.
 // The call restores once for the runs of the same commands in the same directories.
 func (e *execution) configuredDependencies(run tierRun, commands []farmcaller.RunCommand) ([]farmwire.Dependency, error) {
 	language := farmLanguage(e.cfg, run.tier)
-	configurations := farmcaller.BuildConfigurations(gateslot.FarmFacts(e.cfg.Languages), language, commands)
-	if len(configurations) == 0 {
+	optionSets := farmcaller.RestoreOptions(gateslot.FarmFacts(e.cfg.Languages), language, commands)
+	if len(optionSets) == 0 {
 		return nil, nil
+	}
+	written := make([]string, len(optionSets))
+	for i, options := range optionSets {
+		written[i] = strings.Join(options, " ")
 	}
 	key, reads := commandsKey(commands), e.farmReads.of(language)
 	reads.configuredMu.Lock()
@@ -256,8 +261,8 @@ func (e *execution) configuredDependencies(run tierRun, commands []farmcaller.Ru
 	if read, done := reads.configured[key]; done {
 		return read.dependencies, read.err
 	}
-	printLine(e.request.stderr, fmt.Sprintf("gate test: %s restores its projects with the build configuration %s, which tells the packages the farm needs",
-		runLabel(run), strings.Join(configurations, ", ")))
+	printLine(e.request.stderr, fmt.Sprintf("gate test: %s restores its projects with %s, which tells the packages the farm needs",
+		runLabel(run), strings.Join(written, ", then with ")))
 	bound := cmp.Or(e.request.farmDependencies, defaultFarmDependencies)
 	ctx, cancel := context.WithTimeout(e.ctx, bound)
 	defer cancel()
@@ -302,7 +307,7 @@ func commandsKey(commands []farmcaller.RunCommand) string {
 // An error says why the run cannot go to the farm.
 // It holds a *farmcaller.UnrestoredError when the worktree still lacks a restore.
 // It wraps farmcaller.ErrRestoreElsewhere when a restore wrote its result away from its project.
-// It wraps farmcaller.ErrConfiguredRestore when the projects do not restore with the commands' build configuration.
+// It wraps farmcaller.ErrConfiguredRestore when the projects do not restore with the commands' properties.
 // It wraps farmcaller.ErrOnlyHere when no farm could restore them.
 // It wraps errOverFrameCap when the request naming the dependencies and the tier's data files is over the frame cap.
 // Another language's that cannot be read are left out with a warning.

@@ -1,6 +1,7 @@
 // nugetrestore_integration_test.go restores small .NET projects with the real dotnet from a folder feed:
 // the packages of a build configuration, a floating version, a fallback folder and an older framework.
-// It also covers the packages this machine lacks when a farm asks for them.
+// It also covers the packages this machine lacks when a farm asks for them,
+// and those that a file outside the project or a property of the command decides.
 
 package farmcaller_test
 
@@ -84,6 +85,79 @@ func checkFallbackFolderIsRead(ctx context.Context, t *testing.T, source farmcal
 	}
 	if archive, err := source.Archive(ctx, want); err != nil || archive.Size() == 0 {
 		t.Errorf("Archive() of a package in a fallback folder = %+v, %v; want it sent", archive, err)
+	}
+}
+
+// checkPackagesDecidedOutsideTheProjectAreNamed checks the packages of a worktree of two projects below work.
+// A central file gives their versions, and a property of the run's command adds one of the packages.
+// The projects target framework.
+func checkPackagesDecidedOutsideTheProjectAreNamed(ctx context.Context, t *testing.T, source farmcaller.DependencySource, work, framework string) {
+	t.Helper()
+	root, feed := filepath.Join(work, "central"), filepath.Join(work, "central-feed")
+	writeNuGetPackage(t, feed, "Fixture.Always", "1.0.0")
+	writeNuGetPackage(t, feed, "Fixture.Always", "2.0.0")
+	writeNuGetPackage(t, feed, "Fixture.Extra", "1.0.0")
+	write := func(name, content string) {
+		t.Helper()
+		file := filepath.Join(root, filepath.FromSlash(name))
+		mustDo(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		mustDo(t, os.WriteFile(file, []byte(content), 0o644))
+	}
+	central := func(version string) string {
+		return `<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup>
+  <PackageVersion Include="Fixture.Always" Version="` + version + `" /><PackageVersion Include="Fixture.Extra" Version="1.0.0" />
+</ItemGroup></Project>`
+	}
+	projectOf := func(items string) string {
+		return `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>` + framework + `</TargetFramework><UseAppHost>false</UseAppHost></PropertyGroup>
+<ItemGroup><PackageReference Include="Fixture.Always" />` + items + `</ItemGroup></Project>`
+	}
+	write("nuget.config", `<configuration><packageSources><clear /><add key="feed" value="`+feed+`" /></packageSources></configuration>`)
+	write("Directory.Packages.props", central("1.0.0"))
+	write("ALib/ALib.csproj", projectOf(""))
+	write("App/App.csproj", projectOf(`<ProjectReference Include="..\ALib\ALib.csproj" />`+
+		`<PackageReference Include="Fixture.Extra" Condition="'$(RunSlowTests)' == 'true'" />`))
+	source.Dir = root
+	source.Commands = []farmcaller.RunCommand{{Dir: root, Words: strings.Fields(`dotnet test App/App.csproj "-p:Note=a b;RunSlowTests=true" 2>&1`)}}
+	projects := []string{filepath.Join(root, "ALib", "ALib.csproj"), filepath.Join(root, "App", "App.csproj")}
+	mustDo(t, source.RestoreProjects(ctx, projects))
+
+	// The second edit changes no version, so its restore leaves the results untouched.
+	for range 2 {
+		write("Directory.Packages.props", central("2.0.0"))
+		_, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, root, source.Commands, source.Toolchain)
+		var unrestored *farmcaller.UnrestoredError
+		if !errors.As(err, &unrestored) || !slices.Equal(unrestored.Projects, projects) {
+			t.Fatalf("WorktreeDependencies() after an edit of the central versions: %v; want an UnrestoredError of both projects", err)
+		}
+		mustDo(t, source.RestoreProjects(ctx, unrestored.Projects))
+		always := farmwire.Dependency{Name: "Fixture.Always", Version: "2.0.0"}
+		got, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, root, source.Commands, source.Toolchain)
+		if err != nil || !slices.Equal(got, []farmwire.Dependency{always}) {
+			t.Errorf("WorktreeDependencies() after the restore = %+v, %v; want Fixture.Always 2.0.0 alone", got, err)
+		}
+	}
+
+	want := []farmwire.Dependency{{Name: "Fixture.Always", Version: "2.0.0"}, {Name: "Fixture.Extra", Version: "1.0.0"}}
+	if got, err := source.ConfiguredDependencies(ctx); err != nil || !slices.Equal(got, want) {
+		t.Errorf("ConfiguredDependencies() under a property = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// checkLockFileHoldsWithItsResultElsewhere checks a locked project whose restore writes its result away from it.
+// The project's version stands in a property, so only the restore tells that the lock file fits.
+func checkLockFileHoldsWithItsResultElsewhere(ctx context.Context, t *testing.T, source farmcaller.DependencySource, project string) {
+	t.Helper()
+	mustDo(t, os.WriteFile(filepath.Join(source.Dir, "Directory.Build.props"),
+		[]byte(`<Project><PropertyGroup><UseArtifactsOutput>true</UseArtifactsOutput></PropertyGroup></Project>`), 0o644))
+	mustDo(t, source.RestoreProjects(ctx, []string{project}))
+	edited := time.Now()
+	mustDo(t, os.Chtimes(project, edited, edited))
+	mustDo(t, source.RestoreProjects(ctx, []string{project}))
+	want := []farmwire.Dependency{{Name: "Fixture.Always", Version: "1.0.0"}}
+	got, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, source.Dir, nil, source.Toolchain)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("WorktreeDependencies() of a lock file a restore found right = %+v, %v; want %+v", got, err, want)
 	}
 }
 
@@ -286,6 +360,11 @@ func TestARealRestoreNamesAndFetchesWhatARunsCommandsNeed(t *testing.T) {
 		`<fallbackPackageFolders><add key="fallback" value="`+fallback+`" /></fallbackPackageFolders>`)
 	reading.Env = append(slices.Clone(source.Env), "NUGET_PACKAGES="+filepath.Join(work, "fallback-packages"))
 	checkFallbackFolderIsRead(ctx, t, reading, readingProject)
+
+	checkPackagesDecidedOutsideTheProjectAreNamed(ctx, t, source, work, own)
+	artifacts, artifactsProject := ownProject(t, source, filepath.Join(work, "artifacts"), feed, own, "$(AlwaysVersion)",
+		"<AlwaysVersion>1.0.0</AlwaysVersion><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>", "")
+	checkLockFileHoldsWithItsResultElsewhere(ctx, t, artifacts, artifactsProject)
 
 	number, err := strconv.Atoi(major)
 	mustDo(t, err)

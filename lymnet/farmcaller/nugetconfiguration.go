@@ -1,5 +1,6 @@
-// nugetconfiguration.go restores a .NET worktree with the build configuration a run's commands name.
-// A package reference may stand under a condition on that configuration, so a plain restore leaves its package out.
+// nugetconfiguration.go restores a .NET worktree with the MSBuild properties a run's commands set.
+// A package reference may stand under a condition on one, as on the build configuration,
+// so a plain restore leaves its package out.
 
 package farmcaller
 
@@ -16,85 +17,149 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// ErrConfiguredRestore marks a restore that failed with a build configuration a run's commands name.
-var ErrConfiguredRestore = errors.New("farmlisten: the worktree cannot be restored with the build configuration")
+// ErrConfiguredRestore marks a restore that failed with the properties a run's commands name.
+var ErrConfiguredRestore = errors.New("farmlisten: the worktree cannot be restored with the run's properties")
 
 // configurationOptions are the options of a dotnet command that name the build configuration.
 var configurationOptions = []string{"-c", "--configuration"}
 
-// configurationProperty matches a word of a dotnet command that sets the build configuration as an MSBuild property.
-var configurationProperty = regexp.MustCompile(`(?i)^(?:-|--|/)p(?:roperty)?:(?:.*;)?Configuration=([^;]+)`)
+// propertyOptions are the options of a dotnet command that take an MSBuild property as their next word.
+var propertyOptions = []string{"-p", "--property"}
 
-// BuildConfigurations returns the build configurations that commands, those of a run of language, name, each once.
-// language is a farm language of languages.
-// It returns none for a language whose dependencies do not differ by configuration.
-func BuildConfigurations(languages farmlang.Table, language farmwire.Language, commands []RunCommand) []string {
+// propertyWord matches a word of a dotnet command that sets MSBuild properties, and captures them.
+var propertyWord = regexp.MustCompile(`(?i)^(?:-|--|/)p(?:roperty)?:(.+)$`)
+
+// RestoreOptions returns the options under which a restore names the packages that commands need.
+// Each element holds the options of one dotnet command: `-p:` words with its build configuration and MSBuild properties.
+// Each distinct element is there once, and a command that sets no property gives none.
+// commands are those of a run of language, a farm language of languages.
+// It returns none for a language whose dependencies do not differ by property.
+func RestoreOptions(languages farmlang.Table, language farmwire.Language, commands []RunCommand) [][]string {
 	facts, ok := languages.Of(string(language))
 	if !ok || facts.Dependencies != farmlang.DependenciesNuGetLock {
 		return nil
 	}
-	var named []string
+	var distinct [][]string
 	for _, command := range commands {
-		for _, configuration := range commandConfigurations(command.Words) {
-			if !slices.Contains(named, configuration) {
-				named = append(named, configuration)
+		for _, options := range propertiesOfDotnetCommands(command.Words) {
+			if !slices.ContainsFunc(distinct, func(held []string) bool { return slices.Equal(held, options) }) {
+				distinct = append(distinct, options)
 			}
 		}
 	}
-	return named
+	return distinct
 }
 
-// commandConfigurations returns the build configurations that words, a shell command with a dotnet command in it, name.
-// One the shell expands is left out.
-func commandConfigurations(words []string) []string {
-	trimmed := make([]string, len(words))
-	for i, word := range words {
-		trimmed[i] = strings.Trim(word, `"'`)
-	}
-	start := slices.IndexFunc(trimmed, func(word string) bool { return filepath.Base(strings.TrimLeft(word, "(")) == dotnetProgram })
-	if start < 0 {
-		return nil
-	}
-	var named []string
-	for i := start + 1; i < len(trimmed); i++ {
-		word := trimmed[i]
-		// The words after it go to the program the command starts.
-		if word == "--" {
-			break
-		}
-		value := ""
-		if slices.Contains(configurationOptions, word) && i+1 < len(trimmed) {
-			value = trimmed[i+1]
-		}
-		for _, option := range configurationOptions {
-			rest, found := strings.CutPrefix(word, option)
-			if found && len(rest) > 1 && strings.ContainsAny(rest[:1], ":=") {
-				value = rest[1:]
+// propertiesOfDotnetCommands returns the `-p:` options of each dotnet command in words, the words of a shell command.
+// A dotnet command that sets no property is left out, and so is a property the shell expands.
+func propertiesOfDotnetCommands(words []string) [][]string {
+	var found [][]string
+	var options []string
+	started, passedOn, previous := false, false, ""
+	for _, word := range shellWords(strings.Join(words, " ")) {
+		switch {
+		case !started:
+			started = filepath.Base(strings.TrimLeft(word.text, "(")) == dotnetProgram
+		case passedOn:
+		case word.text == "--":
+			// The words after it go to the program the command starts.
+			passedOn = true
+		default:
+			if option := propertyOption(previous, word.text); option != "" {
+				options = append(options, option)
 			}
 		}
-		if match := configurationProperty.FindStringSubmatch(word); match != nil {
-			value = match[1]
-		}
-		// The shell's own punctuation may follow the value with no space.
-		if at := strings.IndexAny(value, ";&|)"); at >= 0 {
-			value = value[:at]
-		}
-		if value = strings.Trim(value, `"'`); value != "" && !strings.Contains(value, "$") {
-			named = append(named, value)
+		previous = word.text
+		if word.last {
+			if len(options) > 0 {
+				found = append(found, options)
+			}
+			options, started, passedOn = nil, false, false
 		}
 	}
-	return named
+	return found
+}
+
+// propertyOption returns the `-p:` option that word, a word of a dotnet command after previous, stands for.
+// It returns "" for a word that sets no property, or only ones the shell expands.
+func propertyOption(previous, word string) string {
+	properties := ""
+	if slices.Contains(configurationOptions, previous) {
+		properties = "Configuration=" + word
+	}
+	for _, option := range configurationOptions {
+		rest, found := strings.CutPrefix(word, option)
+		if found && len(rest) > 1 && strings.ContainsAny(rest[:1], ":=") {
+			properties = "Configuration=" + rest[1:]
+		}
+	}
+	if slices.Contains(propertyOptions, previous) {
+		properties = word
+	}
+	if match := propertyWord.FindStringSubmatch(word); match != nil {
+		properties = match[1]
+	}
+	set := slices.DeleteFunc(strings.Split(properties, ";"), func(property string) bool {
+		return !strings.Contains(property, "=") || strings.ContainsAny(property, "$`")
+	})
+	if len(set) == 0 {
+		return ""
+	}
+	return "-p:" + strings.Join(set, ";")
+}
+
+// shellWord is one word of a shell line, without its quotation marks.
+type shellWord struct {
+	text string
+	// last means a command of the line ends after the word.
+	last bool
+}
+
+// shellWords returns the words of line, a shell line, where a quotation holds spaces and punctuation together.
+// The last word ends a command.
+func shellWords(line string) []shellWord {
+	var words []shellWord
+	var text strings.Builder
+	var quote rune
+	characters := []rune(line)
+	end := func(last bool) {
+		if text.Len() > 0 || last {
+			words = append(words, shellWord{text: text.String(), last: last})
+		}
+		text.Reset()
+	}
+	for i, character := range characters {
+		// The ampersand of a redirection, such as `2>&1`, ends no command.
+		redirects := character == '&' && (i > 0 && characters[i-1] == '>' || i+1 < len(characters) && characters[i+1] == '>')
+		switch {
+		case quote != 0 && character == quote:
+			quote = 0
+		case quote != 0 || redirects:
+			text.WriteRune(character)
+		case character == '"' || character == '\'':
+			quote = character
+		case unicode.IsSpace(character):
+			end(false)
+		case strings.ContainsRune(";&|)", character):
+			end(true)
+		default:
+			text.WriteRune(character)
+		}
+	}
+	end(true)
+	return words
 }
 
 // ConfiguredDependencies returns the NuGet packages that the worktree names once restored for the source's commands.
-// It restores with each build configuration the commands name.
-// It leaves the lock files as they were and the restore results as a restore with no configuration writes them.
-// When that last restore fails, as after ctx ends, the results written with a configuration read as out of date.
+// It restores with the build configuration and the MSBuild properties of each command that sets any.
+// It leaves the lock files as they were and the restore results as a restore with no property writes them.
+// When that last restore fails, as after ctx ends, the results written with a property read as out of date.
 // Its error matches ErrOnlyHere when no farm can restore the worktree so.
 // It matches ErrConfiguredRestore when such a restore fails.
 func (s DependencySource) ConfiguredDependencies(ctx context.Context) (dependencies []farmwire.Dependency, err error) {
@@ -108,14 +173,15 @@ func (s DependencySource) ConfiguredDependencies(ctx context.Context) (dependenc
 	}
 	defer func() { err = errors.Join(err, s.resetRestore(ctx, before, files)) }()
 	found := packageSet{}
-	for _, configuration := range BuildConfigurations(s.Languages, s.Language, s.Commands) {
-		if err := s.restoreFiles(ctx, files, "-p:Configuration="+configuration); err != nil {
-			return nil, fmt.Errorf("%w %s; way forward: run `dotnet restore -p:Configuration=%s` in the worktree, and fix what stops it: %w",
-				ErrConfiguredRestore, configuration, configuration, err)
+	for _, options := range RestoreOptions(s.Languages, s.Language, s.Commands) {
+		written := strings.Join(options, " ")
+		if err := s.restoreFiles(ctx, files, options...); err != nil {
+			return nil, fmt.Errorf("%w; way forward: run `dotnet restore %s` in the worktree, and fix what stops it: %w",
+				ErrConfiguredRestore, written, err)
 		}
 		named, err := worktreePackages(s.Dir, s.Commands, s.Toolchain)
 		if err != nil {
-			return nil, fmt.Errorf("with the build configuration %s: %w", configuration, err)
+			return nil, fmt.Errorf("with the options %s: %w", written, err)
 		}
 		for _, pkg := range named {
 			found.add(pkg.Name, pkg.Version)
@@ -124,7 +190,7 @@ func (s DependencySource) ConfiguredDependencies(ctx context.Context) (dependenc
 	return found.sorted(), nil
 }
 
-// restoreAll restores the projects the source's commands reach, with no build configuration and with each they name.
+// restoreAll restores the projects the source's commands reach, with no property and with those of each command.
 func (s DependencySource) restoreAll(ctx context.Context) error {
 	files, err := filesToRestore(s.Dir, s.Commands)
 	if err != nil {
@@ -133,7 +199,7 @@ func (s DependencySource) restoreAll(ctx context.Context) error {
 	if err := s.restoreFiles(ctx, files); err != nil {
 		return err
 	}
-	if len(BuildConfigurations(s.Languages, s.Language, s.Commands)) == 0 {
+	if len(RestoreOptions(s.Languages, s.Language, s.Commands)) == 0 {
 		return nil
 	}
 	_, err = s.ConfiguredDependencies(ctx)
@@ -245,7 +311,7 @@ func readRestoreFiles(root string) (restoreFileState, error) {
 }
 
 // resetRestore leaves the lock files as they were at before.
-// It restores files with no build configuration when a restore result or a lock file has changed since before.
+// It restores files with no property when a restore result or a lock file has changed since before.
 // When that restore fails, each restore result that changed since before reads as older than its project.
 func (s DependencySource) resetRestore(ctx context.Context, before restoreFileState, files []string) error {
 	after, err := readRestoreFiles(s.Dir)
@@ -263,7 +329,7 @@ func (s DependencySource) resetRestore(ctx context.Context, before restoreFileSt
 	if restoreErr != nil {
 		restoreErr = errors.Join(restoreErr, markResultsOutOfDate(before, after))
 	}
-	// A restore with no configuration rewrites a lock file that was made with one.
+	// A restore with no property rewrites a lock file that was made with one.
 	restored, err := readRestoreFiles(s.Dir)
 	if err != nil {
 		return errors.Join(restoreErr, err)

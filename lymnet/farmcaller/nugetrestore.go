@@ -8,16 +8,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/spawn"
 )
+
+// restoreGraphSuffix ends the name of the file in a project's obj directory that names every project its restore covered.
+const restoreGraphSuffix = ".nuget.dgspec.json"
 
 // restoreErrorLine matches an output line of a restore that states an error with its code, such as `error NU1101:`.
 var restoreErrorLine = regexp.MustCompile(`\berror\s+[A-Z]+[0-9]+\s*:`)
@@ -45,7 +48,15 @@ func (e *UnrestoredError) Error() string {
 // The source needs no commands.
 func (s DependencySource) RestoreProjects(ctx context.Context, projects []string) error {
 	sdk := sdkFrameworkOf(s.Toolchain)
+	before := make(map[string]time.Time, len(projects))
 	for _, project := range projects {
+		newest, err := newestInput(project)
+		if err != nil {
+			return fmt.Errorf("farmlisten: read the project to restore: %w", err)
+		}
+		before[project] = newest
+	}
+	for _, project := range referencingFirst(projects) {
 		// The restore of a project also restores the projects it references.
 		current, err := hasCurrentRestore(project, sdk)
 		if err != nil {
@@ -54,11 +65,31 @@ func (s DependencySource) RestoreProjects(ctx context.Context, projects []string
 		if current {
 			continue
 		}
-		if err := s.restoreProject(ctx, project, sdk); err != nil {
+		if err := s.restoreProject(ctx, project, before, sdk); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// referencingFirst returns projects, .NET project files, with those that no other of them references first.
+func referencingFirst(projects []string) []string {
+	referenced := map[string]bool{}
+	for _, project := range projects {
+		found, _ := referencedProjects(project)
+		for _, reference := range found {
+			referenced[reference] = true
+		}
+	}
+	var first, rest []string
+	for _, project := range projects {
+		if referenced[project] {
+			rest = append(rest, project)
+		} else {
+			first = append(first, project)
+		}
+	}
+	return slices.Concat(first, rest)
 }
 
 // runRestore runs `dotnet restore` of file, a .NET solution or project file, with options.
@@ -100,12 +131,9 @@ func (s DependencySource) startRestore(ctx context.Context, file string, options
 }
 
 // restoreProject restores the .NET project file at project, so that a file beside the project names its packages.
-// A project file edited during the restore may still read as not restored.
-func (s DependencySource) restoreProject(ctx context.Context, project string, sdk sdkFramework) error {
-	before, err := os.Stat(project)
-	if err != nil {
-		return fmt.Errorf("farmlisten: read the project to restore: %w", err)
-	}
+// before holds, for project and others that its restore may cover, the time of the newest input when the call started.
+// A project with an input edited since then may still read as not restored.
+func (s DependencySource) restoreProject(ctx context.Context, project string, before map[string]time.Time, sdk sdkFramework) error {
 	if err := s.runRestore(ctx, project); err != nil {
 		return err
 	}
@@ -121,6 +149,17 @@ func (s DependencySource) restoreProject(ctx context.Context, project string, sd
 	}
 	assetsFile := filepath.Join(s.Dir, objDirName, assetsFileName)
 	if written = filepath.Clean(strings.TrimSpace(written)); written != assetsFile {
+		// The restore has just brought this lock file in step with the project, whatever its age says.
+		lockFile, _, err := packlessLock(project, sdk)
+		if err != nil {
+			return err
+		}
+		if lockFile != "" {
+			if err := stampRestored(lockFile, project, before[project]); err != nil {
+				return fmt.Errorf("farmlisten: stamp the lock file of %s: %w", project, err)
+			}
+			return nil
+		}
 		if _, locked := restoredAssets(s.Dir).lockFile(s.Dir, project); locked {
 			return fmt.Errorf("%w: the project %s targets another framework than its SDK's own, and the targeting packs that takes "+
 				"are named only in %s, which is not read; way forward: keep the project's %s directory beside it",
@@ -130,30 +169,43 @@ func (s DependencySource) restoreProject(ctx context.Context, project string, sd
 			"way forward: set RestorePackagesWithLockFile to true for the project and restore, so a %s stands beside it, "+
 			"or keep the project's %s directory beside it", ErrRestoreElsewhere, project, written, assetsFile, packagesLockName, objDirName)
 	}
-	if err := stampRestoreResult(assetsFile, project, before); err != nil {
-		return fmt.Errorf("farmlisten: stamp the restore result of %s: %w", project, err)
+	for _, restored := range append(restoredWith(project), project) {
+		newest, known := before[restored]
+		if !known {
+			continue
+		}
+		if err := stampRestored(filepath.Join(filepath.Dir(restored), objDirName, assetsFileName), restored, newest); err != nil {
+			return fmt.Errorf("farmlisten: stamp the restore result of %s: %w", restored, err)
+		}
 	}
 	return nil
 }
 
-// stampRestoreResult sets the time of assetsFile, the restore result of project, so that it tells whether it is current.
-// before is the project file as it was when its restore started.
-// A project file edited since then reads as not restored, and any other as restored.
-func stampRestoreResult(assetsFile, project string, before fs.FileInfo) error {
-	assets, err := os.Stat(assetsFile)
-	if err != nil {
-		return err
+// restoredWith returns the other projects that the last restore of the project file at project covered.
+// Only those whose restore result lies in the obj directory beside them are among them.
+// The restore result of project itself must lie beside it.
+func restoredWith(project string) []string {
+	var graph struct {
+		Projects map[string]struct {
+			Restore struct {
+				// OutputPath is the directory of the project's restore result.
+				OutputPath string `json:"outputPath"`
+			} `json:"restore"`
+		} `json:"projects"`
 	}
-	after, err := os.Stat(project)
-	if err != nil {
-		return err
-	}
-	// NuGet leaves the assets file untouched when the restore changes nothing in it,
-	// so a project file that is only newer would still read as not restored.
-	if after.ModTime().Equal(before.ModTime()) && !assets.ModTime().Before(before.ModTime()) {
+	file := filepath.Join(filepath.Dir(project), objDirName, filepath.Base(project)+restoreGraphSuffix)
+	if err := readJSON(file, &graph); err != nil {
+		netlog.Debug("farmlisten: the projects a restore covered are not read", "project", project, "err", err)
 		return nil
 	}
-	return os.Chtimes(assetsFile, before.ModTime(), before.ModTime())
+	var covered []string
+	for other, held := range graph.Projects {
+		dir := filepath.Join(filepath.Dir(other), objDirName)
+		if other != project && filepath.Clean(held.Restore.OutputPath) == dir && isRegularFile(filepath.Join(dir, assetsFileName)) {
+			covered = append(covered, other)
+		}
+	}
+	return covered
 }
 
 // restoreFailure returns the distinct error lines of printed, the output of a failed restore, on one line.

@@ -350,10 +350,18 @@ The farm reaches no NuGet feed, so a run sends these packages from the caller's 
   also with a renamed lock file or a fallback folder;
 - the project SDKs that project files and the `msbuild-sdks` of `global.json` name with a version,
   and the tools of `.config/dotnet-tools.json`, when a packages folder there holds them;
-- those that only a build configuration references, when a command of the run names it, as with `-c Release`.
+- those that a project references only under a build configuration or an MSBuild property,
+  when a `dotnet` command of the run sets it, as with `-c Release` or `-p:RunSlowTests=true`.
+  A value the shell expands, such as `-p:Slow=$SLOW`, is not read.
 
 The gate first runs `dotnet restore` in the worktree when these files do not name every package the run needs,
 or when a packages folder lacks one.
+It does so too when the restore result is older than a file that decides the packages:
+the project file, `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props`,
+a file one of these imports, or a `nuget.config`.
+Bound: an import whose path holds an MSBuild property is not read,
+so run `dotnet restore` yourself after you change a package there.
+A lock file counts only when it fits the packages the project references.
 A failed restore leaves the lock files as they were.
 
 These keep a run on the caller's machine, under `--host farm` too, naming the reason:
