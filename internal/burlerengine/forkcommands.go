@@ -155,8 +155,14 @@ func readForkCommands(commands []string, refused []int, root string) forkCommand
 		for i, segment := range segments {
 			words, grouped, namesRepository := commandWords(segment)
 			afterGroup = afterGroup || grouped
-			if ran && i < bodiesFrom {
-				read.fileWrites = append(read.fileWrites, fileWritesOf(command, words, targets[i], dir, root)...)
+			if ran {
+				written := slices.Concat(targets[i], quotedRedirectTargets(segment))
+				writing := words
+				if i >= bodiesFrom {
+					// Prose in a here-document reads as a file command more easily than as a redirect.
+					writing = nil
+				}
+				read.fileWrites = append(read.fileWrites, fileWritesOf(command, writing, written, dir, root)...)
 			}
 			var unplaced string
 			noted := false

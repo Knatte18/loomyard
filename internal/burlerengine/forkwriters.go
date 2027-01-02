@@ -7,6 +7,7 @@ package burlerengine
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -89,7 +90,7 @@ func writesCheckout(call gitCall) bool {
 // fileWritesOf returns what command does to files when run from dir:
 // what it removes apart from what it can make, each only when there is any.
 // words is the command from its name on.
-// targets are the words its output redirections name.
+// targets are the files its output redirections name.
 // root is the absolute path of the target's root, empty when unknown.
 func fileWritesOf(command string, words, targets []string, dir, root string) []fileWrite {
 	removed, made, madeInside := removedAndMadeFiles(words)
@@ -107,6 +108,43 @@ func fileWritesOf(command string, words, targets []string, dir, root string) []f
 		writes = append(writes, fileWrite{command: command, names: names})
 	}
 	return writes
+}
+
+// quotedRedirectPattern matches an output redirection in the text of a word.
+// Its groups are the bare & after the operator, and then one of the target's three forms:
+// a double-quoted one, a single-quoted one, or a bare run with its escaped characters.
+// A quoted target opens with no blank and has its closing quote,
+// so a quote that only closes the text before it opens no target.
+// A match right after -, = or > is no redirection, so the arrows -> and => name no file.
+var quotedRedirectPattern = regexp.MustCompile(`>[>|]?(&?)[ \t]*(?:\\*"([^\s"\\][^"\n]*?)\\*"|\\*'([^\s'][^'\n]*)'|((?:\\[^\n"']|[^\s\\"'` + "`" + `;|<>()&])+))`)
+
+// escapedCharacterPattern matches a backslash and the character it escapes, which is its group.
+var escapedCharacterPattern = regexp.MustCompile(`\\(.)`)
+
+// quotedRedirectTargets returns the files that output redirections inside words name, words being those of a segment.
+// Another program may run such text: it can be the code of a shell -c, a quoted substitution or an awk program.
+// A duplicated file descriptor, as in >&2, is no file, but a quoted or escaped one, as in >"&2" and >\&2, is.
+func quotedRedirectTargets(words []string) []string {
+	var files []string
+	for _, word := range words {
+		for _, match := range quotedRedirectPattern.FindAllStringSubmatchIndex(word, -1) {
+			if start := match[0]; start > 0 && strings.IndexByte("-=>", word[start-1]) >= 0 {
+				continue
+			}
+			group := func(number int) string {
+				if match[2*number] < 0 {
+					return ""
+				}
+				return word[match[2*number]:match[2*number+1]]
+			}
+			// Only one of the three target groups takes part in a match.
+			file := group(2) + group(3) + escapedCharacterPattern.ReplaceAllString(group(4), "$1")
+			if group(1) == "" || !strings.ContainsRune("0123456789-", rune(file[0])) {
+				files = append(files, file)
+			}
+		}
+	}
+	return files
 }
 
 // writtenNames returns the last count path elements of each of files, named by a command run from dir.

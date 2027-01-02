@@ -281,6 +281,22 @@ func TestAuditClusterRound(t *testing.T) {
 			wantWayForward: revertWayForward,
 		},
 		{
+			name: "a stray file named like a file descriptor names each command whose quoted redirect made it and how to remove it",
+			forks: []shuttleengine.ForkReport{
+				forkRunning("a", `bash -c "echo x >\&2"`, `out="$(go vet ./x 2>\&2)"`, `awk '{print > "&2"}' f`, "bash <<'E'\necho x > '&2'\nE",
+					`bash -c "echo x > './&2'"`, `bash -c 'echo x >./\&2'`),
+				forkRunning("b", "echo x >&2", "bash -c 'echo x >&2'", `bash -c "echo x > '.scratch/t/&2'"`, `rg "a -> '&2'" f`, `bash -c "grep 'x>' t/&2"`),
+			},
+			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{
+				{What: "the working tree changed: &2", Paths: []string{"&2"}, Added: []string{"&2"}},
+			}},
+			wantN: 2,
+			wantErr: `&2 (fork "a" ran "bash -c \"echo x >\\&2\""; fork "a" ran "out=\"$(go vet ./x 2>\\&2)\""; ` +
+				`fork "a" ran "awk '{print > \"&2\"}' f"; fork "a" ran "bash <<'E'\necho x > '&2'\nE"; ` +
+				`fork "a" ran "bash -c \"echo x > './&2'\""; fork "a" ran "bash -c 'echo x >./\\&2'") — `,
+			wantWayForward: "way forward: only new untracked file(s) or nested repositories are left in the target; unless someone needs them, remove them from its root with `rm -r -- '&2'`, and resume the run",
+		},
+		{
 			name: "a moved HEAD names each fork whose git command can move it and ran",
 			forks: []shuttleengine.ForkReport{
 				{TranscriptPath: "a", ReportReturned: true, BashCommands: []string{"git commit -m a", "git commit -m a"}, RefusedBashCalls: []int{0}},

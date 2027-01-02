@@ -278,6 +278,7 @@
 // A subagent whose kind is not recorded counts as a fork.
 // The error of a review round and of a fixer's self-check alike ends with its way forward.
 // The way forward says when the target did not change.
+// It gives the command that removes a few new untracked files or nested repositories, when nothing else is held.
 // A fork that ran clean but returned no report is a ReviewResult.ClusterWarnings entry and never fails the round.
 //
 // What a fork did to the target is judged by comparing the target, not by reading how its commands are written.
@@ -306,6 +307,8 @@
 // It names the session's own commands the same way, whenever the session ran them.
 // The warning about files that came and went does so too, and leaves out what a command only removes or moves away.
 // A fork's command accounts for a changed file by the file's name, or by a git call that can change files.
+// A redirect counts also inside quoted text, such as the code of a shell -c, a quoted substitution or an awk program.
+// One whose & is quoted or escaped there, as in 2>\&1, makes a file named &1.
 // It accounts for any other change by a git call that can make that kind of change.
 // A command of the session accounts only for a changed file it can make by name.
 // Its git call or its removal is named too, but may only have undone or followed what a fork did.

@@ -5,6 +5,7 @@ package gitmark_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,8 @@ func TestCompareNamesWhatChangedInTheWorktree(t *testing.T) {
 		// want holds a leading part of each change in order, and wantRefs the ref each names.
 		want     []string
 		wantRefs []string
+		// wantAdded holds the new files of all changes together.
+		wantAdded []string
 	}{
 		{name: "NothingRan", act: func(*testing.T, string, string) {}},
 		{
@@ -71,9 +74,12 @@ func TestCompareNamesWhatChangedInTheWorktree(t *testing.T) {
 			want: []string{"the index changed", "the working tree changed: a.txt"}, wantRefs: []string{"", ""},
 		},
 		{
-			name: "UntrackedFile",
-			act:  func(t *testing.T, dir, _ string) { write(t, dir, "new.txt", "x\n") },
-			want: []string{"the working tree changed: new.txt"}, wantRefs: []string{""},
+			name: "UntrackedFileBesideAnEditedOne",
+			act: func(t *testing.T, dir, _ string) {
+				write(t, dir, "a.txt", "two\n")
+				write(t, dir, "new.txt", "x\n")
+			},
+			want: []string{"the working tree changed: a.txt, new.txt"}, wantRefs: []string{""}, wantAdded: []string{"new.txt"},
 		},
 		{
 			name: "SharedRefs",
@@ -154,6 +160,13 @@ func TestCompareNamesWhatChangedInTheWorktree(t *testing.T) {
 			}
 			if len(changes) != len(tt.want) {
 				t.Fatalf("Compare() = %+v; want %q", changes, tt.want)
+			}
+			var added []string
+			for _, change := range changes {
+				added = append(added, change.Added...)
+			}
+			if !slices.Equal(added, tt.wantAdded) {
+				t.Errorf("added files = %q; want %q", added, tt.wantAdded)
 			}
 			for i, change := range changes {
 				if !strings.HasPrefix(change.What, tt.want[i]) || change.Ref != tt.wantRefs[i] {

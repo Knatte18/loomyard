@@ -75,6 +75,9 @@ type Change struct {
 	// Paths holds every path a change of the working tree covers, slash-separated and relative to the worktree's root.
 	// It is empty for any other change.
 	Paths []string
+	// Added holds those of Paths that the later mark holds and the earlier one lacks.
+	// It is empty when the new paths could not be read.
+	Added []string
 }
 
 // Take marks the git worktree whose root is dir.
@@ -182,12 +185,21 @@ func Compare(dir string, before, after Mark, ignored func(path string) bool) ([]
 			return nil, err
 		}
 		if paths = slices.DeleteFunc(paths, ignored); len(paths) > 0 {
-			changes = append(changes, treeChange(paths))
+			added, err := repo.ChangedPaths(before.Tree, after.Tree, gitrepo.DiffQuery{Filter: "A"})
+			// The new paths only refine a change that is already found, so failing to read them must not drop it.
+			if err != nil {
+				added = nil
+			}
+			changes = append(changes, treeChange(paths, added))
 		}
 	}
 	changes = append(changes, refChanges(before, after)...)
 	moved, err := originMoved(repo, before, after)
 	if err != nil {
+		// A failed check of origin must not drop the changes that are already found.
+		if len(changes) > 0 {
+			return changes, nil
+		}
 		return nil, err
 	}
 	if moved {
@@ -197,8 +209,15 @@ func Compare(dir string, before, after Mark, ignored func(path string) bool) ([]
 }
 
 // treeChange returns the change of the working tree that covers paths.
-func treeChange(paths []string) Change {
-	return Change{What: "the working tree changed: " + NameSome(paths), Paths: paths}
+// added holds the paths that are new, and may hold others that the change does not cover.
+func treeChange(paths, added []string) Change {
+	change := Change{What: "the working tree changed: " + NameSome(paths), Paths: paths}
+	for _, path := range paths {
+		if slices.Contains(added, path) {
+			change.Added = append(change.Added, path)
+		}
+	}
+	return change
 }
 
 // SplitPassing takes out of changes, found at dir between start and end, the untracked files that came and went.
@@ -253,7 +272,7 @@ func SplitPassing(dir string, changes []Change, start, end Mark, ignored func(pa
 		case len(left) == len(change.Paths):
 			lasting = append(lasting, change)
 		case len(left) > 0:
-			lasting = append(lasting, treeChange(left))
+			lasting = append(lasting, treeChange(left, change.Added))
 		}
 	}
 	slices.Sort(passed)

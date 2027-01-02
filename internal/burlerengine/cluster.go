@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitmark"
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -90,6 +91,9 @@ type targetVerdict struct {
 	edited []string
 	// changed words each change held against the forks.
 	changed []string
+	// strayFiles holds the new untracked files and nested repositories.
+	// It is empty unless they are all that is held against the forks.
+	strayFiles []string
 	// writers words who ran which command behind the changes held against the forks.
 	writers string
 	// bySession reports whether a command of the session itself is named for a change held against the forks.
@@ -151,6 +155,7 @@ func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRu
 			verdict.warnings = append(verdict.warnings, warning)
 		}
 	}
+	verdict.strayFiles = onlyNewFiles(held)
 	verdict.writers = describeWriters(held, runners)
 	verdict.bySession = slices.ContainsFunc(held, func(change gitmark.Change) bool { return len(session.writers(change)) > 0 })
 	if len(target.PassedFiles) > 0 {
@@ -158,6 +163,19 @@ func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRu
 		verdict.warnings = append(verdict.warnings, passedFilesWarning(target.PassedFiles, runners))
 	}
 	return verdict
+}
+
+// onlyNewFiles returns the files changes added to the working tree, none when a change did anything else.
+func onlyNewFiles(changes []gitmark.Change) []string {
+	var files []string
+	for _, change := range changes {
+		if len(change.Paths) == 0 || len(change.Added) != len(change.Paths) {
+			return nil
+		}
+		files = append(files, change.Added...)
+	}
+	slices.Sort(files)
+	return slices.Compact(files)
 }
 
 // sessionName is what a message calls the session that spawned the forks.
@@ -186,11 +204,29 @@ func passedFilesWarning(files []string, runners []commandRunner) string {
 		gitmark.NameSome(files), describeWriters([]gitmark.Change{{Paths: files}}, makers))
 }
 
+// maxRemovedFiles bounds the new files a way forward names in the command that removes them.
+const maxRemovedFiles = 5
+
 // wayForward words what the target holds after a violation and the way forward from it.
 // It says when the target did not change, so the operator is never sent to undo a change nobody made.
+// For a few new files or nested repositories and nothing else it gives the command that removes them.
 // pushed reports whether a fork or subagent attempted a push outside a throwaway repository.
 // The comparison does not cover such a push.
 func (v targetVerdict) wayForward(pushed bool) string {
+	isStray := len(v.strayFiles) > 0 && len(v.strayFiles) <= maxRemovedFiles
+	if isStray && v.compared && len(v.edited) == 0 && !pushed {
+		quoted := make([]string, len(v.strayFiles))
+		for i, file := range v.strayFiles {
+			quoted[i] = shell.Posix().Quote(file)
+		}
+		left := "only new untracked file(s) or nested repositories are left in the target"
+		if len(v.unattributed) > 0 {
+			left = "new untracked file(s) or nested repositories are left in the target, beside changes no fork command accounts for (" +
+				strings.Join(v.unattributed, "; ") + ")"
+		}
+		return "way forward: " + left + "; unless someone needs them, remove them from its root with `rm -r -- " +
+			strings.Join(quoted, " ") + "`, and resume the run"
+	}
 	if !v.compared || len(v.changed) > 0 || len(v.edited) > 0 {
 		return "way forward: inspect the target's working tree, HEAD, branches, tags and remotes for what was changed there, undo it, and resume the run"
 	}

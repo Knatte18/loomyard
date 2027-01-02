@@ -61,7 +61,8 @@ func isUnexpandedShellWord(word string) bool {
 // an & after the operator is dropped too, so 2>/dev/null is never read as an operand.
 // A backslash-newline pair is removed, so a continued line stays in its segment.
 // A # at the start of a word comments out the rest of its line.
-// Any other backslash outside single quotes escapes the next character, so an escaped quote opens no quoted run.
+// Any other backslash outside quotes escapes the next character, so an escaped quote opens no quoted run.
+// Inside double quotes it does so only before a $, a backquote, a double quote or a backslash, and stays otherwise.
 // A here-document's body is data and yields no segment.
 // Every body of the command splits into segments like any other line in three cases.
 // First, the command may run shell code outside the bodies, or output goes to a >( ) process.
@@ -146,6 +147,12 @@ func splitShellText(cmd string, skipsBodies bool) (segments, targets [][]string,
 		switch {
 		case quote == '"' && r == '\\' && i+1 < len(runes):
 			i++
+			if runes[i] == '\n' {
+				continue
+			}
+			if !strings.ContainsRune("$`\"\\", runes[i]) {
+				word.WriteRune('\\')
+			}
 			word.WriteRune(runes[i])
 		case quote != 0:
 			if r == quote {
