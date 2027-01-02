@@ -24,18 +24,19 @@ import (
 
 // withoutCode returns sc with noCodeTiers naming each kept tier of request whose own language has no code to test.
 // It holds no guard test when the language that takes Go's extras has none.
-// A scope of explicit targets and a marked scope are returned as they are, since each names tests that must exist.
-// So is the share of a card scope that names targets.
+// A marked scope is returned as it is, since it names tests that must exist.
+// A scope of explicit targets names no tier here, and loses only the guard tests of a call that asks for them.
+// Nor is the tier of a card scope's share named when that share names targets.
 // A tier that counts another language's tests than its own row's is never named.
 func withoutCode(cfg gateslot.Config, location *lymcwd.Location, request testRequest, sc scope) scope {
-	if sc.form == scopeTargets || sc.form == scopeMarked {
+	if sc.form == scopeMarked || sc.form == scopeTargets && !request.guards {
 		return sc
 	}
 	var numbers []int
 	var rows []langtable.Row
 	for _, number := range keptTiers(cfg, request) {
 		tier := cfg.Tiers[tierName(number)]
-		if cfg.CountsAnotherLanguage(tier) || sc.form == scopeCard && len(sc.forTier(number).modules) > 0 {
+		if sc.form == scopeTargets || cfg.CountsAnotherLanguage(tier) || sc.form == scopeCard && len(sc.forTier(number).modules) > 0 {
 			continue
 		}
 		numbers, rows = append(numbers, number), append(rows, cfg.LanguageOf(tier))

@@ -38,7 +38,8 @@ import (
 // darnVerifySource returns the darn recipe's verify source.
 // Its command for the gate key a landing row names is that key's call over the touched trees' targets
 // when the task diff is wholly under the hub's configured trees, which trees reads.
-// Where those trees have no target, it is that key's call over the guard tests alone.
+// That call runs the guard tests too where one of those trees has no target.
+// It runs the guard tests alone where none has one.
 // It is empty for a diff that changes no file while a tree is configured.
 // Otherwise it is the key's call alone.
 // The command resolves at each call, so an edit between steps is seen.
@@ -111,13 +112,14 @@ func parentMergeBase(l *lymcwd.Location) func() (string, error) {
 // The diff runs from the pair's merge base to HEAD, and a rename counts at both its paths.
 // The command is the call of the row's gate key followed by the touched trees' targets,
 // so it runs that key's tiers over those targets in place of the key's scope.
-// For a scoped diff whose trees contribute no target, the command is that call with `--guards-only`.
+// When a touched tree has no target, the command also carries `--guards`, in a hub whose gate takes that flag.
+// For a scoped diff whose trees contribute no target, the command is the key's call with `--guards-only`.
 // So the guard tests that may read the changed files, such as documents, still run.
 // A diff that changes no file answers an empty command, which runs nothing.
 // Each call reads the tree map afresh, so an edit between steps is seen.
 func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) func(gateKey string) (string, bool, error) {
 	mergeBase := taskMergeBase(l)
-	call := gateCallSource(fabricengine.ConfigDirs(l))
+	gateConfig := gateConfigSource(fabricengine.ConfigDirs(l))
 	return func(gateKey string) (string, bool, error) {
 		treeScope, err := trees()
 		if err != nil {
@@ -138,22 +140,32 @@ func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) 
 		if err != nil {
 			return "", false, err
 		}
-		targets, scoped := darnengine.TreeScopedTargets(darnengine.Config{TreeScope: treeScope}, paths)
-		treeScoped := loomcore.ClassifyTreeScope(len(paths), scoped, targets)
+		touched, scoped := darnengine.TreeScopedTargets(darnengine.Config{TreeScope: treeScope}, paths)
+		treeScoped := loomcore.ClassifyTreeScope(loomcore.TreeScopeFacts{
+			ChangedPaths: len(paths), Scoped: scoped, Targets: touched.Targets, Untargeted: touched.Untargeted,
+		})
 		switch treeScoped {
 		case loomcore.TreeScopeOff:
 			return "", false, nil
 		case loomcore.TreeScopeNothing:
 			return "", true, nil
 		}
-		keyCall, err := call(gateKey)
+		gateCfg, err := gateConfig()
+		if err != nil {
+			return "", false, err
+		}
+		keyCall, err := gateCfg.GateCall(gateKey)
 		if err != nil {
 			return "", false, err
 		}
 		if treeScoped == loomcore.TreeScopeGuards {
 			return gateslot.GuardsOnlyCall(keyCall), true, nil
 		}
-		return loomcore.TreeScopedCommand(keyCall, targets), true, nil
+		command := loomcore.TreeScopedCommand(keyCall, touched.Targets)
+		if treeScoped == loomcore.TreeScopeTargetsAndGuards {
+			command = gateCfg.WithGuards(command)
+		}
+		return command, true, nil
 	}
 }
 

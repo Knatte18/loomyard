@@ -429,7 +429,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 
 }
 
-func TestLocalLanding_ADocumentsOnlyDarnRunStopsOnABrokenLink(t *testing.T) {
+func TestLocalLanding_ADarnRunOfDocumentsStopsOnABrokenLink(t *testing.T) {
 	tiergate.Require(t, 1)
 	// The test is not parallel: the gate's calls need the built `lym` first on `PATH`, which the whole process shares.
 	lymbin.PutFirstOnPath(t)
@@ -445,23 +445,25 @@ tiers:
 		"  finalize: {tiers: [0], scope: all}", "  finalize: {tiers: [0, 2], scope: all}",
 	).Replace(gateslot.ConfigTemplate()))
 	// The run's template commit holds second.txt, which counts as a document here.
-	writeConfigFile(t, boardConfigFile(f.h.Path, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"docs": "", "second.txt": ""}`))
+	writeConfigFile(t, boardConfigFile(f.h.Path, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"docs": "", "second.txt": "", "tools": "./tools/..."}`))
 	prime, worktree := f.h.PrimeWorktree(), f.h.PairCodeWorktree("second")
+	const toolsTest, parentToolsTest = "tools/tools_test.go", "package tools\n"
 	filekit.WriteTree(t, prime, map[string]string{
 		"go.mod":              "module example.com/documented\n\ngo 1.21\n",
 		"links/links.go":      "package links\n",
 		"links/links_test.go": linkGuardTest,
+		toolsTest:             parentToolsTest,
 	})
 	for _, args := range [][]string{
-		{"add", "go.mod", "links"},
+		{"add", "go.mod", "links", "tools"},
 		{"commit", "-q", "-m", "a module whose guard test reads the documents"},
 		{"push", "-q"},
 	} {
 		gitkit.Git(t, prime, args...)
 	}
-	commitDocument := func(content, message string) {
+	commit := func(rel, content, message string) {
 		t.Helper()
-		gitkit.CommitFile(t, worktree, "docs/a.md", content, message)
+		gitkit.CommitFile(t, worktree, rel, content, message)
 	}
 	pair := f.location("second")
 	land := func() (shedengine.Outcome, shedengine.OutputPointer) {
@@ -479,29 +481,37 @@ tiers:
 		}
 		return outcome, pointer
 	}
-	commitDocument("[b](missing.md)\n", "a document with a broken link")
-	before := f.primeHead()
+	requireLinkStop := func(when string) {
+		t.Helper()
+		before := f.primeHead()
+		outcome, pointer := land()
+		if outcome != shedengine.Stuck || !strings.HasPrefix(pointer.Reason, landingshed.LandingStopPrefix) {
+			t.Fatalf("Call() over %s = %q, %+v; want a landing stop", when, outcome, pointer)
+		}
+		_, rest, _ := strings.Cut(pointer.Reason, "log: ")
+		logPath, _, _ := strings.Cut(rest, ";")
+		log, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatalf("read the gate log the stop over %s names: %v", when, err)
+		}
+		if want := []gateslot.FailedTest{{Tier: 0, Package: "example.com/documented/links", Test: "TestLinks"}}; !slices.Equal(gateslot.NamedFailedTests(string(log)), want) {
+			t.Errorf("failed tests of the gate over %s = %+v; want %+v", when, gateslot.NamedFailedTests(string(log)), want)
+		}
+		if got := f.primeHead(); got != before {
+			t.Errorf("prime head = %s after the stop over %s; want it unmoved at %s", got, when, before)
+		}
+	}
+	commit("docs/a.md", "[b](missing.md)\n", "a document with a broken link")
+	requireLinkStop("a broken link")
 
-	outcome, pointer := land()
+	// The first landing merged the parent's module in, so the run can change its tools.
+	commit(toolsTest, "package tools\n\nimport \"testing\"\n\nfunc TestTools(t *testing.T) {}\n", "a test of the tools")
+	requireLinkStop("a broken link beside a change of the tools")
 
-	if outcome != shedengine.Stuck || !strings.HasPrefix(pointer.Reason, landingshed.LandingStopPrefix) {
-		t.Fatalf("Call() over a broken link = %q, %+v; want a landing stop", outcome, pointer)
-	}
-	_, rest, _ := strings.Cut(pointer.Reason, "log: ")
-	logPath, _, _ := strings.Cut(rest, ";")
-	log, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatalf("read the gate log the stop names: %v", err)
-	}
-	if want := []gateslot.FailedTest{{Tier: 0, Package: "example.com/documented/links", Test: "TestLinks"}}; !slices.Equal(gateslot.NamedFailedTests(string(log)), want) {
-		t.Errorf("failed tests of the gate = %+v; want %+v", gateslot.NamedFailedTests(string(log)), want)
-	}
-	if got := f.primeHead(); got != before {
-		t.Errorf("prime head = %s after the stop; want it unmoved at %s", got, before)
-	}
-
-	commitDocument("[b](b.md)\n", "mend the link")
-	if outcome, pointer = land(); outcome != shedengine.Done {
+	// With the parent's tools back, the diff holds documents alone again.
+	commit(toolsTest, parentToolsTest, "take the test of the tools out")
+	commit("docs/a.md", "[b](b.md)\n", "mend the link")
+	if outcome, pointer := land(); outcome != shedengine.Done {
 		t.Fatalf("Call() over the mended link = %q, %+v; want Done", outcome, pointer)
 	}
 	if got := gitkit.Git(t, prime, "show", "HEAD:docs/a.md"); !strings.Contains(got, "(b.md)") {

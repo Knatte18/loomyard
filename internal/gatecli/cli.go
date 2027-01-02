@@ -147,7 +147,7 @@ Examples:
 	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card, add every package main of tier0's module to the scope of the go tiers")
 	testCmd.Flags().StringVar(&base, "base", "", "revision whose diff to the working tree is the scope")
 	testCmd.Flags().BoolVar(&all, "all", false, "run every tier over its all_targets")
-	testCmd.Flags().BoolVar(&guards, "guards", false, "after the listed tiers, run every //lym:guard test of the module, and without --all the //lym:seam tests over edited packages, under the tier its file belongs to")
+	testCmd.Flags().BoolVar(&guards, gateslot.GuardsFlag, false, "after the listed tiers, run every //lym:guard test of the module, and without --all the //lym:seam tests over edited packages, under the tier its file belongs to")
 	testCmd.Flags().BoolVar(&guardsOnly, gateslot.GuardsOnlyFlag, false, "with --gate, run no listed tier, only the module's //lym:guard tests and the //lym:seam tests over edited packages, for a change that no package's own tests cover")
 	testCmd.Flags().BoolVar(&stopOnFail, gateslot.StopOnFailFlag, false, "end the call at its first failed run, so no later tier, vet or guard run starts")
 	testCmd.Flags().BoolVar(&noCarry, gateslot.NoCarryFlag, false, "run every tier of the call even where its last green run covers the unchanged tree")

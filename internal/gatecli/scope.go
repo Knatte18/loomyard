@@ -314,8 +314,7 @@ func printLines(w io.Writer, lines []string) {
 // The guard step then takes the guard tests of the packages that depend on them.
 // Such a key also runs tier1 over the packages where the change edits a test file, as a --card scope does.
 // It reads the change's files from the parent merge base as a --card scope does.
-// That holds whether the derivation narrowed, widened to whole or took explicit targets.
-// A --guards call over explicit targets reads none.
+// That holds whether the derivation narrowed, widened to whole or took explicit targets, with --guards or without.
 // So the call names the changed tests it leaves unrun; explicit targets run no tier1 beside them.
 // A change touching a gate.risk.high_paths pattern's path widens a key of scope own to the dependents.
 // A change whose every file a gate.risk.low_paths pattern matches narrows a key of scope diff.
@@ -363,10 +362,14 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		if request.tier0Base != "" {
 			printLine(request.stderr, fmt.Sprintf("gate test: explicit targets replace the scope of --gate %s, so --%s narrows nothing", request.gate, gateslot.Tier0BaseFlag))
 		}
+		sc := scope{form: scopeTargets}
 		if request.guards {
-			return targetsReach(ctx, cfg.ExtrasView(), location, root, request)
+			var err error
+			if sc, err = targetsReach(ctx, cfg.ExtrasView(), location, root, request); err != nil {
+				return scope{}, err
+			}
 		}
-		return withChangedTests(ctx, cfg.ExtrasView(), location, root, request, scope{form: scopeTargets}), nil
+		return withChangedTests(ctx, cfg.ExtrasView(), location, root, request, sc), nil
 	case request.all:
 		sc := allScope(ctx, cfg, location, root, request)
 		var err error

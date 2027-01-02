@@ -105,8 +105,7 @@
 // It reads the change from the parent merge base, whether the derivation narrows or widens to whole.
 // An explicit-targets call reads it too.
 // It names the changed tests it leaves unrun, as the steps section states.
-// It takes the edited tier unless the call takes explicit targets,
-// and a `--guards` call over explicit targets names none.
+// It takes the edited tier unless the call takes explicit targets.
 // A change that touches a path a `gate.risk.high_paths` pattern matches widens such a key to the impacted packages,
 // and the call says so on stderr.
 // A change whose every file a `gate.risk.low_paths` pattern matches narrows a `--gate` key of scope `diff`.
@@ -260,6 +259,7 @@
 // So the call that tests the removal of the last code file still runs its tiers, and fails where the runner does.
 // These run as in any other repository, bar that a hub of several languages skips such a tier under explicit targets:
 // explicit targets, a key of scope `marked`, a `--card` scope that names packages, and a command that takes no targets.
+// A `--guards` call over explicit targets runs no guard step there when the missing code is Go's.
 //
 // A hub that takes Go's extras also judges each run directory of a whole run on its own.
 // Take a `./...` invocation where the pattern matches no package under the tier's build tags:

@@ -17,18 +17,33 @@ const (
 	TreeScopeGuards
 	// TreeScopeTargets runs the gate key's call over the touched trees' targets.
 	TreeScopeTargets
+	// TreeScopeTargetsAndGuards runs that call and the guard tests, since a touched tree beside the others has no target.
+	TreeScopeTargetsAndGuards
 )
 
-// ClassifyTreeScope returns how a verify site runs over a diff of changedPaths paths.
-// scoped reports whether every path of the diff lies under some tree, and targets are the touched trees' targets.
-func ClassifyTreeScope(changedPaths int, scoped bool, targets []string) TreeScope {
+// TreeScopeFacts is what a verify site read about a task diff under a tree map.
+type TreeScopeFacts struct {
+	// ChangedPaths is the number of paths the diff changes.
+	ChangedPaths int
+	// Scoped means every path of the diff lies under some tree.
+	Scoped bool
+	// Targets are the touched trees' targets.
+	Targets []string
+	// Untargeted means some touched tree has no target.
+	Untargeted bool
+}
+
+// ClassifyTreeScope returns how a verify site runs over the diff that facts describe.
+func ClassifyTreeScope(facts TreeScopeFacts) TreeScope {
 	switch {
-	case !scoped:
+	case !facts.Scoped:
 		return TreeScopeOff
-	case changedPaths == 0:
+	case facts.ChangedPaths == 0:
 		return TreeScopeNothing
-	case len(targets) == 0:
+	case len(facts.Targets) == 0:
 		return TreeScopeGuards
+	case facts.Untargeted:
+		return TreeScopeTargetsAndGuards
 	}
 	return TreeScopeTargets
 }
