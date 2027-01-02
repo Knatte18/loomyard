@@ -344,6 +344,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 
 	var farm tierResult
+	var unreadSkips string
 	if noVerdict != "" {
 		farm = noVerdictResult(run, request, counter, commands, granted, noVerdict, &logBuffer)
 		farm.resultsMissing = resultsMissing && result.ExitCode != 0 && crashSignalOf(result.ExitCode) == "" &&
@@ -371,10 +372,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			})
 		}
 		if kind.readFarmSkips != nil {
-			if line := kind.readFarmSkips(counter, run, joinedTRX, answer.Machine, logBuffer.Bytes()[outputStart:]); line != "" && exit == 0 {
-				logBuffer.WriteString(line + "\n")
-				printLine(request.stderr, line)
-			}
+			unreadSkips = kind.readFarmSkips(counter, run, joinedTRX, answer.Machine, logBuffer.Bytes()[outputStart:])
 		}
 		// The counts of several invocations cannot be told apart, since the farm sends their output as one.
 		var causes []string
@@ -447,6 +445,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	// A run from a kept build dropped the tree it was sent, so its store took none of the pack.
 	if finished && !reused {
 		farm.sentBase = delta.base
+	}
+	// A run that is run again may run those tests then, so only one that stands names them.
+	if cause, _, _ := farmRerunCause(farm, true); unreadSkips != "" && cause == "" {
+		farm.log = append(farm.log, unreadSkips+"\n"...)
+		printLine(request.stderr, unreadSkips)
 	}
 	return farm
 }

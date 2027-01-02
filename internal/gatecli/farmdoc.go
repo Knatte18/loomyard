@@ -213,6 +213,9 @@
 // A passing farm run whose tests skipped for a capability the farm host lacks,
 // such as Landlock or the user bus, stands for its other tests.
 // The skipped tests run on this machine, narrowed to their packages.
+// They do so after a farm run that failed on the code too.
+// A skipped subtest that this machine's tests do not have is settled by the nearest test above it, run whole here.
+// A skipped test with neither on this machine fails the run, so none passes unrun.
 // Tests the farm is expected to skip run here alongside the farm attempt:
 // those the farm machine skipped in its newest passing run of their package within the last day.
 // An upkeep call with no `--host` runs neither: its pass stands on the farm, with the skips named.
@@ -221,6 +224,7 @@
 // The tier's record counts moved tests in its test counts,
 // and `skipped_rerun` holds the tests of the local runs, so their cost reads apart.
 // A tier whose counter kind cannot select tests, or whose command takes no targets or `{args}`, is rerun whole.
+// After a failed farm run it is not, and a line names its skipped tests and `--host local`.
 // A test that skipped for a program the farm run had on PATH fails the call when the program is
 // the tier's language's, or another language's whose toolchain the listener gave the run.
 // A call whose farm attempts skipped tests ends with a line counting them,

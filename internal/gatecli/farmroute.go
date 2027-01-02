@@ -329,8 +329,10 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // A Go toolchain crash in a rerun that repeats one on another machine is a failure of the code.
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
 // The tests this farm is expected to skip run on this machine beside the attempt, from when the worktree has been sent.
-// That run ends with an attempt that does not pass, and a skipped test it missed runs once the lease is released.
-// When the tier's counter kind cannot select them, the whole tier is rerun on this machine.
+// That run ends with an attempt that judged no code, and a skipped test it missed runs once the lease is released.
+// The skipped tests run here so after an attempt that failed on the code too.
+// After a passing attempt whose skipped tests cannot be selected, the whole tier is rerun on this machine;
+// after a failed one they are only named.
 // A rerun on a peer of a run that never moves to this machine fails instead of passing with such skips.
 // On an upkeep call with no --host such a pass stands with its skips named.
 // A test that skipped for a program the farm run had on PATH, as its result names its toolchains, fails the pass instead.
@@ -379,9 +381,6 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	result := runFarmAttempt(e.ctx, e.out, e.runOnFarm(run, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease,
 		announcedTree{farmTree: tree, sent: beside.start})
-	if result.record.ExitCode != 0 {
-		beside.cancel()
-	}
 	if result.fallback != "" {
 		return runEnd{fallback: result.fallback, localOnly: result.localOnly}
 	}
@@ -424,7 +423,8 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	if cause == "" {
 		result = e.failOnSkips(run, result, after != nil && !skipsStand && !movable)
-		if result.record.ExitCode != 0 {
+		judged := result.judgesCode()
+		if !judged {
 			beside.cancel()
 		}
 		// A budget re-run on this machine is timed, so it starts once the local run beside the attempt has ended.
@@ -434,7 +434,8 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		}
 		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, throttled, releaseForLocal))
 		release()
-		if !skipsStand && checked.record.ExitCode == 0 && e.ctx.Err() == nil {
+		// A budget re-run that judged no code leaves the attempt's judgement, unless it kept an edited file.
+		if !skipsStand && judged && checked.editedLine == "" && e.ctx.Err() == nil {
 			checked = e.settleFarmSkips(run, checked, beside)
 		}
 		beside.stop()
@@ -612,6 +613,7 @@ const farmUnconfirmedCause = "it could not run on the farm: "
 
 // rerunOnLocalSlots runs run, a narrowed run, on local slots of its own, and returns its result or why it could not run.
 // A run that opts into its tier's build first runs that build in those slots, unless the call already ran it.
+// A build that failed earlier in the call keeps the run from starting.
 func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 	var refusal bytes.Buffer
 	lease, _ := acquireSlot(e.ctx, &refusal, e.pool, e.location, e.request, tierName(run.number), run.tier.Slots, e.priority)
@@ -633,7 +635,11 @@ func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
 	env := lease.InheritEnv(e.envOf(run))
-	if _, done := e.buildOutcome(run); buildsFirst(run) && !done {
+	outcome, done := e.buildOutcome(run)
+	if buildsFirst(run) && done && outcome.failureLog != "" {
+		return tierResult{buildFailed: true}, "the build on this machine failed"
+	}
+	if buildsFirst(run) && !done {
 		if built, ok := e.runBuild(run, env); !ok {
 			if built.refusal != "" {
 				return tierResult{}, "the build on this machine could not run: " + built.refusal

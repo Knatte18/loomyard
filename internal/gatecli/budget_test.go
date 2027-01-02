@@ -167,6 +167,8 @@ func TestBudgetJudgment(t *testing.T) {
 		firstExit int
 		// firstEdited is the tier run's line naming the edited files it kept.
 		firstEdited string
+		// wantEdited is the line naming the edited files the checked run holds.
+		wantEdited string
 		// wantLost is whether the run reads as one that lost its prebuilt binary.
 		wantLost bool
 		// firstHost is the machine the tier run ran on, empty for this machine.
@@ -305,11 +307,11 @@ func TestBudgetJudgment(t *testing.T) {
 			wantFindings: []gateslot.BudgetFinding{{
 				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it outlived the tier's timeout", SlowestTests: slowestA(2.9),
 			}},
-			wantExit: 1, wantOthersStand: true,
+			wantExit: 1, wantOthersStand: true, wantEdited: "gate test: tier0 kept an edited file",
 		},
 		{
 			name: "a slow first run that kept an edited file gets no re-run", first: slowA(3, 2.9), firstExit: 1, firstEdited: "kept",
-			wantExit: 1, wantOthersStand: true,
+			wantExit: 1, wantOthersStand: true, wantEdited: "kept",
 		},
 		{
 			name: "a re-run that lost its binary leaves a first run that failed judged", first: slowA(3, 2.9), firstExit: 1,
@@ -634,6 +636,10 @@ func TestBudgetJudgment(t *testing.T) {
 			if got.record.ExitCode != tt.wantExit || got.budgetOnly != tt.wantBudgetOnly || len(got.failures) != tt.wantFailures {
 				t.Errorf("checkBudget() exit %d, budget-only %v, %d failures; want %d, %v, %d",
 					got.record.ExitCode, got.budgetOnly, len(got.failures), tt.wantExit, tt.wantBudgetOnly, tt.wantFailures)
+			}
+
+			if got.editedLine != tt.wantEdited {
+				t.Errorf("checkBudget() editedLine = %q; want %q", got.editedLine, tt.wantEdited)
 			}
 
 			var runs budgetRuns

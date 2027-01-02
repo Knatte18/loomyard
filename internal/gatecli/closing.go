@@ -303,7 +303,7 @@ func (t farmSkipTally) line() string {
 	}
 	opening := "gate test: farm skips: the farm skipped " + tests + " for a missing program or host capability"
 	if t.unrun == 0 {
-		return opening + ", and every one of them ran on this machine"
+		return opening + ", and every one of them, or the test above it, ran on this machine"
 	}
 	return fmt.Sprintf("%s, and %d of them did not run on this machine either, so this call's verdict does not cover them; "+
 		"way forward: take the step the lines above name", opening, t.unrun)

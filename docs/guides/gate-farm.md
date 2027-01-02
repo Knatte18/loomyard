@@ -361,7 +361,10 @@ Settings in the hub's gate config:
 
 Upkeep and finalize gate calls prefer the farm.
 Tests that skip on the farm for a program or host capability it lacks are run again on your machine,
-except in an upkeep call, which names them.
+also when other tests failed on the farm, except in an upkeep call, which names them.
+When the farm run failed and the tier's runner cannot select single tests, they are named instead,
+and `--host local` runs them.
+A skipped subtest that your machine's tests do not have is settled by running the test above it whole.
 A skip for a toolchain program that the farm run had on its `PATH` fails the run instead.
 vitest gives no reason for a skip, so a test it skips there is not run again.
 For .NET the run's TRX files give the reasons,

@@ -303,7 +303,83 @@ func fallbackCases() []fallbackCase {
 		flow := slices.Concat([]string{startedHere}, flowRuns, []string{flowEvent("pass", "TestFlow/needs_uv"), flowEvent("pass", "TestFlow")}, passedIn("0.5")[3:])
 		return `set -- {args}; case "$*" in *TestFlow*) echo '` + strings.Join(flow, "'; echo '") + `';; *) ` + passesUVHere(nil, nil) + `;; esac`
 	}
+	// TestPasses fails on the farm, where TestNeedsUV skips.
+	failsSkippingUV := &endedLease{
+		output: strings.Join(slices.Concat(passedIn("0.5")[:2], []string{flowEvent("fail", "TestPasses")}, skipsUV, []string{
+			`{"Action":"fail","Package":"` + farmFixturePackage + `","Elapsed":0.5}`,
+		}), "\n") + "\n",
+		result: farmwire.RunResult{ExitCode: 1},
+	}
+	// TestFlow has the subtest needs_uv on the farm alone, and here the subtest with_uv in its place.
+	skipsFlowAlone := &endedLease{output: strings.Join(slices.Concat(passedIn("0.5")[:3], flowRuns, []string{
+		strings.ReplaceAll(uvMissing, "TestNeedsUV", "TestFlow/needs_uv"),
+		flowEvent("skip", "TestFlow/needs_uv"), flowEvent("pass", "TestFlow"),
+	}, passedIn("0.5")[3:]), "\n") + "\n"}
+	// Only a -run that selects TestFlow whole reaches with_uv, which ends as action says.
+	flowWithUV := func(action, flowAction, exit string) func(*testing.T, *farmRig) string {
+		return func(*testing.T, *farmRig) string {
+			printing := func(events ...string) string { return `printf '%s\n' '` + strings.Join(events, "' '") + "'" }
+			alone := printing(startedHere, flowEvent("run", "TestFlow"), flowEvent("pass", "TestFlow"), passedIn("0.5")[3])
+			whole := printing(startedHere, flowEvent("run", "TestFlow"), flowEvent("run", "TestFlow/with_uv"),
+				strings.ReplaceAll(uvMissing, "TestNeedsUV", "TestFlow/with_uv"),
+				flowEvent(action, "TestFlow/with_uv"), flowEvent(flowAction, "TestFlow"),
+				`{"Action":"`+flowAction+`","Package":"`+farmFixturePackage+`","Elapsed":0.5}`)
+			return `set -- {args}; case "$*" in */*) ` + alone + `;; *) ` + whole + `; ` + exit + `;; esac`
+		}
+	}
+	selectsFlow := []invocationArgs{
+		{targets: []string{"./pkg"}, args: []string{"-run", "^TestFlow$/^needs_uv$"}},
+		{targets: []string{"./pkg"}, args: []string{"-run", "^(TestFlow)$"}},
+	}
 	return []fallbackCase{
+		{
+			name: "a failing farm run with a skipped test runs that test here too", takesArgs: true,
+			farm: failsSkippingUV, piece: failsUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "running only those tests on this machine: " + farmFixturePackage + " TestNeedsUV", wantLocal: 1, wantRecords: []string{"failed"},
+			wantLocalRuns: []invocationArgs{selectsNeedsUV}, wantFailed: 2, wantCounts: tierCounts{discovered: 2, failed: 2},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "a failing farm run keeps the local run beside it", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
+			farm: failsSkippingUV, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "beside the farm run", wantLocal: 1, wantRecords: []string{"failed"},
+			wantFailed: 1, wantCounts: tierCounts{discovered: 2, passed: 1, failed: 1},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "a failing farm run with a skipped test it cannot select names the local host",
+			farm: failsSkippingUV, wantPlacements: []wantPlacement{farmed},
+			wantLine: "--host local", wantRecords: []string{"failed"}, wantFailed: 1, wantToolSkipped: true,
+			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
+		},
+		{
+			name: "a skipped subtest only the farm has is settled by its parent run whole here", takesArgs: true,
+			farm: skipsFlowAlone, piece: flowWithUV("pass", "pass", ":"), wantPlacements: []wantPlacement{farmed},
+			wantLine: "whose results stand for them: " + farmFixturePackage + " TestFlow", wantLocal: 2, wantRecords: []string{"passed"},
+			wantLocalRuns: selectsFlow, wantCounts: tierCounts{discovered: 4, passed: 3, skipped: 1},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 3, Binaries: 2}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "a parent run whole here that fails fails the run", takesArgs: true,
+			farm: skipsFlowAlone, piece: flowWithUV("fail", "fail", "exit 1"), wantPlacements: []wantPlacement{farmed},
+			wantLocal: 2, wantRecords: []string{"failed"}, wantLocalRuns: selectsFlow, wantFailed: 2,
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 3, Binaries: 2}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "a parent run whole here whose own subtest skips keeps the pass from being carried", takesArgs: true,
+			farm: skipsFlowAlone, piece: flowWithUV("skip", "pass", ":"), wantPlacements: []wantPlacement{farmed},
+			wantLine: "on this machine, so its pass is not carried", wantLocal: 2, wantRecords: []string{"passed"}, wantToolSkipped: true,
+			wantLocalRuns: selectsFlow, wantSkippedRerun: &gateslot.SkippedRerun{Tests: 3, Binaries: 2}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "a skipped test with no test of its name here fails the run", takesArgs: true,
+			farm: skipsUVOnTheFarm, wantPlacements: []wantPlacement{farmed},
+			piece: func(*testing.T, *farmRig) string {
+				return "echo '" + strings.Join(slices.Concat([]string{startedHere}, passedIn("0.5")[1:]), "'; echo '") + "'"
+			},
+			wantLine: "no test of that name ran on this machine, so it fails", wantLocal: 1, wantRecords: []string{"failed"}, wantToolSkipped: true,
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
+		},
 		{
 			name: "a test the farm is expected to skip runs here beside the farm run", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
 			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
@@ -974,8 +1050,13 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		if beside := rerun.Start.Before(last.End); beside != tt.besideFarm {
 			t.Errorf("local run started at %v and the farm attempt ended at %v; want a start before that end %v", rerun.Start, last.End, tt.besideFarm)
 		}
-		if len(last.FarmSkips) != tt.wantFarmSkips.skipped {
-			t.Errorf("record's farm skips = %+v; want %d", last.FarmSkips, tt.wantFarmSkips.skipped)
+		// A record lists the farm skips of a passing farm attempt alone.
+		wantListed := tt.wantFarmSkips.skipped
+		if tt.farm.result.ExitCode != 0 {
+			wantListed = 0
+		}
+		if len(last.FarmSkips) != wantListed {
+			t.Errorf("record's farm skips = %+v; want %d", last.FarmSkips, wantListed)
 		}
 	}
 	if !reflect.DeepEqual(gotRerun, tt.wantSkippedRerun) {

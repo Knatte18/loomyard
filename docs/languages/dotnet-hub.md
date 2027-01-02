@@ -134,7 +134,8 @@ tiers:
   which fails when it names several projects.
 - A run over several projects stays on this machine, and so does any run of a tier with `results: trx`.
   For a whole run that may go to the farm, name one solution file and leave `results` out.
-- When a test skips on the farm for a program the farm lacks, the whole tier run is repeated on this machine.
+- When a test skips in a passing farm run for a program the farm lacks, the whole tier run is repeated on this machine.
+  After a failed farm run the skipped tests are named instead, and `--host local` runs them.
   The farm run writes TRX files to tell the reason, which needs a `dotnet test` command with `{targets}` or `{args}`.
   Without a reason to read, a line on stderr names the skipped tests and nothing is repeated:
   under [Microsoft.Testing.Platform](#projects-on-microsofttestingplatform),

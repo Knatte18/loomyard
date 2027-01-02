@@ -333,6 +333,7 @@ func (e *execution) checkTimes(run tierRun, result tierResult, first measurement
 // The re-run's log and launches join result's.
 // A re-run that failed, or any re-run that left a file or kept an edited one, fails result as a failure of its own.
 // So does a failed build the re-run needed, with the build's exit code.
+// The result also takes the re-run's line naming the edited files it kept.
 func (e *execution) budgetRerun(run tierRun, packages []string, past string, rerunner budgetRerunner, result *tierResult) measurement {
 	narrowed, ok := narrowToPackages(run, e.request.root, packages)
 	if !ok {
@@ -361,6 +362,9 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 		return measurement{void: cause, farmUnconfirmed: strings.HasPrefix(cause, farmUnconfirmedCause)}
 	}
 	result.log = append(result.log, again.log...)
+	if again.editedLine != "" {
+		result.editedLine = again.editedLine
+	}
 	result.record.BudgetRerun = again.record.Launches
 	// A farm run's record names no account of this machine, so a re-run that ran here adds its own.
 	if result.record.Host != "" && again.record.Host == "" && again.record.Command != "" && !again.record.Tent {

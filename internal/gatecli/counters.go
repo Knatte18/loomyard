@@ -209,6 +209,8 @@ type toolSkip struct {
 	reason string
 	// onFarm marks a skip of the farm in a result whose other tool skips are this machine's.
 	onFarm bool
+	// absentHere marks a skip that a run on this machine did not end, so this machine may have no test of that name.
+	absentHere bool
 }
 
 // name returns the test's name after its package, or the name alone for a test with no package.
