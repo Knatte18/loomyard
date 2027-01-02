@@ -116,6 +116,8 @@ func (d *Discovery) sendIntroductions(open *heldLink) error {
 }
 
 // introductionsFor returns the machines this one introduces to the peer of open, none on a machine that is no relay.
+// Each comes without its key until both it and the peer have said which key they use toward the other.
+// Only the writer of open may call it.
 func (d *Discovery) introductionsFor(record peerengine.Record, open *heldLink) []farmwire.PeerIntroduction {
 	if !record.Relay || !open.introducible() {
 		return nil
@@ -128,8 +130,17 @@ func (d *Discovery) introductionsFor(record peerengine.Record, open *heldLink) [
 		if other.peer == open.peer || !held || !other.introducible() || len(machines) == maxIntroductions {
 			continue
 		}
+		key := other.keyToward(open.peer)
+		// A key once sent stays: a peer that refuses it takes its own back,
+		// and would say its own again if the introduction then came without one.
+		sent := slices.ContainsFunc(open.sentIntroductions, func(sent farmwire.PeerIntroduction) bool {
+			return sent.Machine == other.peer && sent.PublicKey != ""
+		})
+		if !sent && open.keyToward(other.peer) == "" {
+			key = ""
+		}
 		machines = append(machines, farmwire.PeerIntroduction{
-			Machine: other.peer, PublicKey: other.keyToward(open.peer), Sends: entry.Sends, Farms: entry.Farms,
+			Machine: other.peer, PublicKey: key, Sends: entry.Sends, Farms: entry.Farms,
 		})
 	}
 	slices.SortFunc(machines, func(a, b farmwire.PeerIntroduction) int { return cmp.Compare(a.Machine, b.Machine) })
@@ -638,7 +649,8 @@ func (d *Discovery) openOnward(ctx context.Context, from, to string) (*relayLeg,
 	switch {
 	case target == nil:
 		return nil, fmt.Errorf("the relay has no link to %s", to)
-	case asking == nil || !asking.introducible() || !target.introducible() || target.keyToward(from) == "":
+	case asking == nil || !asking.introducible() || !target.introducible(),
+		asking.keyToward(to) == "", target.keyToward(from) == "":
 		return nil, fmt.Errorf("the relay does not bring %s and %s together", from, to)
 	}
 	if !d.takeRelayed(from) {

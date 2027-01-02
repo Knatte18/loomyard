@@ -174,6 +174,7 @@
 // It introduces only peers it is linked with directly, so no connection passes two relays.
 // An introduction holds a machine's name, its key toward the machine that reads it, and its role.
 // Keys differ per pair of machines, so each end first says over its link which key it uses toward the other.
+// The relay passes the keys on once it holds both, so neither end asks for a connection the other would refuse.
 // Each list replaces the one before it, and it is empty once the machine relays no more.
 //
 // Of two introduced machines the one whose name sorts first opens the link.

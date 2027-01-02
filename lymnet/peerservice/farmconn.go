@@ -96,7 +96,8 @@ func (l *heldLink) sendThroughWriter(ctx context.Context, kind farmwire.FrameTyp
 	}
 }
 
-// sendRequests sends every waiting request on open; an error is a failed send, which ends the link.
+// sendRequests sends every waiting request on open, after the introductions and keys that changed;
+// an error is a failed send, which ends the link.
 func (d *Discovery) sendRequests(open *heldLink) error {
 	open.requestMu.Lock()
 	requests := open.requests
@@ -104,6 +105,11 @@ func (d *Discovery) sendRequests(open *heldLink) error {
 	open.requestMu.Unlock()
 	d.frames.RLock()
 	defer d.frames.RUnlock()
+	// The peer refuses a relayed connection of a machine it does not yet know from an introduction,
+	// and its refusal of a request reaches no one.
+	if err := d.sendIntroductions(open); err != nil {
+		return err
+	}
 	for _, waiting := range requests {
 		if err := sendFrame(open.conn, waiting.kind, waiting.request); err != nil {
 			return err

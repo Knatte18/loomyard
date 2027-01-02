@@ -135,7 +135,46 @@ type trio struct {
 	betaAfter          *fakeAfter
 	gammaAfter         *fakeAfter
 	stopBeta           func()
+	// alphaSessions, when set, takes each session alpha opens over its login.
+	alphaSessions chan *pausedSession
+	// beforeGamma, when set, runs once alpha and beta are linked and before gamma's service starts.
+	beforeGamma func()
 }
+
+// pausedSession is a connection whose writes wait while it is paused.
+type pausedSession struct {
+	net.Conn
+	mu sync.Mutex
+	// resumed is closed once the writes go on, and nil before the first pause.
+	resumed chan struct{}
+}
+
+// Write implements io.Writer.
+func (s *pausedSession) Write(piece []byte) (int, error) {
+	s.mu.Lock()
+	resumed := s.resumed
+	s.mu.Unlock()
+	if resumed != nil {
+		<-resumed
+	}
+	return s.Conn.Write(piece)
+}
+
+// pause has each later write wait until the returned resume runs, which the test's end does otherwise.
+func (s *pausedSession) pause(t *testing.T) (resume func()) {
+	t.Helper()
+	resumed := make(chan struct{})
+	s.mu.Lock()
+	s.resumed = resumed
+	s.mu.Unlock()
+	resume = sync.OnceFunc(func() { close(resumed) })
+	t.Cleanup(resume)
+	return resume
+}
+
+// earlyAskWatch is how long a test watches for a connection asked for too early.
+// A machine that waits as it should passes however short this is.
+const earlyAskWatch = 300 * time.Millisecond
 
 // mutableStatus is a Status seam whose answer the test changes.
 type mutableStatus struct {
@@ -256,7 +295,23 @@ func (m *trio) start(t *testing.T, overSSH bool) {
 		Listener: m.listener.Farms,
 		Calls:    func(peer string) (int, error) { return farmlisten.Calls(m.listener, peer) },
 	}}
+	if m.alphaSessions != nil {
+		alpha.DialSSH = func(ctx context.Context, dirs peerengine.Dirs, peer peerengine.Peer) (net.Conn, error) {
+			conn, err := dialSSH(ctx, dirs, peer)
+			if err != nil {
+				return nil, err
+			}
+			session := &pausedSession{Conn: conn}
+			m.alphaSessions <- session
+			return session, nil
+		}
+	}
 	run(t, alpha)
+	if m.beforeGamma != nil {
+		awaitLinked(t, "alpha reaches beta", m.alpha, "beta", true)
+		awaitLinked(t, "beta holds alpha's link", m.beta, "alpha", true)
+		m.beforeGamma()
+	}
 	gamma := service(m.gamma, "gamma", "127.0.0.4", m.gammaStatus, m.gammaAfter)
 	gamma.FarmServer = m.farm
 	run(t, gamma)
@@ -404,7 +459,17 @@ func TestARelayConnectsTwoPeersThatReachOnlyIt(t *testing.T) {
 	t.Run("OverLoginsAStoppedRelayEndsTheRunWithNoVerdictAndIsNamedAway", func(t *testing.T) {
 		t.Parallel()
 		m := newTrio(t, true)
+		m.alphaSessions = make(chan *pausedSession, 16)
+		var resume func()
+		// Alpha learns of gamma only later, so what the pause holds back is alpha's key toward gamma.
+		m.beforeGamma = func() { resume = farmkit.OutcomeOf(t, m.alphaSessions).pause(t) }
 		m.start(t, true)
+		select {
+		case <-m.alphaSessions:
+			t.Error("alpha asked for a connection to gamma before beta held alpha's key; want it to wait")
+		case <-time.After(earlyAskWatch):
+		}
+		resume()
 		m.awaitRelayed(t)
 		_, ran := m.startRun(t)
 
