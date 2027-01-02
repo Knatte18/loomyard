@@ -250,6 +250,19 @@ func TestBudgetJudgment(t *testing.T) {
 			wantUnconfirmed: true,
 		},
 		{
+			name: "a re-run killed by the tier timeout on a loaded farm passes unconfirmed", first: slowA(3, 2.9),
+			firstHost: "septim",
+			rerun: func(t *testing.T) (tierResult, string) {
+				record := gateslot.RunRecord{ExitCode: 1, TimedOut: true, Host: "septim"}
+				return tierResult{record: record, farmBusyShare: 0.75, packageTimes: measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0))}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantNotices: []gateslot.BudgetNotice{{
+				Package: pkgA, Kind: gateslot.BudgetNoticeRerunVoid, Seconds: 3, Host: "septim", RerunVoid: "it outlived the tier's timeout", BudgetSec: 1,
+			}},
+			wantUnconfirmed: true,
+		},
+		{
 			name: "a re-run killed by the tier timeout leaves the first time standing", first: slowA(3, 2.9),
 			rerun: func(t *testing.T) (tierResult, string) {
 				return tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, packageTimes: measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0))}, ""

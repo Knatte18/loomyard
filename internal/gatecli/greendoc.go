@@ -55,7 +55,7 @@
 // A pass in which a test skipped for a program or host capability its host lacks is not recorded,
 // and a line after its summary line names the first such test and the way to run it.
 // Nor is a pass whose package budget re-run confirmed nothing, so a later call measures the package again.
-// Neither machine could then run that re-run, or other work kept its machine busy.
+// Neither machine could then run that re-run, or its machine was too busy with other work or a landing to judge it.
 // A line after the summary line says of such a pass too that it is not carried.
 // A whole run makes `all_targets` in the tier's own module and `./...` in a nested one.
 // A pass writes a module's whole entry when its invocations there together ran all of those.

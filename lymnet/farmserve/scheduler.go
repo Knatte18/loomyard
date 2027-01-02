@@ -178,6 +178,13 @@ func (s *scheduler) activeInRAM() int {
 	return active
 }
 
+// landingHolds reports whether a run whose landing holds a parent lock holds slots.
+func (s *scheduler) landingHolds() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.holders, func(held lease) bool { return held.request.Priority >= farmwire.LockHolderPriority })
+}
+
 // request queues caller's request and grants it once it is first in the queue and enough slots are free.
 // A slot count of 0, or above the pool, asks for the whole pool, and every request asks for at least one slot.
 // answer is called once, with the grant or the refusal, unless the request is cancelled while it waits.

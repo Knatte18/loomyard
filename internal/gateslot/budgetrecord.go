@@ -54,10 +54,12 @@ const (
 	BudgetNoticeUntouched = "untouched"
 	// BudgetNoticeRerunUnder is a touched package over its budget whose re-run came in within it, so it passes.
 	BudgetNoticeRerunUnder = "rerun-under"
-	// BudgetNoticeRerunVoid is a touched package over its budget on the farm whose re-run neither machine could run,
-	// so its time is unconfirmed and makes no finding.
+	// BudgetNoticeRerunVoid is a touched package over its budget on the farm whose re-run judged no time.
+	// Neither machine could run the re-run, or it outlived the tier's timeout on a loaded farm.
+	// The package's time is unconfirmed and makes no finding.
 	BudgetNoticeRerunVoid = "rerun-void"
-	// BudgetNoticeRerunLoaded is a touched package over budget twice while other work kept its usable CPUs half busy.
+	// BudgetNoticeRerunLoaded is a touched package over budget twice whose re-run had at least half its usable CPUs busy.
+	// Other work keeps them busy, and so does a landing the re-run yields to.
 	// Its time is unconfirmed and makes no finding.
 	BudgetNoticeRerunLoaded = "rerun-loaded"
 	// BudgetNoticeDroppable is an exempt package a whole Finalize call measured within the default budget,
@@ -76,7 +78,8 @@ type BudgetNotice struct {
 	// RerunSeconds and RerunHost are its re-run time and machine, set for BudgetNoticeRerunUnder and BudgetNoticeRerunLoaded.
 	RerunSeconds float64 `json:"rerun_seconds,omitempty"`
 	RerunHost    string  `json:"rerun_host,omitempty"`
-	// HostBusyShare is the share of the time of the CPUs a run may use on the re-run's host that other work kept busy.
+	// HostBusyShare is the share of the time of the CPUs a run may use on the re-run's host that other work kept busy,
+	// or that the re-run yielded to a landing.
 	// It is set for BudgetNoticeRerunLoaded alone.
 	HostBusyShare float64 `json:"host_busy_share,omitempty"`
 	// RerunVoid says why the budget re-run judged no time of it, set for BudgetNoticeRerunVoid alone.

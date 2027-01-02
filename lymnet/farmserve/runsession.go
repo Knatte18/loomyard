@@ -163,6 +163,9 @@ type runSession struct {
 	cpus func() farmwire.CPUs
 	// busyShare reads the busy share of the time of those CPUs, for a request that asks for it.
 	busyShare func(ctx context.Context) float64
+	// joinShares has the run of the started runner share the farm's CPUs with the other runs, until leave is called.
+	// leave returns the largest share of the CPUs the run was kept off; nil shares nothing.
+	joinShares func(runner int) (leave func() float64)
 	// overdueAfter waits for the runner to be overdue; nil means time.After.
 	overdueAfter func(time.Duration) <-chan time.Time
 	// unpack writes the stream of a whole tree into dir; nil means the tar unpack.
@@ -381,6 +384,7 @@ func (s *runSession) layOutFromStore(request farmwire.RunRequest, tree io.Reader
 // A reading that failed never stands in for one that did not.
 // For a request that asks for the load, the result also holds the busy share of the time of those CPUs.
 // It is the larger of the shares read before and after the run, while no process of the run is alive.
+// The share of the CPUs the run was kept off counts as one more such reading.
 // It reports false when ctx ended or the runner gave no result.
 func (s *runSession) runCommands(ctx context.Context, request farmwire.RunRequest) (farmwire.RunResult, bool) {
 	resultReader, resultWriter, err := os.Pipe()
@@ -401,6 +405,10 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	if err != nil {
 		netlog.Warn("farmserve: a run's runner did not start", "runner", s.launch.binary, "err", err)
 		return farmwire.RunResult{}, false
+	}
+	leaveShares := func() float64 { return 0 }
+	if s.joinShares != nil {
+		leaveShares = s.joinShares(cmd.Process.Pid)
 	}
 
 	go func() {
@@ -427,6 +435,7 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	grace := time.Duration(request.GraceSeconds) * time.Second
 	allowance := runnerStartAllowance + time.Duration(request.TimeoutSeconds)*time.Second + 2*grace
 	waitErr := s.awaitRunner(ctx, cmd, exited, allowance)
+	withheld := leaveShares()
 	data := <-encoded
 	close(stopSampling)
 	low := <-lowSpace
@@ -434,7 +443,7 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 		cpus = ended
 	}
 	if request.MeasuresLoad {
-		busy = max(busy, s.busyShare(ctx))
+		busy = max(busy, s.busyShare(ctx), withheld)
 	}
 
 	var result farmwire.RunResult

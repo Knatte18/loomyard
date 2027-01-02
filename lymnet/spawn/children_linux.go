@@ -1,4 +1,5 @@
 // children_linux.go detaches a child, adopts the children of a re-executed process and reads a process's start time.
+// It also lists the threads below a child.
 
 package spawn
 
@@ -6,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -59,6 +61,43 @@ func AdoptChildren() ([]int, error) {
 		pids = append(pids, pid)
 	}
 	return pids, nil
+}
+
+// ThreadsBelow returns the ids of the threads of the process pid and of all its descendants.
+// It returns none when pid is no child of the calling process, as once it has been waited on.
+// A process that starts or loses its parent during the call may be left out.
+func ThreadsBelow(pid int) ([]int, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, fmt.Errorf("spawn: list /proc: %w", err)
+	}
+	children := map[string][]string{}
+	for _, entry := range entries {
+		process, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		// The remainder starts at field 3, so the parent is its 2nd entry.
+		if fields, ok := statFieldsAfterName(process); ok {
+			children[fields[1]] = append(children[fields[1]], entry.Name())
+		}
+	}
+	root := strconv.Itoa(pid)
+	if !slices.Contains(children[strconv.Itoa(os.Getpid())], root) {
+		return nil, nil
+	}
+	var threads []int
+	for below := []string{root}; len(below) > 0; below = below[1:] {
+		below = append(below, children[below[0]]...)
+		// A process that ended meanwhile has no threads to list.
+		tasks, _ := os.ReadDir("/proc/" + below[0] + "/task")
+		for _, task := range tasks {
+			if thread, err := strconv.Atoi(task.Name()); err == nil {
+				threads = append(threads, thread)
+			}
+		}
+	}
+	return threads, nil
 }
 
 // statFieldsAfterName returns the fields of /proc/<pid>/stat from field 3 on, through at least field 22.

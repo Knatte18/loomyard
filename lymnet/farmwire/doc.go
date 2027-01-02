@@ -131,6 +131,7 @@
 // A lease request's dependency of such a language names its language,
 // and the run's data then carries a dependency stream per language that has missing ones, the run's own first.
 // A RunRequest that sets MeasuresLoad has the RunResult say how busy other work kept the CPUs the farm's runs may use.
+// The CPUs a run yielded to a landing count as busy too.
 //
 // # Update
 //

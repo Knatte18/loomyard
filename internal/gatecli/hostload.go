@@ -10,5 +10,5 @@ import "context"
 type hostLoadProbe func(ctx context.Context) float64
 
 // loadedHostBusyShare is the busy share of the time of the CPUs a run may use at which its timings stop counting.
-// Past it, other work held at least half of them, so wall time measures that work as much as the tests themselves.
+// Past it, the tests had at most half of them, so wall time measures what held the rest as much as the tests themselves.
 const loadedHostBusyShare = 0.5

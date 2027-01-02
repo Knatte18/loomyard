@@ -402,6 +402,10 @@ lym peer slots 4
 
 One busy sender can fill all of them.
 
+The runs share the CPUs equally, except while a landing that holds a parent lock runs there.
+Every other run then keeps to a quarter of the CPUs the farm may use, until the landing's run is over.
+Such a run takes longer, and a package over its time budget in a re-run slowed so is no finding.
+
 A tier's `{parallel}` on the farm is the number of CPUs the farm's runs may use.
 To set another count for one farm, on your machine:
 

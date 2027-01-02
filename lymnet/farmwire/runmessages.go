@@ -74,6 +74,7 @@ const (
 
 // LockHolderPriority is the LeaseRequest.Priority of a run whose landing holds a parent lock.
 // Such a request alone passes one that already waits for every slot.
+// While it holds slots, every run of a lower priority yields the farm's CPUs to its runs.
 const LockHolderPriority = 2
 
 // LeaseRequest asks the farm for slots for one run.
@@ -370,9 +371,11 @@ type RunResult struct {
 	WrittenUnknown bool `json:"written_unknown,omitempty"`
 	// CPUs are the fewest CPUs the farm read the run to have.
 	// The caller judges the run's CPU time by them.
+	// They count those the run yielded to a landing.
 	CPUs CPUs `json:"cpus,omitzero"`
 	// BusyShare is the share, from 0 to 1, of the time of the CPUs the run may use that other work kept busy.
 	// It is the larger of those read just before and just after a run whose request asks for it.
+	// For a run that yielded CPUs to a landing it is at least the share of them it yielded.
 	// It is 0 when none was read, as from a farm of an earlier build.
 	BusyShare float64 `json:"busy_share,omitempty"`
 	// AllRan reports that every command ran to its own end, passing or failing.

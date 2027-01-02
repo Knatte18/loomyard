@@ -441,6 +441,27 @@
 // It also holds the farm's pool, and the refusal the policy gives the peer, empty while it is admitted.
 // A recheck of the policy sends a state only when that refusal, those slots or the pool changed.
 //
+// # CPUs of a landing
+//
+// The runs share the farm's CPUs equally until a run of farmwire.LockHolderPriority holds slots.
+// Every other run, one that started earlier too, then keeps to a quarter of the CPUs the server may use, at least one.
+// Those are the highest-numbered ones, and the landing's runs use them as well as all the others.
+// The other runs get all the CPUs back once no such run holds slots.
+// The server moves the threads of a run by their CPU affinity, which needs no privilege to widen again.
+// A lowered scheduling priority could never be raised without one.
+// The affinity holds between runs in any session or cgroup too.
+// A thread the run itself pinned to no more CPUs than that quarter stays where it is.
+// One pinned to more CPUs than the quarter is narrowed to it during the yield, and gets its pin back after it.
+// A give-back that fails is tried again at the next change of the slots.
+// Bound: a thread that starts on the whole quarter during the yield gets all the CPUs back.
+// That holds also when the thread that started it was pinned.
+// A run that asks for the load has the CPUs it was kept off counted as busy with other work.
+// Its result names their share when that is more than the share read around the run.
+// Its caller so judges its times as those of a run on a loaded farm.
+// Bound: CPUs of the other three quarters that the landing leaves idle stay idle.
+// Bound: the landing's run is sure of the CPUs the others yield alone, and on a farm of a single CPU none yields.
+// Bound: a run given its CPUs back keeps to those the server had then, also when the farm's CPU limit is raised later.
+//
 // # Status record
 //
 // The server writes a record of its connected peers and the runs that hold its slots at every change of either.
@@ -613,6 +634,7 @@
 // A result names the CPUs the run had, read before and after it, the fewer of the two.
 // When the request asks for the load, the result also holds the busy share of the time of the CPUs the runs may use.
 // The farm reads it for a second before the runner starts and a second after it ended, and names the larger share.
+// CPUs of a landing above says what it names for a run that yielded.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.

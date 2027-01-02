@@ -104,6 +104,8 @@ type callerRun struct {
 	cancel context.CancelFunc
 	// over is set once the caller cancelled the lease during a run, whose end then releases what the lease holds.
 	over bool
+	// landing says the lease is for a landing that holds a parent lock, so its runs never yield the CPUs.
+	landing bool
 	// dependencies are the dependencies the lease request names.
 	dependencies []farmwire.Dependency
 	// data are the data directories the lease request lists.
@@ -517,7 +519,9 @@ func (c *connection) requestLease(body []byte) {
 		netlog.Warn("farmserve: ignored a lease request that does not decode", "hub", c.served.key, "err", err)
 		return
 	}
-	run := &callerRun{dependencies: request.Dependencies, data: request.Data}
+	run := &callerRun{
+		landing: request.Priority >= farmwire.LockHolderPriority, dependencies: request.Dependencies, data: request.Data,
+	}
 	refusal := c.admitLease(request)
 	c.mu.Lock()
 	if cause := cmp.Or(c.mismatch, refusal); cause != "" {
@@ -729,6 +733,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		after:        c.served.opts.After,
 		cpus:         c.served.opts.CPUs,
 		busyShare:    c.served.opts.BusyShare,
+		joinShares:   func(runner int) func() float64 { return c.served.shares.join(runner, run.landing) },
 		trees:        run.stores.trees,
 		builds:       run.stores.builds,
 		dataFiles:    run.stores.data,

@@ -30,6 +30,8 @@ type servedHub struct {
 	machine *machine
 	// updates takes the updates of every hub's caller.
 	updates *updater
+	// shares keeps the runs of every hub on the CPUs each may use.
+	shares *cpuShares
 	// links is told of each connection served, which every hub shares.
 	links *peerLinks
 	// ram and disk are what the server keeps of the hub in each of its roots.
@@ -166,7 +168,7 @@ func (s *server) hubOf(pairing farmwire.Pairing) *servedHub {
 	}
 	h := &servedHub{
 		opts: s.opts, key: key, pairing: pairing,
-		sched: s.sched, machine: s.machine, updates: s.updates, links: s.links,
+		sched: s.sched, machine: s.machine, updates: s.updates, shares: s.shares, links: s.links,
 	}
 	if s.roots.ram != nil {
 		h.ram = newHubStores(s.roots.ram, pairing)

@@ -326,6 +326,8 @@ type server struct {
 	roots   farmRoots
 	machine *machine
 	updates *updater
+	// shares keeps the runs of every hub on the CPUs each may use.
+	shares *cpuShares
 	// links holds the peers a connection is served of.
 	links *peerLinks
 	// looked holds a signal once the roots were looked at since it was last received.
@@ -362,6 +364,7 @@ func serveHubs(ctx context.Context, opts Options, roots farmRoots, listener net.
 		},
 		links: newPeerLinks(), looked: make(chan struct{}, 1), ctx: serving, stop: stop, hubs: map[string]*servedHub{},
 	}
+	s.shares = newCPUShares(s.sched.landingHolds)
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
 		releases: newReleaseStore(opts),
@@ -389,6 +392,11 @@ func serveHubs(ctx context.Context, opts Options, roots farmRoots, listener net.
 	s.loops.Go(func() {
 		defer unwatch()
 		s.keepPeerRuns(changed)
+	})
+	shared, unwatchShared := s.sched.watch()
+	s.loops.Go(func() {
+		defer unwatchShared()
+		s.shares.follow(serving, shared)
 	})
 	s.loops.Go(func() { s.acceptFarms(listener) })
 	<-serving.Done()

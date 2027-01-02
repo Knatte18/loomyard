@@ -25,11 +25,13 @@
 // A re-run whose build fails still fails the run, with the build's exit code.
 // A re-run's time is unconfirmed too when other work kept its machine busy around it, whichever machine that is.
 // That is when at least half the time of the CPUs a run may use there was busy just after the re-run or just before it.
+// The CPUs a farm run yielded to a landing count as busy.
 // The farm reads its own load, and a farm of an earlier build reads none.
 // A re-run on this machine after a farm run is read just after it alone.
 // Bound: load that a virtual machine's host puts on those CPUs is not seen.
 // A package's time is the lower of its two;
 // a re-run that was stopped or killed judged no time, so the first time stands.
+// One that outlived the tier's timeout on a loaded farm leaves the first time unconfirmed instead.
 // A touched package still over is a budget finding, and one under passes with a notice.
 // Each finding fails the run, as a budget-only failure when nothing else failed it.
 // A finding's line joins the run's causes in the failure report.

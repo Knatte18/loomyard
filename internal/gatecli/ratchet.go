@@ -268,7 +268,8 @@ func (e *execution) judgeCosts(run tierRun, result tierResult) costJudgment {
 // A re-run whose machine cannot judge the CPU time, such as one with no CPU baseline of the package, leaves it standing.
 // A CPU time compares only against the baseline of its own machine.
 // A CPU time past its allowance in a re-run on the same machine is unconfirmed on a loaded machine.
-// The machine is loaded when other work kept the CPUs a run may use there at least half busy around the re-run.
+// The machine is loaded when the CPUs a run may use there were at least half busy around the re-run.
+// Other work keeps them busy, and so does a landing the re-run yields to.
 // Such a CPU time is cut from overrun and returned apart as loaded.
 // remeasured names the measures the re-run measured past their allowance again.
 func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *measurement) (finding gateslot.CostOverrun, loaded []gateslot.CostRise, remeasured []string) {
@@ -410,7 +411,7 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 			unconfirmed := gateslot.CostOverrun{Package: overrun.Package, Host: overrun.Host, Rises: sorted.loaded}
 			result.record.CostUnconfirmed = append(result.record.CostUnconfirmed, unconfirmed)
 			line := fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s in its run and its re-run: %s; "+
-				"other work kept the CPUs a run may use on the re-run's host %.0f%% busy around it, so that CPU time is unconfirmed and is no finding",
+				"other work, or a landing the run yielded to, took %.0f%% of the CPUs a run may use on the re-run's host around it, so that CPU time is unconfirmed and is no finding",
 				label, overrun.Package, overrun.Host, gateslot.RisesText(sorted.loaded), rerun.hostBusy*100)
 			result.log = append(result.log, line+"\n"...)
 			printLine(e.request.stderr, line)
