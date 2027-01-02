@@ -376,6 +376,8 @@ type daemon struct {
 	orphanFailures logger.Episode
 	// pushSummaryFailures is the failure episode of the push summary's reads and posts.
 	pushSummaryFailures logger.Episode
+	// mailDaemonFailures is the failure episode of the step that keeps the message daemon up.
+	mailDaemonFailures logger.Episode
 	// intakeReads, concludeFailures and triageFailures are the intake and triage steps' failure episodes:
 	// intakeReads covers the intake step's reads and writes, triageFailures the triage step's reads, writes and line.
 	// concludeFailures covers the intake conclusion, and triageAgentFailures the triage agent's.
@@ -530,6 +532,9 @@ func (d *daemon) wake(ctx context.Context) (ended bool) {
 	d.probeDue = d.lastProbe.IsZero() || now.Sub(d.lastProbe) >= d.probe
 	if d.probeDue {
 		d.lastProbe = now
+		if d.deps.KeepMailDaemon != nil {
+			stepFailed(&d.mailDaemonFailures, d.geom.WorktreeName, "keep the hub's message daemon up", d.deps.KeepMailDaemon())
+		}
 		d.pullBolt(now)
 		if d.probeOwner(ctx, now) {
 			return true

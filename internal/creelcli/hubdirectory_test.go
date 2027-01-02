@@ -153,6 +153,13 @@ func TestHubDirectory(t *testing.T) {
 		if err != nil || spawned.PID != 7 || gotHub != "/hubs/other" || gotLog != "/logs/other.log" {
 			t.Errorf("Spawn() = (%+v, %v) with the seam called for (%q, %q); want pid 7 for (/hubs/other, /logs/other.log)", spawned, err, gotHub, gotLog)
 		}
+
+		seam = previous
+		t.Setenv("LYM_IN_TENT", "1")
+		_, err = newHubDirectory(selfGeometry, t.TempDir(), recordsOf(t.TempDir()), nil).Spawn("/hubs/other", "/logs/other.log")
+		if !errors.Is(err, creelengine.ErrDaemonStartedElsewhere) {
+			t.Errorf("Spawn() inside a tent = %v; want an error matching ErrDaemonStartedElsewhere", err)
+		}
 	})
 
 	t.Run("a registryDir that fails makes Lookup and Record name the cause while the directory still builds", func(t *testing.T) {

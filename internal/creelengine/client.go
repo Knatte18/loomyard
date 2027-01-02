@@ -1,5 +1,5 @@
 // client.go is the Go client of the daemon:
-// it starts the daemon when none answers and checks which hub answers;
+// it starts the daemon, or waits for it, when none answers, and checks which hub answers;
 // it resumes the waiting verbs across a dropped connection.
 
 package creelengine
@@ -18,6 +18,9 @@ import (
 const (
 	// ConnectAttempts caps the connects a client makes after it started the daemon.
 	ConnectAttempts = 6
+	// awaitConnects caps the further connects of a client that starts no daemon and waits for one.
+	// Its waits last longer than a minute together, so a process that looks for the daemon once a minute has its turn.
+	awaitConnects = 11
 	// MaxReconnects caps how often a waiting call reconnects after its connection dropped.
 	MaxReconnects = 4
 
@@ -51,10 +54,15 @@ type Client struct {
 	clock Clock
 }
 
+// ErrDaemonStartedElsewhere is what a spawn returns when this process must not start the daemon and another one does.
+// The client then waits a bounded time for that daemon, and the error of a wait that gives up matches it.
+var ErrDaemonStartedElsewhere = errors.New("creel: a process inside a tent starts no daemon")
+
 // NewClient returns a Client for the hub in geom.
 // claim states who the caller says it is.
 // spawn starts the daemon when none answers.
-// It returns the pid it started, with the signal of that daemon's exit; a nil spawn starts nothing.
+// It returns the pid it started, with the signal of that daemon's exit, or ErrDaemonStartedElsewhere;
+// a nil spawn starts nothing and waits for nothing.
 // A connect that gives up after a spawn reports the daemon log's lines for that daemon.
 func NewClient(geom Geometry, claim Claim, spawn func() (Spawn, error), clock Clock) *Client {
 	return &Client{geom: geom, claim: claim, spawn: spawn, clock: clock}
@@ -94,11 +102,21 @@ var ErrDaemonRefusal = errors.New("creel: the daemon refused the request")
 // A dropped connection or an unreadable answer is none.
 func IsDaemonRefusal(err error) bool { return errors.Is(err, ErrDaemonRefusal) }
 
+// EnsureDaemon returns nil once a daemon answers for the hub, starting one when none does, and sends it nothing.
+func (c *Client) EnsureDaemon() error {
+	conn, err := c.connect()
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
 // connect returns a connection to the daemon's socket.
 // When nothing answers, it starts a daemon and connects up to `ConnectAttempts` times after that,
 // if the client has a spawn function.
 // If that daemon exits before answering, the wait ends after one last connect,
 // unless the exit was a lost start race, since the daemon that won may not answer yet.
+// A spawn that returns ErrDaemonStartedElsewhere has the client wait for a daemon instead.
 func (c *Client) connect() (net.Conn, error) {
 	conn, err := DialSocket(c.geom.SocketPath)
 	if err == nil {
@@ -107,8 +125,11 @@ func (c *Client) connect() (net.Conn, error) {
 	if c.spawn == nil {
 		return nil, &connLostError{fmt.Errorf("creel: no daemon answers on %s: %w", c.geom.SocketPath, err)}
 	}
-	logger.Info("creel: no daemon answers, starting one", "socket", c.geom.SocketPath)
+	logger.Info("creel: no daemon answers", "socket", c.geom.SocketPath)
 	spawned, spawnErr := c.spawn()
+	if errors.Is(spawnErr, ErrDaemonStartedElsewhere) {
+		return c.awaitDaemon()
+	}
 	if spawnErr != nil {
 		return nil, fmt.Errorf("creel: start the daemon for %s: %w", c.geom.SocketPath, spawnErr)
 	}
@@ -140,6 +161,23 @@ func (c *Client) connect() (net.Conn, error) {
 		}
 	}
 	return nil, c.gaveUp(spawned.PID, connects, err)
+}
+
+// awaitDaemon returns a connection to a daemon that another process starts, waiting a bounded time for it.
+func (c *Client) awaitDaemon() (net.Conn, error) {
+	wait := connectWaitBase
+	var err error
+	for range awaitConnects {
+		<-c.clock.After(wait)
+		wait = min(wait*2, connectWaitCeiling)
+		var conn net.Conn
+		if conn, err = DialSocket(c.geom.SocketPath); err == nil {
+			return conn, nil
+		}
+	}
+	return nil, &connLostError{fmt.Errorf("creel: no daemon answers on %s after waiting for one: %w: %w; way forward: run the command again; "+
+		"if it still fails, ask your parent or the operator to run `lym beam start` outside the tent and to read the daemon log %s",
+		c.geom.SocketPath, ErrDaemonStartedElsewhere, err, c.geom.DaemonLogPath)}
 }
 
 // gaveUp builds the error for a client whose spawned daemon never answered, after the given number of connects.

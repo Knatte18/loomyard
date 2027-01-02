@@ -1096,6 +1096,39 @@ func TestDaemon_Lifecycle(t *testing.T) {
 				t.Errorf("Call = %v; want it to connect after the backoff", got.err)
 			}
 		}},
+		{"ClientThatStartsNoDaemonConnectsToOneStartedMeanwhile", func(t *testing.T, r *rig) {
+			clock := creelfake.NewClock(epoch)
+			c := creelengine.NewClient(r.geom, externalClaim(), func() (creelengine.Spawn, error) {
+				return creelengine.Spawn{}, creelengine.ErrDaemonStartedElsewhere
+			}, clock)
+			waiting := callAsync(c, creelengine.Request{Verb: creelengine.VerbLog}, 0)
+			clock.AwaitWaits(1)
+			r.start()
+			clock.Advance(time.Second)
+			if got := result(t, waiting); got.err != nil {
+				t.Errorf("Call = %v; want it to connect to the daemon started meanwhile", got.err)
+			}
+		}},
+		{"ClientThatStartsNoDaemonGivesUpAfterMoreThanAMinute", func(t *testing.T, r *rig) {
+			clock := creelfake.NewClock(epoch)
+			done := make(chan struct{})
+			go clock.AutoAdvance(done)
+			defer close(done)
+			c := creelengine.NewClient(r.geom, externalClaim(), func() (creelengine.Spawn, error) {
+				return creelengine.Spawn{}, creelengine.ErrDaemonStartedElsewhere
+			}, clock)
+			_, err := c.Call(creelengine.Request{Verb: creelengine.VerbLog}, 0, nil)
+			if !errors.Is(err, creelengine.ErrDaemonStartedElsewhere) || !strings.Contains(err.Error(), r.geom.SocketPath) {
+				t.Errorf("Call = %v; want an error matching ErrDaemonStartedElsewhere that names the socket", err)
+			}
+			var waited time.Duration
+			for _, wait := range clock.Waits() {
+				waited += wait
+			}
+			if waited != 71*time.Second {
+				t.Errorf("the client waited %v; want 71s", waited)
+			}
+		}},
 		{"WaitingCallThatReconnectsWaitsOnlyOnItsOwnSpawnsSignal", func(t *testing.T, r *rig) {
 			r.del.SetIdle(alpha, false)
 			firstExited := make(chan creelengine.SpawnExit, 1)

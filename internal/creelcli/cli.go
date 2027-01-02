@@ -75,7 +75,8 @@ with the message itself. Any other strand, a hand-added one or a session launche
 hooks included, gets a typed notice or reminder and reads the message with read.
 inject types a line into an idle strand at once, interrupt stops a running
 turn, and inbox and log show the pool. hubs lists the other hubs of this
-machine that mail can reach. The daemon starts by itself on the first verb.
+machine that mail can reach. The daemon starts by itself on the first verb,
+except from inside a tent.
 
 To answer a message, run lym creel post --reply <id> "<text>" with the id after
 the #. Answer mail from EXTERNAL in your own reply text, since such a reply

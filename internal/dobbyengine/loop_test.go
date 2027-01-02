@@ -81,8 +81,13 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		h.deps.Watch = func() (<-chan struct{}, func() WatchChanges, func(), error) {
 			return nil, nil, nil, errors.New("no inotify")
 		}
+		kept := 0
+		h.deps.KeepMailDaemon = func() error { kept++; return errors.New("no daemon") }
 		if err := h.run(t); err != nil {
 			t.Fatalf("Run() = %v; want nil", err)
+		}
+		if kept != 3 {
+			t.Errorf("checks of the message daemon = %d; want one on each of the 3 probe ticks, a failed one included", kept)
 		}
 		if len(h.ticks) != 3 || h.clock.waits[0] != h.deps.ProbeInterval {
 			t.Errorf("ticks, first wait = %d, %v; want 3, the probe interval", len(h.ticks), h.clock.waits[0])

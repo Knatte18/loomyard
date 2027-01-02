@@ -23,6 +23,7 @@ const replyPeekTimeout = 2 * time.Second
 
 // GoClient is the client of one hub's service, signing as a program or as a strand.
 // It starts the hub's service on its first call when none answers, unless it was built to start none.
+// Inside a tent it starts none and waits for the service instead.
 type GoClient struct {
 	client    *creelengine.Client
 	shortname string
@@ -87,6 +88,9 @@ func newGoClient(location *lymcwd.Location, claim func(shortname string) (creele
 
 // Shortname returns the shortname of the client's hub.
 func (c *GoClient) Shortname() string { return c.shortname }
+
+// EnsureService returns nil once the hub's service answers, starting it when none does, and sends it nothing.
+func (c *GoClient) EnsureService() error { return c.client.EnsureDaemon() }
 
 // Post leaves body as a message for receiver and returns its id.
 func (c *GoClient) Post(receiver, body string) (int64, error) {

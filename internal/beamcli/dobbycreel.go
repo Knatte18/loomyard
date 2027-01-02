@@ -2,6 +2,7 @@
 // their open questions, and the dobby's own nudge and the reading of what came of it.
 // It also fills the seam that reads whether the dobby's orch answers its mail,
 // and the ones that post to the hub's Slack program and read the posts other senders left there.
+// It fills the seam that keeps the hub's message daemon up too.
 
 package beamcli
 
@@ -20,6 +21,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 )
+
+// dobbyMailDaemon returns a check that the hub's message daemon answers, which starts it when none does.
+// It signs with the program name of the dobby of worktree, whose beam slug is slug.
+func dobbyMailDaemon(worktree *lymcwd.Location, slug string) func() error {
+	return func() error {
+		client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
+		if err != nil {
+			return err
+		}
+		return client.EnsureService()
+	}
+}
 
 // slackProgramPost returns a post of one line to the hub's Slack program, `<shortname>:SLACK`.
 // The post goes under the program name of the dobby of worktree, whose beam slug is slug.

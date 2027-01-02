@@ -88,6 +88,9 @@ type Deps struct {
 	ProbeInterval time.Duration
 	// TickStarts runs first in each tick, so a seam can drop what it read for the last tick; nil does nothing.
 	TickStarts func()
+	// KeepMailDaemon starts the hub's message daemon when none answers.
+	// It runs on every probe tick, whatever holds the scheduling; a nil KeepMailDaemon keeps none.
+	KeepMailDaemon func() error
 	// Tick is an extra per-tick hook that runs after the scheduling steps.
 	// It reports whether anything it drives is in flight for the loop's backoff; a nil Tick does nothing.
 	Tick func(ctx context.Context, in TickInput) (inFlight bool, err error)

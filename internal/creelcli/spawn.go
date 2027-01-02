@@ -20,6 +20,10 @@ import (
 // ErrDaemonNotSpawnedUnderTest is the refusal returned instead of starting the daemon when the code runs in a test binary.
 var ErrDaemonNotSpawnedUnderTest = errors.New("creel: the daemon is not spawned under go test")
 
+// tentEnv names the variable that whoever starts an agent inside a tent sets to any non-empty value.
+// A process that carries it starts no daemon.
+const tentEnv = "LYM_IN_TENT"
+
 // daemonLogCap is the size above which a spawn truncates the daemon log before appending to it.
 const daemonLogCap = 1 << 20
 
@@ -59,8 +63,12 @@ func openAppendCapped(path string) (*os.File, error) {
 // and its stderr is appended to the log at logPath.
 // It returns the daemon's pid with the channel that reports its exit.
 // A log that cannot be opened leaves the daemon's stderr null.
+// Inside a tent it starts nothing and returns creelengine.ErrDaemonStartedElsewhere.
 // In a test binary it starts nothing and returns ErrDaemonNotSpawnedUnderTest, so no test re-executes the test binary.
 func spawnDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
+	if os.Getenv(tentEnv) != "" {
+		return creelengine.Spawn{}, creelengine.ErrDaemonStartedElsewhere
+	}
 	if testing.Testing() {
 		return creelengine.Spawn{}, ErrDaemonNotSpawnedUnderTest
 	}

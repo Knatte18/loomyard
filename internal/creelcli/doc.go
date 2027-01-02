@@ -13,6 +13,13 @@
 // The daemon signals the peer service at each post to another machine, so an open link carries the letter at once.
 // Under `go test` the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
+// A daemon started inside a tent would hold the hub's lock and see neither tmux nor the other agents' processes.
+// It would also die with the tent.
+// So a process whose environment holds a non-empty `LYM_IN_TENT` starts no daemon, its own hub's or another's:
+// it waits a bounded time for one and then refuses with a way forward.
+// Whoever starts an agent inside a tent sets the variable; nothing reads the surroundings to guess it.
+// The variable only takes away the spawn.
+//
 // `read` prints plain text by default, and one JSON envelope line with `--envelope`, for programs.
 // The flag is not `--json`, which would shadow the root's global `--json` help flag.
 // `read` acknowledges its messages only once its output was written.

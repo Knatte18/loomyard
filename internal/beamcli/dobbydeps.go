@@ -452,6 +452,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		CheckBinary: selfexec.New().CheckWith, Reexec: selfexec.New().Reexec,
 		BinaryReplaced: replacedAheadOfReexec(),
 		ProbeInterval:  probe,
+		KeepMailDaemon: dobbyMailDaemon(worktree, geom.Slug),
 		Owner: func() (string, bool, error) {
 			read, err := owners()
 			if err != nil {
