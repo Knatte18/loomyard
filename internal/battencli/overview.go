@@ -916,9 +916,9 @@ orch line per orch -- the session's context reading against the soft and hard
 thresholds, its cycle phase and cycle count -- for the worktree's own orch and
 the orch of every beam below it; the prime's window shows every orch. It redraws
 in place until it is signalled. A source is read again when the file watched for
-it changes, and at least every 30 seconds; a change no watched file shows, such
-as a dialog an agent waits on, a dobby that died, a changed beam.yaml or a run
-another dobby drives, shows within 30 seconds.
+it changes; a change no watched file shows, such as a dialog an agent waits on,
+a dobby that died, a changed beam.yaml or a run another dobby drives, shows
+within 30 seconds.
 It runs from the prime and from any beam.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
