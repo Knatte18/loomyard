@@ -37,6 +37,8 @@ func TestDarnWriteEntry_HappyPath(t *testing.T) {
 	}
 	fake := &shedfake.SeatRunner{Results: []seatengine.Result{leadDoneResult(output)}}
 	env.Seats = fake
+	forgotten := 0
+	env.Darn.ForgetWriterCommit = func() error { forgotten++; return nil }
 	producer, err := darnWriteEntry(RowIdentity{Name: "Row"}, cfg, env)
 	if err != nil {
 		t.Fatalf("darnWriteEntry() error = %v; want nil", err)
@@ -48,6 +50,9 @@ func TestDarnWriteEntry_HappyPath(t *testing.T) {
 	// The run's outcome depends on the writer's committed state, not on the gates under test.
 	_, _, _ = producer.Call(context.Background())
 
+	if forgotten != 1 {
+		t.Errorf("ForgetWriterCommit called %d times for a fresh writer; want 1", forgotten)
+	}
 	if len(fake.GotTables) != 1 {
 		t.Fatalf("seat runner saw %d tables; want 1", len(fake.GotTables))
 	}

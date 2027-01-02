@@ -649,6 +649,8 @@ func darnTestEnv(t *testing.T) Env {
 		ScratchDir:      filepath.Join(dir, "scratch"),
 		CheckRecord:     func() ([]discussionparser.Finding, error) { return nil, nil },
 
+		ForgetWriterCommit:      func() error { return nil },
+		RecordWriterCommit:      func() error { return nil },
 		ConditionStopMarkerPath: filepath.Join(dir, "condition-stop-marker"),
 	}
 	return env

@@ -12,10 +12,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -27,6 +29,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -90,6 +94,7 @@ func historyDriftStep(t *testing.T, location *lymcwd.Location) {
 // When the record is absent or undecodable, the base is the merge base with the local parent branch.
 // The branch commits are those beyond the task's merge base and no other, so the merged tip is left out.
 // The branch work's scratch directory is the anchor's `.scratch`.
+// Describe starts from a finished writer's description, and is told the commits after the writer commit.
 // The No-Change-Check row halts on the task's changed paths and leaves out the merged tip's.
 // It passes once the removal of those paths is committed.
 // The Lost-Checks row halts on the removed test that no trailer of the removal names, and on that one alone.
@@ -193,10 +198,12 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 	t.Run("DarnDepsBranchWork", func(t *testing.T) {
 		// The merge base substep left the record naming the merged tip; it is written again so this one does not rely on that.
 		writeMergeRecordNaming(t, location, mergedTip)
+		deps := darnDeps(location, shedrun.SelfRunID, shedrun.RecipeDarn)
+		if err := deps.RecordWriterCommit(); err != nil {
+			t.Fatalf("RecordWriterCommit() = %v; want nil", err)
+		}
 		const solverTests = "package solver\n\nfunc TestSolves(t *testing.T) {\n\tcheckSolution(t, solve())\n}\n\nfunc TestDrains(t *testing.T) {\n\tcheckEmpty(t, queue())\n}\n"
 		sha := gitkit.CommitFile(t, hub.PairCodeWorktree(slug), "solver_test.go", solverTests, "solver: add the branch table")
-
-		deps := darnDeps(location, shedrun.SelfRunID, shedrun.RecipeDarn)
 
 		// The three commits are the task's newest, the one before it and the merge; the parent's commit is not among them.
 		newest := sha[:7] + " solver: add the branch table"
@@ -208,6 +215,37 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		if want := filepath.Join(location.AnchorPath(), ".scratch"); deps.ScratchDir != want {
 			t.Errorf("ScratchDir = %q; want %q", deps.ScratchDir, want)
 		}
+
+		// The newest commit came after the writer commit, which a later record leaves as it is.
+		if err := deps.RecordWriterCommit(); err != nil {
+			t.Fatalf("RecordWriterCommit() over a recorded commit = %v; want nil", err)
+		}
+		requireDescribeStart(t, location, shedengine.Stuck, "", "")
+		changed := "  - `solver_test.go` +9 -0\n  - `task-after-merge.txt` +1 -0"
+		requireDescribeStart(t, location, shedengine.Done, "  - "+newest, changed)
+		// The run reached Describe at 11:00, so only a description written after that may be a Describe session's.
+		description := summaryparser.Path(loomengine.LandingDir(location))
+		filekit.Write(t, description, "# Title\n")
+		for _, tt := range []struct{ written, laterCommits, changedFiles string }{
+			{"2026-11-20T10:30:00Z", "  - " + newest, changed},
+			{"2026-11-20T11:30:00Z", "", ""},
+		} {
+			written, err := time.Parse(time.RFC3339, tt.written)
+			if err != nil {
+				t.Fatalf("time.Parse(%q) = %v; want nil", tt.written, err)
+			}
+			if err := os.Chtimes(description, written, written); err != nil {
+				t.Fatalf("Chtimes(%q) = %v; want nil", description, err)
+			}
+			requireDescribeStart(t, location, shedengine.Done, tt.laterCommits, tt.changedFiles)
+		}
+		if err := os.Remove(description); err != nil {
+			t.Fatalf("remove the description: %v", err)
+		}
+		if err := deps.ForgetWriterCommit(); err != nil {
+			t.Fatalf("ForgetWriterCommit() = %v; want nil", err)
+		}
+		requireDescribeStart(t, location, shedengine.Done, "", "")
 
 		check := loomshed.NewNoChangeCheck(loomshed.NameNoChangeCheck, taskChangedPaths(location))
 		outcome, pointer, err := check.Call(context.Background())
@@ -248,6 +286,47 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 			t.Errorf("Lost-Checks Call() on tests the branch added and removed = %q, %+v, %v; want Done", outcome, pointer, err)
 		}
 	})
+}
+
+// requireDescribeStart gives the run at location a writer that ended with outcome and a later failed Describe step.
+// It then fails t unless the Describe lead, and no other seat, is told laterCommits and changedFiles.
+// Empty texts mean the session starts from no earlier description.
+func requireDescribeStart(t *testing.T, location *lymcwd.Location, outcome shedengine.Outcome, laterCommits, changedFiles string) {
+	t.Helper()
+	statusPath, statusLock := shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID)
+	if err := os.MkdirAll(filepath.Dir(statusLock), 0o755); err != nil {
+		t.Fatalf("MkdirAll() = %v; want nil", err)
+	}
+	status := shedengine.Status{
+		State: shedengine.StateRunning, CurrentProducer: loomshed.NameDescribe,
+		History: []shedengine.HistoryEntry{
+			{Producer: loomshed.NameDarnWrite, Outcome: outcome, At: "2026-11-20T10:00:00Z"},
+			{Producer: loomshed.NameDriftRecheck, Outcome: shedengine.Done, At: "2026-11-20T11:00:00Z"},
+			{Producer: loomshed.NameDescribe, Outcome: shedengine.Stuck, At: "2026-11-20T12:00:00Z"},
+		},
+	}
+	if err := state.WriteJSON(statusPath, statusLock, status); err != nil {
+		t.Fatalf("seed the run status: %v", err)
+	}
+	seedStencilCopies(t, fabriclayout.StencilsDir(location.HubPath))
+	c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
+	if err := c.wire(location, location.AnchorPath()); err != nil {
+		t.Fatalf("wire() = %v; want nil", err)
+	}
+	table, err := c.env.DescribeTable()
+	if err != nil {
+		t.Fatalf("DescribeTable() error = %v; want nil", err)
+	}
+	lead := table.Seats[0].Values
+	if got := lead["later_commits"]; got != laterCommits {
+		t.Errorf("after a writer that ended %s: the lead's Values[later_commits] = %q; want %q", outcome, got, laterCommits)
+	}
+	if got := lead["changed_files"]; got != changedFiles {
+		t.Errorf("after a writer that ended %s: the lead's Values[changed_files] = %q; want %q", outcome, got, changedFiles)
+	}
+	if got, shared := table.Values["writer_commit"]; shared {
+		t.Errorf("after a writer that ended %s: the table's Values[writer_commit] = %q; want it held by the lead alone", outcome, got)
+	}
 }
 
 // mergeUnreachedParentTip commits a file on the hub's parent branch and merges it into the slug pair's task branch.

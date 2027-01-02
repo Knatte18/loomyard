@@ -119,6 +119,11 @@ type DarnDeps struct {
 	// BranchCommits lists the task branch's commits beyond its merge base, newest first, each a short SHA and its subject.
 	// A spawn interrupted before it recorded an outcome leaves no history entry, but its commits stay on the branch.
 	BranchCommits func() ([]string, error)
+	// ForgetWriterCommit drops the recorded writer commit, so a writer started fresh records its own.
+	ForgetWriterCommit func() error
+	// RecordWriterCommit records the task branch's tip as the commit the writer's description was written over.
+	// A commit already recorded stays, so a later commit by the writer or a fixer counts as made after the description.
+	RecordWriterCommit func() error
 	// ScratchDir is the absolute path of the task's scratch directory, which the writer shares with other agents.
 	// It may be a link, and it need not exist.
 	ScratchDir string

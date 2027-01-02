@@ -5,10 +5,12 @@ package shedrecipe
 
 import (
 	"github.com/Knatte18/loomyard/internal/driftengine"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // darnWriteEntry is the Constructor for the "DarnWrite" registry row.
@@ -21,6 +23,8 @@ import (
 // so a recorded decision wins over a finding it forbids fixing.
 //
 // A gate element may carry a "fixer" key.
+// A pass of the "clean" entry records the writer commit, and a fresh writer first drops the one recorded before.
+// A row with no "clean" entry records none.
 // The drift entry ends the session once only unexpected values the writer was told of and left are left.
 // A failed drift entry is left to the run's parent.
 // The parent's amendment of the expectation is admitted only at the row's halt.
@@ -40,6 +44,9 @@ func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 	drift := driftengine.NewWriterDriftGate(driftDepsFrom(env))
 	for i := range gate {
 		gate[i].Reprompt = loomshed.DarnGateReprompt(env.DecisionRecordPath)
+		if gate[i].Name == gateClean {
+			gate[i].Gate = recordOnPass(gate[i].Gate, env.Darn.RecordWriterCommit)
+		}
 		if gate[i].Name == gateDrift {
 			// A final evaluation may run with the writer's turn unfinished.
 			// An unchanged value is then not yet one the writer left.
@@ -78,6 +85,8 @@ func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 		{"Darn.Commit", dw.Commit},
 		{"Darn.LatestOutcome", dw.LatestOutcome},
 		{"Darn.BranchCommits", dw.BranchCommits},
+		{"Darn.ForgetWriterCommit", dw.ForgetWriterCommit},
+		{"Darn.RecordWriterCommit", dw.RecordWriterCommit},
 		{"Darn.CheckRecord", dw.CheckRecord},
 		{"Darn.CommittedRecord", dw.CommittedRecord},
 	}
@@ -96,7 +105,23 @@ func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 			table.Gate = gate
 			return table, nil
 		}
-		return shedadapters.NewMultiLLMProducerSourced(row.Name, tables, env.Seats, env.Now, nil).KeepGateFindings(env.gateFindingsPath(row.Name)).ParentSettlesGates(gateDrift)
+		forget := func() (string, error) { return "", dw.ForgetWriterCommit() }
+		return shedadapters.NewMultiLLMProducerSourced(row.Name, tables, env.Seats, env.Now, forget).KeepGateFindings(env.gateFindingsPath(row.Name)).ParentSettlesGates(gateDrift)
 	}
 	return formatWhenDone(loomshed.NewDarnWrite(row.Name, session, dw), row, env), nil
+}
+
+// recordOnPass returns gate with record run each time it passes.
+// A failed record is logged and leaves the gate's result as it is.
+func recordOnPass(gate shuttleengine.Gate, record func() error) shuttleengine.Gate {
+	return func() (shuttleengine.GateResult, error) {
+		result, err := gate()
+		if err != nil || !result.Passed {
+			return result, err
+		}
+		if err := record(); err != nil {
+			logger.Warn("shedrecipe: the writer commit cannot be recorded; Describe reads the whole diff", "error", err)
+		}
+		return result, nil
+	}
 }

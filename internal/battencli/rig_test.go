@@ -354,6 +354,8 @@ var intentionallyNil = map[string]string{
 	"Darn.CheckRecord":                    "darn-only seam, batten has no darn segment",
 	"Darn.BranchCommits":                  "darn-only seam, batten has no darn segment",
 	"Darn.CommittedRecord":                "darn-only seam, batten has no darn segment",
+	"Darn.ForgetWriterCommit":             "darn-only seam, batten has no darn segment",
+	"Darn.RecordWriterCommit":             "darn-only seam, batten has no darn segment",
 	"EntryLabels":                         "darn-only seam, batten has no red-first gate",
 	"RedFirstCommand":                     "darn-only seam, batten has no red-first gate",
 	"UnfilledFollowup":                    "loom-only seam, batten has no followup gate",

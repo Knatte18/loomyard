@@ -111,6 +111,8 @@
 // A spawn interrupted before it recorded an outcome is still named by those commits.
 // Scratch entries with no commit and no outcome are listed with no claim of who wrote them.
 // Every agent of the task shares the scratch directory.
+// DarnDeps.RecordWriterCommit keeps the commit the writer first ended its turn on with a clean tree.
+// The commits after it are the ones its change description may not cover.
 // A Done session is then guarded by DarnDeps.CheckRecord, and findings halt the run Stuck with no re-prompt.
 // Every restore keeps each `Added after Discussion` entry the record held.
 //

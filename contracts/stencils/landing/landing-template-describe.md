@@ -4,9 +4,10 @@
      internal/seatengine reads it from there at call time.
      It fills the template from the lead's value map, which landingshed's DescribeTable builds.
      It then hands the result to shuttle as the describing agent's whole prompt.
-     Every marker below is a top-level {{.X}} substitution, and stencil.FillWith requires each to be non-empty.
+     Every marker outside the one {{if}} is a top-level {{.X}} substitution, and stencil.FillWith requires each to be non-empty.
      internal/parentdirective renders parent_directive, and internal/editdirective renders edit_directive unconditionally.
-     There are no {{if}}/{{range}} conditionals in this file. -->
+     writer_commit is the commit the writer's description was written over, blank for a run with no such description:
+     the lead then reads the whole diff, and later_commits and changed_files are blank too. -->
 
 # Change description — write the one description this task lands under
 
@@ -27,7 +28,20 @@ Read only these sources, and use read-only git for the diff:
   Each finding a Plan-Review or Code-Review entry lists becomes one item to check by hand in your description, worded as the finding and where it is, never as a review round.
   A Discussion-Review entry is not carried into the description.
 - The board entry, via `lym board get '{"slug":"{{.slug}}"}'`.
+{{- if .writer_commit}}
+- The description the change's writer wrote, which is the earlier description the last item of this list names.
+  Start from its text and keep it, bar three things:
+  what a later commit made wrong or left out, what a section below has you add or drop, and what breaks a rule for a change description.
+- The commits made after the writer's description, newest first; `(none)` means there are none:
+{{.later_commits}}
+  When the list names any, read their diff as `git log -p --remerge-diff --first-parent --reverse {{.writer_commit}}..{{.task_branch}}`.
+  When it names none, read no diff unless a statement calls for it, as the next item says.
+- The files the whole change touches, each with its added and deleted lines:
+{{.changed_files}}
+  Open another part of the diff, as `git diff {{.merge_base}} {{.task_branch}} -- <path>`, only to check a statement you have reason to doubt, such as one a reviewer's finding names.
+{{- else}}
 - The diff of the task branch `{{.task_branch}}` against its merge base with the parent branch `{{.parent_branch}}`, read as `git diff {{.merge_base}} {{.task_branch}}`.
+{{- end}}
 - The run record, only as a source of manual-check items; `(none)` means the run has none:
 {{.run_record_paths}}
   When the record carries an `## Integration suite failed` section, carry that failure into your description as an item for the reviewer to check.

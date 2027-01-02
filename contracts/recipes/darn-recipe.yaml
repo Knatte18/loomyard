@@ -5,7 +5,7 @@
 # checks the writer's code against the sealed expectation and has a judge rule on each expected change, the Code-Review perch reviews the committed diff,
 # Drift-Recheck checks again the code the perch's fixes committed,
 # Lost-Checks holds on a test the whole change removed or skipped with no Loosened-Check trailer,
-# Describe rewrites the change description from the final diff, then PR-Review and Finalize land it,
+# Describe corrects the writer's change description from the commits made after it, then PR-Review and Finalize land it,
 # or, for a run that studied something and changed no code, Dossier-File puts its report on the board.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
 # each of them Skipped and spawns or runs nothing for them. It is
@@ -317,7 +317,9 @@ producers:
     engine: LostChecks
     on_done: Describe
 
-  # Describe writes the change description from the final diff, replacing the writer's own.
+  # Describe writes the change description, starting from the writer's own and the commits made after it.
+  # With no writer commit recorded, or when a Describe session may have written the description since,
+  # it reads the final diff whole.
   - name: Describe
     engine: Describe
     entry_gate: budget.Code-Review

@@ -21,6 +21,9 @@ import (
 // gateEntryKeys are the keys one element of a row's "gates" or "part_gates" list may carry.
 var gateEntryKeys = []string{"name", "attempts"}
 
+// gateClean is the name of the gate entry that holds a session which left an uncommitted or untracked file.
+const gateClean = "clean"
+
 // gateDrift is the name of the gate entry that checks the committed code against the sealed expectation.
 const gateDrift = "drift"
 
@@ -183,7 +186,7 @@ func planContextOf(env Env) loomshed.PlanContext {
 // It waits out a farm that gives no verdict, within the limit of a built farm wait.
 func resolvePlainGateClosure(entry, row, gateKey string, index int, name string, env Env) (shuttleengine.Gate, error) {
 	switch name {
-	case "clean":
+	case gateClean:
 		if err := requireAbsRoot(entry, "WorktreeRoot", env.WorktreeRoot); err != nil {
 			return nil, err
 		}

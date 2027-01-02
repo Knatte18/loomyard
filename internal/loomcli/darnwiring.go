@@ -167,7 +167,7 @@ func latestDarnOutcome(statusPath, statusLockPath, findingsPath string) (loomshe
 	}
 	for i := len(st.History) - 1; i >= 0; i-- {
 		entry := st.History[i]
-		if entry.Producer != loomshed.NameDarnWrite || entry.Outcome == shedengine.OutcomeReroute || entry.Outcome == shedengine.OutcomeGoto || entry.Outcome == shedengine.OutcomeSkipped {
+		if !recordsDarnSpawn(entry) {
 			continue
 		}
 		latest := loomshed.DarnOutcome{Outcome: entry.Outcome}
@@ -186,6 +186,12 @@ func latestDarnOutcome(statusPath, statusLockPath, findingsPath string) (loomshe
 	}
 
 	return loomshed.DarnOutcome{}, false, nil
+}
+
+// recordsDarnSpawn reports whether entry records a Darn-Write spawn that did work.
+func recordsDarnSpawn(entry shedengine.HistoryEntry) bool {
+	return entry.Producer == loomshed.NameDarnWrite && entry.Outcome != shedengine.OutcomeReroute &&
+		entry.Outcome != shedengine.OutcomeGoto && entry.Outcome != shedengine.OutcomeSkipped
 }
 
 // fileWrittenBeforeSpawn reports whether a file last written at modTime is older than the spawn that began at startedAt.
@@ -235,6 +241,22 @@ func darnDeps(l *lymcwd.Location, runID, recipe string) loomshed.DarnDeps {
 				return nil, err
 			}
 			return handle.CommitLog(base, "HEAD")
+		},
+		ForgetWriterCommit: func() error { return shedrun.ForgetWriterCommit(l, runID) },
+		RecordWriterCommit: func() error {
+			recorded, err := shedrun.ReadWriterCommit(l, runID)
+			if err != nil || recorded != "" {
+				return err
+			}
+			handle, err := fabricengine.Open(l)
+			if err != nil {
+				return err
+			}
+			head, err := handle.HeadSHA()
+			if err != nil {
+				return err
+			}
+			return shedrun.WriteWriterCommit(l, runID, head)
 		},
 		ScratchDir:  fabricengine.ScratchLinkPath(l.AnchorPath()),
 		CheckRecord: discussionRecordCheck(l, recipe),

@@ -92,7 +92,7 @@ Do not flag any of the following as a finding:
   Its fix text tells the fixer to defer the finding to the run's parent,
   who asks the operator for that run, or files it as a board note and accepts the work as it stands.
 - **The text of the change description.**
-  A later session writes the description anew from the final diff, with its own reviewer, so a fix to its text here is lost.
+  A later session corrects or rewrites the description once the code is final, with its own reviewer, so leave its text to that session.
   A claim in it that shows a defect in the code is a finding about the code.
 - **Anything that is not the diff.**
   The discussion files and the plan directory under `_lym`, and this segment's own round artifacts under `_lym/reviews/code/`, are never the subject of a finding.

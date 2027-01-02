@@ -784,7 +784,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// wire() also runs for status and pause, where opening the fabric must not happen:
 		// it stat-checks the paired sibling, so it would fail them against a healthy but unwired location.
 		DescribeTable: func() (seatengine.Table, error) {
-			return describeTable(location, weaverGeom, runState, landingCfg, registry)
+			return describeTable(location, c.runID, weaverGeom, runState, landingCfg, registry)
 		},
 		CommitDescription: func() error { return commitDescription(location) },
 		// PlanTable is evaluated per Call, so the stencil is read at call time, as the Stencil Ownership Invariant requires.

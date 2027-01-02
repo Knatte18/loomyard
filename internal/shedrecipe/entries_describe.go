@@ -36,7 +36,7 @@ func describeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 	// The Describe lead never commits, so its clean entry tells it to undo a stray edit instead.
 	gate = slices.Clone(gate)
 	for i := range gate {
-		if gate[i].Name == "clean" {
+		if gate[i].Name == gateClean {
 			gate[i].Gate = loomshed.NewUndoCleanGate(env.WorktreeRoot)
 		}
 	}

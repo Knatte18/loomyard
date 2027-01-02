@@ -243,6 +243,7 @@ func buildDescribe(env SeatEnv) ([]seatengine.Table, error) {
 		ParentBranch:       "parent",
 		MergeBase:          "merge-base",
 		Slug:               env.Slug,
+		Writer:             landingshed.WriterStart{Commit: "writer-commit"},
 	}, cfg, env.Registry)
 	return []seatengine.Table{table}, err
 }

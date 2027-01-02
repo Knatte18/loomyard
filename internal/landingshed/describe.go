@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -56,8 +59,49 @@ const describeRole = "describe"
 // noUnrunTests stands in the prompt for the changed tests left unrun when none is told.
 const noUnrunTests = "none"
 
+// WriterStart is the earlier description a Describe session starts from, and what the task branch holds beside it.
+// The zero value means there is none, so the session writes its description from the task's whole diff.
+type WriterStart struct {
+	// Commit is the task commit the earlier description was written over, an ancestor of the task branch's tip.
+	Commit string
+	// LaterCommits are the task's own commits after Commit, newest first, each a short SHA and its subject.
+	LaterCommits []string
+	// Files are the files the task's whole diff changes.
+	Files []fabriclayout.FileLines
+}
+
+// values returns the prompt values of s, every one of them blank for the zero value.
+func (s WriterStart) values() map[string]string {
+	if s.Commit == "" {
+		return map[string]string{"writer_commit": "", "later_commits": "", "changed_files": ""}
+	}
+	files := make([]string, len(s.Files))
+	for i, file := range s.Files {
+		files[i] = fmt.Sprintf("`%s` +%d -%d", file.Path, file.Added, file.Deleted)
+		if file.Binary {
+			files[i] = fmt.Sprintf("`%s` binary", file.Path)
+		}
+	}
+	return map[string]string{
+		"writer_commit": s.Commit,
+		"later_commits": nestedBullets(s.LaterCommits),
+		"changed_files": nestedBullets(files),
+	}
+}
+
+// nestedBullets renders items as the bullets of a list inside a list item, or as the one bullet `(none)` for no items.
+func nestedBullets(items []string) string {
+	if len(items) == 0 {
+		return noBullets
+	}
+	return "  - " + strings.Join(items, "\n  - ")
+}
+
+// noBullets is the one bullet of a nested list with nothing to name.
+const noBullets = "  - (none)"
+
 // DescribeInputs carries the told values one Describe session needs.
-// Every field but RunRecordPath, DriftVerdict and UnrunTests is required.
+// Every field but RunRecordPath, DriftVerdict, UnrunTests and Writer is required.
 type DescribeInputs struct {
 	// StencilsDir is the absolute directory the landing stencils are read from.
 	StencilsDir string
@@ -86,17 +130,19 @@ type DescribeInputs struct {
 	// UnrunTests are lines, joined by newlines, naming changed tests a passing verify call left unrun and no later one ran.
 	// Optional: empty when none is recorded, or no verify call has passed.
 	UnrunTests string
+	// Writer is the description the change's writer left, which the session starts from.
+	// Optional: the zero value has the session read the whole diff.
+	Writer WriterStart
 }
 
 // runRecordBullet renders the run record at path as one bullet.
 // The bullet reads `(none)` when path is empty or names no file.
 func runRecordBullet(path string) (string, error) {
-	const none = "  - (none)"
 	if path == "" {
-		return none, nil
+		return noBullets, nil
 	}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return none, nil
+		return noBullets, nil
 	} else if err != nil {
 		return "", fmt.Errorf("stat run record %s: %w", path, err)
 	}
@@ -111,6 +157,8 @@ func runRecordBullet(path string) (string, error) {
 // so a lead that finishes within landing.describe_timeout_min leaves the review its time before the lead's deadline.
 // A run record that does not exist is left out of the prompt.
 // An empty DriftVerdict renders as a line saying no regression check ran, and an empty UnrunTests as `none`.
+// With in.Writer set, the lead alone is told of it and corrects the earlier description from the commits after it;
+// the reviewer reads the whole diff either way.
 // The table's gate is one entry over the review.
 // It releases the reviewer, holds the lead's turn end until the review has ended or its time has run out,
 // and hands the lead the findings.
@@ -141,6 +189,18 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 	if unrunTests == "" {
 		unrunTests = noUnrunTests
 	}
+	values := map[string]string{
+		"drift_verdict":        verdict,
+		"unrun_tests":          unrunTests,
+		"slug":                 in.Slug,
+		"decision_record_path": in.DecisionRecordPath,
+		"run_record_paths":     runRecord,
+		"description_path":     in.DescriptionPath,
+		"task_branch":          in.TaskBranch,
+		"parent_branch":        in.ParentBranch,
+		"merge_base":           in.MergeBase,
+	}
+	writerValues := in.Writer.values()
 	table, err := soloSession{
 		stencilsDir: in.StencilsDir,
 		stencil:     describeStencilName,
@@ -153,20 +213,16 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 		timeoutMin: cfg.DescribeTimeoutMin,
 		output:     in.DescriptionPath,
 		parentForm: seatengine.ParentAsk,
-		values: map[string]string{
-			"drift_verdict":        verdict,
-			"unrun_tests":          unrunTests,
-			"slug":                 in.Slug,
-			"decision_record_path": in.DecisionRecordPath,
-			"run_record_paths":     runRecord,
-			"description_path":     in.DescriptionPath,
-			"task_branch":          in.TaskBranch,
-			"parent_branch":        in.ParentBranch,
-			"merge_base":           in.MergeBase,
-		},
+		values:     values,
+		optional:   slices.Sorted(maps.Keys(writerValues)),
 	}.table(reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("landingshed: DescribeTable: %w", err)
+	}
+
+	// A seat value may not be blank, and the optional names render as blank wherever no value fills them.
+	if in.Writer.Commit != "" {
+		table.Seats[0].Values = writerValues
 	}
 
 	files := describeReviewFilesIn(in.ReviewDir)

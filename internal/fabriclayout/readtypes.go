@@ -186,6 +186,16 @@ type DiffSize struct {
 	FilesChanged int
 }
 
+// FileLines is the size of one file's change between two commits of a pair's code repository.
+type FileLines struct {
+	// Path is the file's repository-relative, slash-separated path after the change.
+	Path string
+	// Added and Deleted are the changed lines, both 0 for a binary file.
+	Added   int
+	Deleted int
+	Binary  bool
+}
+
 // FileDiff is one file's committed change: its repository-relative, slash-separated Path and its own Diff text.
 type FileDiff struct {
 	Path string

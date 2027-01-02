@@ -136,6 +136,8 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("Darn.Commit", func(e *Env) { e.Darn.Commit = nil }),
 			envFailure("Darn.LatestOutcome", func(e *Env) { e.Darn.LatestOutcome = nil }),
 			envFailure("Darn.BranchCommits", func(e *Env) { e.Darn.BranchCommits = nil }),
+			envFailure("Darn.ForgetWriterCommit", func(e *Env) { e.Darn.ForgetWriterCommit = nil }),
+			envFailure("Darn.RecordWriterCommit", func(e *Env) { e.Darn.RecordWriterCommit = nil }),
 			envFailure("Darn.ScratchDir", func(e *Env) { e.Darn.ScratchDir = "scratch" }),
 			envFailure("Darn.CheckRecord", func(e *Env) { e.Darn.CheckRecord = nil }),
 			envFailure("Darn.CommittedRecord", func(e *Env) { e.Darn.CommittedRecord = nil }),

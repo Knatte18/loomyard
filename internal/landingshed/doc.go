@@ -263,6 +263,9 @@
 // Bound: the commit message of a landing without a pull request is not searched.
 //
 // DescribeTable builds the Describe session: the lead writes the change description and an assistant reviews it.
+// A lead told of a WriterStart starts from the description the change's writer left.
+// It reads the diff of the commits after it, and another part of the task's diff only to check a statement it doubts.
+// Otherwise it reads the task's whole diff, as the reviewer always does.
 // Both sessions are told the changed tests a passing verify call left unrun and no later one ran.
 // The description names them.
 // For facts the diff cannot show, both may read the archived earlier description and the board notes the run filed.

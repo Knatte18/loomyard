@@ -1,9 +1,11 @@
-// entries_describe_integration_test.go covers the Describe row's clean gate over a git repository.
-// The lead never commits, so the row's clean entry must ask it to undo a stray edit.
+// entries_describe_integration_test.go covers the clean gates of the Describe and DarnWrite rows over a git repository.
+// The Describe lead never commits, so the row's clean entry must ask it to undo a stray edit.
+// The darn writer does commit, and its clean entry records the writer commit once the tree is clean.
 
 package shedrecipe
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestDescribeEntry_CleanGateAsksToUndoAStrayEdit(t *testing.T) {
+func TestCleanGate_AsksDescribeToUndoAndRecordsTheDarnWritersCommit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -56,5 +58,33 @@ func TestDescribeEntry_CleanGateAsksToUndoAStrayEdit(t *testing.T) {
 	}
 	if strings.Contains(got.Findings, "Commit each one") {
 		t.Errorf("clean gate Findings = %q; want no instruction to commit", got.Findings)
+	}
+
+	darnEnv := darnTestEnv(t)
+	darnEnv.WorktreeRoot = env.WorktreeRoot
+	recorded := 0
+	darnEnv.Darn.RecordWriterCommit = func() error { recorded++; return nil }
+	darnFake := &shedfake.SeatRunner{Results: []seatengine.Result{leadDoneResult(filepath.Join(t.TempDir(), "description.md"))}}
+	darnEnv.Seats = darnFake
+	writer, err := darnWriteEntry(RowIdentity{Name: "Row"}, gatesCfg("clean", 3), darnEnv)
+	if err != nil {
+		t.Fatalf("darnWriteEntry() error = %v; want nil", err)
+	}
+	// The fake session runs no gate, so only the gate it was given matters here.
+	_, _, _ = writer.Call(context.Background())
+	if len(darnFake.GotTables) != 1 {
+		t.Fatalf("seat runner saw %d darn tables; want 1", len(darnFake.GotTables))
+	}
+	for _, step := range []struct {
+		content string
+		want    int
+	}{{"stray edit\n", 0}, {"a\n", 1}} {
+		if err := os.WriteFile(filepath.Join(env.WorktreeRoot, "a.txt"), []byte(step.content), 0o644); err != nil {
+			t.Fatalf("WriteFile(a.txt) = %v; want nil", err)
+		}
+		result, err := darnFake.GotTables[0].Gate[0].Gate()
+		if err != nil || result.Passed != (step.want == 1) || recorded != step.want {
+			t.Errorf("darn clean gate over %q = %+v, %v with %d commits recorded; want %d", step.content, result, err, recorded, step.want)
+		}
 	}
 }
