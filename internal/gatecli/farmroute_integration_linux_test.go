@@ -643,9 +643,37 @@ func TestFallbacksOverAScriptedFarm(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) { rig.runFallbackCase(t, tt) })
 		}
 	}
+	checkLanesTakeTurnsOnThisMachine(t)
 	checkSharedShortnameCause(t, h)
 	checkOwnSourcesStayLocal(t, rig)
 	checkCheckedOutSubmoduleStaysLocal(t, rig)
+}
+
+// checkLanesTakeTurnsOnThisMachine checks that a run of one lane waits for the other's to release this machine,
+// though the pool has a free slot for it.
+func checkLanesTakeTurnsOnThisMachine(t *testing.T) {
+	t.Helper()
+	pool := &gateslot.Pool{Dir: t.TempDir(), Poll: time.Millisecond, Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 2}, nil }}
+	lane := &execution{request: testRequest{turn: newMachineTurn()}}
+	first, err := acquireInTurn(t.Context(), pool, lane.request.turn, gateslot.Holder{Site: "one lane"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The turn is never given up while this wait lasts, so its length decides nothing.
+	waiting, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if early, err := acquireInTurn(waiting, pool, lane.request.turn, gateslot.Holder{Site: "the other lane"}, 1); err == nil {
+		releaseSlot(early, "")
+		t.Error("a second run took slots of this machine while the first held its own")
+	}
+
+	lane.releaseSlots(first)
+	second, err := acquireInTurn(t.Context(), pool, lane.request.turn, gateslot.Holder{Site: "the other lane"}, 1)
+	if err != nil {
+		t.Fatalf("acquireInTurn() after the release error = %v; want the slots", err)
+	}
+	lane.releaseSlots(second)
 }
 
 // checkCheckedOutSubmoduleStaysLocal checks that a submodule keeps a run local once it is checked out, and not before.

@@ -667,6 +667,7 @@ func (e *execution) awaitPeers(run tierRun, farms []peerFarm, failed map[string]
 		return decision, false
 	}
 	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits for a linked peer that can take it: %s", runLabel(run), farmsCause(farms, failed)))
+	e.request.turn.letOthersStart()
 	ticker := time.NewTicker(e.choiceEvery())
 	defer ticker.Stop()
 	started, began := time.Now(), e.choiceNow()
@@ -884,6 +885,7 @@ func (e *execution) startWait(run tierRun, choice gateslot.Choice, farm peerFarm
 	wait.waitPath = waitPath
 
 	if choice.Machine == gateslot.MachineFarm {
+		e.request.turn.letOthersStart()
 		request := e.leaseRequest(run, dependencies)
 		request.Priority, request.ExpectedSeconds = int(e.priority), wholeSeconds(choice.FarmRunTime)
 		go func() {
@@ -894,7 +896,7 @@ func (e *execution) startWait(run tierRun, choice gateslot.Choice, farm peerFarm
 	}
 	holder := tierHolder(e.location, e.request, tier, e.priority)
 	go func() {
-		lease, err := e.pool.AcquireSlots(ctx, holder, run.tier.Slots)
+		lease, err := acquireInTurn(ctx, e.pool, e.request.turn, holder, run.tier.Slots)
 		wait.done <- machineGrant{local: lease, err: err}
 	}()
 	return wait

@@ -81,6 +81,8 @@ type execution struct {
 	builds map[gateslot.BuildID]buildOutcome
 	// shortBuilds holds the shortage of temporary space of each failed build step that a tier run reported.
 	shortBuilds map[gateslot.BuildID][]gateslot.Unjudged
+	// shared guards builds and shortBuilds while the call's runs go in two lanes; nil while they go in turn.
+	shared *laneMutex
 	// callID identifies this call; every record the call writes carries it.
 	callID string
 	// failed holds the call's failed runs in plan order, its lint steps last, for the failure report.

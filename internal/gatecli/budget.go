@@ -413,14 +413,18 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 		times: again.packageTimes, host: e.hostOf(again.record), farm: again.record.Host != "", farmCPUs: again.record.FarmCPUs,
 		hostBusy: again.farmBusyShare,
 	}
-	if again.record.Host == "" {
+	switch {
+	case again.busyInOwnSlots != nil:
+		measured.hostBusy = max(busyBefore, *again.busyInOwnSlots)
+	case again.record.Host == "":
 		measured.hostBusy = max(busyBefore, e.hostBusyShare())
 	}
 	return measured
 }
 
 // hostBusyShare returns the busy share the call's load probe reads on this machine, 0 for a call with none.
-// The call runs no command of its own while the probe reads, so the share is other work's.
+// Call it while the run holds slots of this machine or the call runs no command here,
+// so the share is other work's.
 func (e *execution) hostBusyShare() float64 {
 	if e.request.hostLoad == nil {
 		return 0

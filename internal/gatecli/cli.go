@@ -409,6 +409,9 @@ type testRequest struct {
 	observer TierObserver
 	// phase, when set, hears where the call stands as each tier waits for slots and runs.
 	phase func(runPhase)
+	// turn has one run at a time hold slots of this machine while the call's runs go in two lanes.
+	// Nil while they go in turn.
+	turn *machineTurn
 	// frontTree is the tree identity of a detached run, read before its runner started.
 	// Nil for any other call.
 	frontTree *treeRecord

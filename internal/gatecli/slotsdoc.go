@@ -1,10 +1,11 @@
 // slotsdoc.go holds the package documentation's sections on the gate slots:
-// how a tier takes them, what `lym gate status` shows of them and when a call runs inside an enclosing run's slot.
+// how a tier takes them, what `lym gate status` shows of them,
+// how runs on two machines go beside each other, and when a call runs inside an enclosing run's slot.
 
 // # Slots
 //
 // A tier first takes the slots it asks for, under a holder that names the tier.
-// It releases them before the next tier.
+// It releases them before the next tier on this machine.
 // A farm attempt takes a farm lease of its own in place of the local slots,
 // and its one local rerun takes a local lease of its own.
 // The wait of a call that runs in this process has no cap and ends when the slots free.
@@ -33,6 +34,19 @@
 // It counts the waits on this machine and on farms.
 // `alone` in `farm` names the run of any peer that has the farm to itself, or waits to, with its expected end.
 // Outside every hub it answers `in_hub: false` and nothing held.
+//
+// # Two machines
+//
+// A call whose plan holds runs that may go to the farm and runs that stay on this machine runs the two kinds at once.
+// Each kind runs in plan order, and one run of the call at a time holds slots of this machine.
+// A run that moves here from the farm, a rerun here and the tests the farm skips wait for the run under way here.
+// The runs that stay here begin once the first of the others waits for the farm, runs or has ended.
+// What the runs print goes out run by run in plan order, so a run that ends early prints once those before it have ended.
+// The call answers once every run that started has ended.
+// A run that halts the call keeps every later one from starting, and a cancelled call ends the runs of both machines.
+// `phase.json` names the run that moved last, and a run still going once the runs of the other machine have ended.
+// A call with `--stop-on-fail` runs its plan in turn.
+// So does one whose runs are all of one kind, and one that finds no farm to go to.
 //
 // # Inheritance
 //

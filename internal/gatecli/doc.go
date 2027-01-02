@@ -20,7 +20,7 @@
 //   - `scopedoc.go`: the scope forms, each language's scoper, a repository with no code and the inert paths.
 //   - `stepsdoc.go`: the runs a call adds to its listed tiers, and the watched and held tests.
 //   - `builddoc.go`: the build step that tiers share.
-//   - `slotsdoc.go`: the gate slots, `lym gate status` and a call inside an enclosing run's slot.
+//   - `slotsdoc.go`: the gate slots, `lym gate status`, a call over two machines and one inside an enclosing run's slot.
 //   - `greendoc.go`: the green record, by which a passed tier is carried, and the record of the judged tree.
 //   - `goflagsdoc.go`: the `-trimpath` line and the test result cache.
 //   - `countersdoc.go`: the counter kinds, and the run record and log.
@@ -119,6 +119,7 @@
 // It runs as `lym gate test --wait --gate <gate>` does, with the CLI's defaults.
 // It gets the call's exit code, the envelope on `out` and the summary lines on `stderr`.
 // A `TierObserver` hears each tier of the run through `Started` and `Ended`, and a nil func is skipped.
+// It hears one at a time, and a tier may start and end while a tier on another machine runs.
 // A tier carried as already green ends with no start, and a tier blocked by a failed build ends with its blocked record.
 // A rerun tier ends once, with the rerun's record, and a refusal after a start ends with no end.
 //

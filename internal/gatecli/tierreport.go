@@ -28,10 +28,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	if result.buildFailed {
 		built, _ := e.buildOutcome(run)
-		if e.shortBuilds == nil {
-			e.shortBuilds = map[gateslot.BuildID][]gateslot.Unjudged{}
-		}
-		e.shortBuilds[e.cfg.BuildOf(run.tier).ID()] = e.tempShortage(tierResult{record: gateslot.RunRecord{ExitCode: built.exit}})
+		e.keepShortBuild(run, e.tempShortage(tierResult{record: gateslot.RunRecord{ExitCode: built.exit}}))
 		return e.reportShortBlocked(run)
 	}
 	record := result.record

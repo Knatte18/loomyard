@@ -1,5 +1,5 @@
 // run.go runs one `lym gate test` call.
-// It loads the gate config, plans the tiers and runs them in turn, and closes the call with its exit code.
+// It loads the gate config, plans the tiers, has them run, and closes the call with its exit code.
 // It turns a terminating signal into a clean exit.
 
 package gatecli
@@ -350,28 +350,17 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		failed.addRun(run, end)
 		return closeHalted(end)
 	}
-	// reached are the runs of the plan the call got to, which --stop-on-fail cuts short.
-	reached := plan
-	for i, run := range plan {
-		var end runEnd
-		if run.guardStep {
-			end = exe.runGuard(run)
-		} else {
-			end = exe.runListed(run)
+	ended, reached := exe.runPlan(plan)
+	for _, one := range ended {
+		budget.add(one.end)
+		failed.addRun(one.run, one.end)
+	}
+	if halting := slices.IndexFunc(ended, func(one plannedEnd) bool { return one.end.halt }); halting >= 0 {
+		end := ended[halting].end
+		if end.ran && failed.code == 0 {
+			printLine(request.stderr, "gate test: the call was cancelled while its last run ended without a failure, so it exits 1; way forward: re-run the same command")
 		}
-		budget.add(end)
-		failed.addRun(run, end)
-		if end.halt {
-			if end.ran && failed.code == 0 {
-				printLine(request.stderr, "gate test: the call was cancelled while its last run ended without a failure, so it exits 1; way forward: re-run the same command")
-			}
-			return closeHalted(end)
-		}
-		if request.stopOnFail && stopsCall(end) && i+1 < len(plan) {
-			printLine(request.stderr, stopOnFailLine(cmp.Or(end.blockedBy, runLabel(run)), plan[i+1:]))
-			reached = plan[:i+1]
-			break
-		}
+		return closeHalted(end)
 	}
 	// The lint steps run after the tiers, so a call that fails both reports the two in one go.
 	if request.gate != "" && runCtx.Err() == nil {

@@ -78,18 +78,8 @@ func (e *execution) awaitPeersAhead(plan []tierRun) (run tierRun, end runEnd, ha
 // A run the green record holds green whole needs none.
 // Neither does a guard step that cannot be built, nor a run with no command left once the green record is taken out.
 func (e *execution) needsPeer(run tierRun) bool {
-	if len(run.invocations) == 0 {
-		return false
-	}
-	if run.guardStep {
-		moduleDir := resolveRunDir(e.request.root, run.invocations[0].dir)
-		guard, err := guardStepRun(e.cfg, moduleDir, run.number, e.guards[run.number], e.request)
-		if err != nil {
-			return false
-		}
-		run = guard
-	}
-	if bar, _ := farmBar(e.cfg, run, e); bar != "" {
+	run, free := e.freeToLeave(run)
+	if !free {
 		return false
 	}
 	if e.green == nil {
@@ -97,6 +87,24 @@ func (e *execution) needsPeer(run tierRun) bool {
 	}
 	run.invocations = e.green.subtract(e.ctx, run, e.env).invocations
 	return len(run.invocations) > 0 && !e.holdsNoTierTest(run)
+}
+
+// freeToLeave returns run as it would start, a guard step built, and whether it has a command that may go to a farm.
+// A guard step that cannot be built has none.
+func (e *execution) freeToLeave(run tierRun) (tierRun, bool) {
+	if len(run.invocations) == 0 {
+		return run, false
+	}
+	if run.guardStep {
+		moduleDir := resolveRunDir(e.request.root, run.invocations[0].dir)
+		guard, err := guardStepRun(e.cfg, moduleDir, run.number, e.guards[run.number], e.request)
+		if err != nil {
+			return run, false
+		}
+		run = guard
+	}
+	bar, _ := farmBar(e.cfg, run, e)
+	return run, bar == ""
 }
 
 // holdsNoTierTest reports whether no command of run would start on any machine:

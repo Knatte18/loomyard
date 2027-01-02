@@ -18,6 +18,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gatecore"
@@ -371,6 +372,8 @@ type greenRun struct {
 	// nested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
 	// The tier covers those modules beside its own.
 	nested map[string][]string
+	// sameTestsMu guards sameTests, which two runs of the call may add to at once.
+	sameTestsMu sync.Mutex
 	// sameTests are the trees whose passes stand for tree:
 	// those the format step turned into it, and those a tier of the call was carried from over an inert-only diff.
 	sameTests []string
@@ -669,7 +672,9 @@ func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invoca
 func (g *greenRun) recordInertCarried(run tierRun, plan greenPlan, now time.Time) {
 	fingerprint := g.fingerprint(run.tier)
 	for _, carried := range plan.inertCarried {
+		g.sameTestsMu.Lock()
 		g.sameTests = append(g.sameTests, carried.tree)
+		g.sameTestsMu.Unlock()
 		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: carried.key, Args: run.greenArgs(), Held: run.held, Whole: true, Runs: carried.runs}
 		if err := recordGreen(g.path, entry, now); err != nil {
 			logger.Warn("gate test: could not write the green record", "tier", tierName(run.number), "cause", err)

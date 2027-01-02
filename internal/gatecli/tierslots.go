@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gatecore"
@@ -45,7 +46,7 @@ func (e *execution) runWithSlots(run tierRun, empty bool, held *heldSlots, body 
 	startReported := e.startReported
 	e.startReported = false
 	if held != nil {
-		defer releaseSlot(held.lease, e.request.root)
+		defer e.releaseSlots(held.lease)
 		return e.runInSlots(run, held.lease.InheritEnv(e.envOf(run)), held.wait, 0, startReported, body)
 	}
 	wait := slotWait{start: e.slotNow()}
@@ -71,7 +72,7 @@ func (e *execution) runWithSlots(run tierRun, empty bool, held *heldSlots, body 
 		if lease == nil {
 			return runEnd{code: code, halt: true}
 		}
-		defer releaseSlot(lease, e.request.root)
+		defer e.releaseSlots(lease)
 		env = lease.InheritEnv(env)
 	}
 	wait.held = e.slotNow()
@@ -113,7 +114,7 @@ func acquireSlot(ctx context.Context, out io.Writer, pool *gateslot.Pool, locati
 		defer os.Remove(waitPath)
 	}
 
-	lease, err := pool.AcquireSlots(ctx, tierHolder(location, request, tier, priority), count)
+	lease, err := acquireInTurn(ctx, pool, request.turn, tierHolder(location, request, tier, priority), count)
 	switch gatecore.AcquireOutcome(err != nil, ctx.Err() != nil) {
 	case gatecore.SlotHeld:
 		return lease, 0
@@ -136,6 +137,81 @@ func tierHolder(location *lymcwd.Location, request testRequest, tier string, pri
 		Worktree: location.WorktreePath(), Site: tierSite(request, tier), Tier: tier, GateKey: request.gate,
 		Marker: runMarkerEntry(os.Getpid()), Priority: priority,
 	}
+}
+
+// machineTurn is the turn to hold slots of this machine, which one run of the call has at a time.
+// A nil turn is always free.
+// It is safe for concurrent use.
+type machineTurn struct {
+	// free holds one token while no run has the turn.
+	free chan struct{}
+	// started is closed once the runs that stay on this machine may begin.
+	started chan struct{}
+	start   sync.Once
+}
+
+// newMachineTurn returns a turn that is free.
+func newMachineTurn() *machineTurn {
+	turn := &machineTurn{free: make(chan struct{}, 1), started: make(chan struct{})}
+	turn.free <- struct{}{}
+	return turn
+}
+
+// take waits for the turn, and returns ctx's error when ctx ends first.
+func (t *machineTurn) take(ctx context.Context) error {
+	if t == nil {
+		return nil
+	}
+	select {
+	case <-t.free:
+		t.letOthersStart()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// give ends the turn of the run that has it.
+func (t *machineTurn) give() {
+	if t != nil {
+		t.free <- struct{}{}
+	}
+}
+
+// letOthersStart lets the runs that stay on this machine begin.
+// The first run that may leave it says so once it waits elsewhere, has the turn or has ended,
+// so a run that is placed here after all goes before them, as in a call whose runs go in turn.
+func (t *machineTurn) letOthersStart() {
+	if t != nil {
+		t.start.Do(func() { close(t.started) })
+	}
+}
+
+// awaitStart returns once the runs that stay on this machine may begin, or ctx ends.
+func (t *machineTurn) awaitStart(ctx context.Context) {
+	select {
+	case <-t.started:
+	case <-ctx.Done():
+	}
+}
+
+// acquireInTurn waits for turn and then takes count slots of pool for holder.
+// The turn stays taken while the returned lease is held.
+func acquireInTurn(ctx context.Context, pool *gateslot.Pool, turn *machineTurn, holder gateslot.Holder, count int) (*gateslot.Lease, error) {
+	if err := turn.take(ctx); err != nil {
+		return nil, err
+	}
+	lease, err := pool.AcquireSlots(ctx, holder, count)
+	if err != nil {
+		turn.give()
+	}
+	return lease, err
+}
+
+// releaseSlots releases lease, slots of this machine a run of the call held, and the turn that went with them.
+func (e *execution) releaseSlots(lease *gateslot.Lease) {
+	releaseSlot(lease, e.request.root)
+	e.request.turn.give()
 }
 
 // releaseSlot releases lease.

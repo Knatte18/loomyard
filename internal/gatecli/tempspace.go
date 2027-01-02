@@ -123,10 +123,20 @@ func (e *execution) tempShortage(result tierResult) []gateslot.Unjudged {
 	}}
 }
 
+// keepShortBuild keeps shortage as what the failed build step of run's tier failed during.
+func (e *execution) keepShortBuild(run tierRun, shortage []gateslot.Unjudged) {
+	defer e.shared.hold()()
+	if e.shortBuilds == nil {
+		e.shortBuilds = map[gateslot.BuildID][]gateslot.Unjudged{}
+	}
+	e.shortBuilds[e.cfg.BuildOf(run.tier).ID()] = shortage
+}
+
 // reportShortBlocked reports a tier that its failed build blocks, as reportBlocked does.
 // It adds the shortage of temporary space the build failed during, after the build's own reason.
 func (e *execution) reportShortBlocked(run tierRun) runEnd {
 	end := e.reportBlocked(run)
+	defer e.shared.hold()()
 	end.unjudged = slices.Concat(end.unjudged, e.shortBuilds[e.cfg.BuildOf(run.tier).ID()])
 	return end
 }

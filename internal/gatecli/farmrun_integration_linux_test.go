@@ -1286,6 +1286,7 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	// the listener can read a config file half rewritten as one with the farm off, and drain.
 	rig.declareTier(t, "tier8", `command: "go test -json {targets}", all_targets: ./cut`)
 	rig.declareTier(t, "tier9", `command: "go test -json {targets}", all_targets: ./pkg`)
+	meeting := rig.writeMeetingFixture(t)
 	// One local slot lets the status flow hold every slot of this machine.
 	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.SlotsKey, "1")
 	rig.readyListener(t)
@@ -1311,6 +1312,8 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	})
 	t.Run("CancelsAStalledClientAndCarriesAPass", rig.cancelAStalledClientAndCarryAPass)
 	t.Run("StatusShowsAWaitThatMovesToThisMachine", rig.showAWaitThatMovesToThisMachine)
+	rig.runTiersOfTwoMachinesAtOnce(t, meeting)
+	rig.cancelTiersOfTwoMachines(t, meeting)
 	// The flows that cut the server and kill the listener run last, the server started again between them.
 	t.Run("RerunsLocallyAfterTheServerIsCut", func(t *testing.T) { rig.rerunLocallyAfterTheServerIsCut(t, blocked) })
 	rig.reconnect(t, peerCapFlags(t, 2)...)
@@ -1424,6 +1427,169 @@ func TestBlocksOnTheFarm(t *testing.T) {
 }
 `, r.testRoot, marker))
 	return marker
+}
+
+// meetingFixture is the package meet, whose one test ends only once it has run on the farm and on this machine at once.
+// The files in its directory tell the test what to do and say which of the two runs have started.
+type meetingFixture struct{ dir string }
+
+// writeMeetingFixture writes the package meet and a landing's gate that runs it as tier2, which may go to the farm,
+// and as tier4, which stays on this machine.
+func (r *farmRig) writeMeetingFixture(t *testing.T) meetingFixture {
+	t.Helper()
+	meeting := meetingFixture{r.newMarks(t)}
+	r.write(t, "meet/meet_test.go", fmt.Sprintf(`package meet
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestMeetsTheOtherMachine(t *testing.T) {
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	side, other := "here", "farm"
+	if strings.HasPrefix(dir, %q) {
+		side, other = other, side
+	}
+	marks := %q
+	if err := os.WriteFile(filepath.Join(marks, side), []byte("running"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(marks, other)); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the run on the side %%s never started beside this one", other)
+		}
+	}
+	mode, err := os.ReadFile(filepath.Join(marks, "mode"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch string(mode) {
+	case side:
+		t.Fatal("told to fail on this side")
+	case "hold":
+		time.Sleep(time.Hour)
+	}
+}
+`, r.testRoot, meeting.dir))
+	r.declareTier(t, "tier2", `command: "go test -count=1 -json {targets}", all_targets: ./meet`)
+	r.declareTier(t, "tier4", `command: "go test -count=1 -json {targets}", all_targets: ./meet, farm: false`)
+	setGateKey(t, r.hub, configengine.LayerDefault, "gates."+gateslot.FinalizeGateKey, "{tiers: [2, 4], scope: all}")
+	return meeting
+}
+
+// prepare readies the fixture for a call in which the side mode names fails, both hold or, for any other mode, both pass.
+func (m meetingFixture) prepare(t *testing.T, mode string) {
+	t.Helper()
+	for _, side := range []string{"farm", "here"} {
+		if err := os.Remove(filepath.Join(m.dir, side)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(m.dir, "mode"), []byte(mode), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// meetingArgs are the words of the landing's gate call over the meeting fixture, whose passes are never carried.
+var meetingArgs = []string{"--gate", gateslot.FinalizeGateKey, "--no-carry"}
+
+// meetingRecords returns the records of the farm tier and of this machine's tier, the only two after the first before.
+func (r *farmRig) meetingRecords(t *testing.T, before int, output string) (farm, here gateslot.RunRecord) {
+	t.Helper()
+	records := r.records(t)[before:]
+	slices.SortFunc(records, func(a, b gateslot.RunRecord) int { return a.Tier - b.Tier })
+	if len(records) != 2 || records[0].Tier != 2 || records[0].Host != r.machine || records[1].Tier != 4 || records[1].Host != "" {
+		t.Fatalf("records = %+v; want one of tier2 on %s and one of tier4 on this machine; the gate call printed:\n%s", records, r.machine, output)
+	}
+	return records[0], records[1]
+}
+
+// runTiersOfTwoMachinesAtOnce checks that a landing's farm tier and its tier of this machine run at once,
+// whether both pass or either fails, and that what they print stands in the order of the plan.
+func (r *farmRig) runTiersOfTwoMachinesAtOnce(t *testing.T, meeting meetingFixture) {
+	t.Helper()
+	tests := []struct {
+		mode                     string
+		code                     int
+		farmOutcome, hereOutcome string
+		failed                   string
+	}{
+		{"pass", 0, "passed", "passed", ""},
+		{"farm", 1, "failed", "passed", gateslot.FailedRunsPrefix + "tier2 (exit 1); the exit code is tier2's"},
+		{"here", 1, "passed", "failed", gateslot.FailedRunsPrefix + "tier4 (exit 1); the exit code is tier4's"},
+	}
+	for _, tt := range tests {
+		meeting.prepare(t, tt.mode)
+		r.awaitIdleFarm(t)
+		before := len(r.records(t))
+
+		out := r.mustGate(t, tt.code, meetingArgs...)
+
+		farm, here := r.meetingRecords(t, before, out)
+		if !farm.Start.Before(here.End) || !here.Start.Before(farm.End) {
+			t.Errorf("mode %s: tier2 ran %v to %v and tier4 %v to %v; want the two at once", tt.mode, farm.Start, farm.End, here.Start, here.End)
+		}
+		if farm.Outcome != tt.farmOutcome || here.Outcome != tt.hereOutcome || farm.CallID != here.CallID {
+			t.Errorf("mode %s: tier2 %s, tier4 %s of the calls %s and %s; want %s and %s of one call",
+				tt.mode, farm.Outcome, here.Outcome, farm.CallID, here.CallID, tt.farmOutcome, tt.hereOutcome)
+		}
+		if !strings.Contains(out, tt.failed) {
+			t.Errorf("mode %s: the gate call printed:\n%s\nwant %q", tt.mode, out, tt.failed)
+		}
+		farmEnd, hereFirst := strings.Index(out, "gate test: tier2 all host farm:"), strings.Index(out, "gate test: tier4")
+		if farmEnd < 0 || hereFirst < farmEnd {
+			t.Errorf("mode %s: the gate call printed:\n%s\nwant every line of tier4 after tier2's summary line", tt.mode, out)
+		}
+	}
+}
+
+// cancelTiersOfTwoMachines ends a landing's gate call while its farm tier and its tier of this machine both run.
+// It checks that the call waits for both, and leaves neither a slot of this machine nor one of the farm held.
+func (r *farmRig) cancelTiersOfTwoMachines(t *testing.T, meeting meetingFixture) {
+	t.Helper()
+	meeting.prepare(t, "hold")
+	r.awaitIdleFarm(t)
+	before := len(r.records(t))
+	ctx, cancel := context.WithTimeout(t.Context(), farmCallBound)
+	defer cancel()
+	call := execkit.CommandContext(ctx, r.lym, append([]string{"gate", "test"}, meetingArgs...)...)
+	call.Dir = r.prime
+	call.Env = append(os.Environ(), callEnv(r.stateHomeEntry())...)
+	var out bytes.Buffer
+	call.Stdout, call.Stderr = &out, &out
+	if err := call.Start(); err != nil {
+		t.Fatal(err)
+	}
+	awaitFile(t, filepath.Join(meeting.dir, "farm"))
+	awaitFile(t, filepath.Join(meeting.dir, "here"))
+
+	if err := call.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	// The exit code below tells how the call ended.
+	_ = call.Wait()
+
+	if code := call.ProcessState.ExitCode(); code != 128+int(syscall.SIGTERM) {
+		t.Errorf("cancelled gate call = exit %d; want 128 plus SIGTERM; it printed:\n%s", code, out.String())
+	}
+	farm, here := r.meetingRecords(t, before, out.String())
+	if !farm.Abandoned || !here.Abandoned {
+		t.Errorf("records = %+v and %+v; want both abandoned", farm, here)
+	}
+	if holders, err := hubgeom.GateSlots(r.hub.Location).Holders(); err != nil || len(holders) != 0 {
+		t.Errorf("Holders() after the cancelled call = %+v, %v; want none", holders, err)
+	}
+	r.awaitIdleFarm(t)
 }
 
 // matchLocalAndSeeTheWorktree runs tiers on this machine and then on the rig's live farm,

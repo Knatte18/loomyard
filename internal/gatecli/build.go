@@ -55,6 +55,7 @@ type buildOutcome struct {
 
 // buildOutcome returns how the build step of run's tier ended, and whether it has run in the call.
 func (e *execution) buildOutcome(run tierRun) (buildOutcome, bool) {
+	defer e.shared.hold()()
 	built, done := e.builds[e.cfg.BuildOf(run.tier).ID()]
 	return built, done
 }
@@ -89,11 +90,12 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 		built.unjudged = lackedProgram(e.missingToolchainOf(run, attempt.record, attempt.log))
 		e.failed = append(e.failed, buildFailedRun(built.name, built.exit, attempt.record.TimedOut, logPath, attempt.log))
 	}
+	e.builtHere = true
+	defer e.shared.hold()()
 	if e.builds == nil {
 		e.builds = map[gateslot.BuildID]buildOutcome{}
 	}
 	e.builds[step.ID()] = built
-	e.builtHere = true
 	return tierResult{buildFailed: built.exit != 0}, built.exit == 0
 }
 

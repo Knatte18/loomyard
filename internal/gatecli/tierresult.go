@@ -82,6 +82,9 @@ type tierResult struct {
 	farmExtraToolchains []farmwire.Toolchain
 	// farmBusyShare is the busy share of its CPUs' time a farm read around a run that asks for it; 0 when it read none.
 	farmBusyShare float64
+	// busyInOwnSlots is the busy share of this machine's CPUs read just after a budget re-run that took slots of its own.
+	// It is nil for any other run.
+	busyInOwnSlots *float64
 	// packageTimes holds the measured time of each package the run's counter read; nil for a counter that reads none.
 	packageTimes map[string]packageTime
 	// budgetOnly is set when the run's only failure is a budget finding.

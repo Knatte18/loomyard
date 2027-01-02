@@ -630,7 +630,7 @@ func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 		}
 		return tierResult{}, "it took no slots on this machine: " + reason
 	}
-	defer releaseSlot(lease, e.request.root)
+	defer e.releaseSlots(lease)
 	if e.request.phase != nil {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
@@ -650,6 +650,11 @@ func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 	result, cause := e.rerunInSlots(env)(run)
 	if result.refusal != "" {
 		return tierResult{}, "the run on this machine could not start: " + result.refusal
+	}
+	if run.measuresLoad && budgetRerunVoid(e, result) == "" {
+		// Another run of the call may start here once the slots are released, and its load is not other work's.
+		busy := e.hostBusyShare()
+		result.busyInOwnSlots = &busy
 	}
 	return result, cause
 }
@@ -728,7 +733,7 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, rerun farmRerun, 
 		rerunWait.held = e.slotNow()
 		held = &heldSlots{lease: lease, wait: rerunWait}
 	}
-	defer releaseSlot(held.lease, e.request.root)
+	defer e.releaseSlots(held.lease)
 
 	printLine(e.request.stderr, rerun.line)
 	if e.request.phase != nil {

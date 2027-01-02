@@ -7,6 +7,7 @@
 // `--tier` takes a tier's number, such as 2, or its name as the gate prints it, such as tier2.
 // It runs the tiers the hub declares in gate.yaml in ascending tier number.
 // It then runs the vet step and the guard step, as the sections on them say, when they are planned.
+// The runs that may go to the farm run beside those that stay on this machine, as the Two machines section says.
 // A run that fails does not stop the call: every later tier, vet and guard run still runs,
 // so a failure the change under test did not cause hides no later check.
 // `--stop-on-fail` ends the call at its first failed run instead, naming the failed run and every run it skipped.
