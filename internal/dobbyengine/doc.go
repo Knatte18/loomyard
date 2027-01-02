@@ -49,8 +49,7 @@
 //     A failed step logs once per episode and keeps the dobby up to retry.
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
-//   - Each probe tick starts the hub's message daemon when none answers, through Deps.KeepMailDaemon,
-//     since an agent inside a tent cannot start it.
+//   - Each probe tick starts the hub's message daemon when none answers, since an agent in a tent cannot.
 //   - No remote call sleeps the machine's wait on a host while the loop works between two sleeps of its own.
 //     Such a call is refused, and a later probe or catch-up tries again.
 //     A pass in flight runs in the same process, so its calls are refused too meanwhile.
