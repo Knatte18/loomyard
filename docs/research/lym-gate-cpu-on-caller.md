@@ -16,6 +16,8 @@ outcome: >-
   Those paths are now kept until a run's branch or its parent moves, which brought that read to 0.16.
   The first read in a process still costs 2.6,
   and a landing makes the next read recompute the paths of every run under that parent.
+  Two more causes of the dobby's reads are removed:
+  the run relay listed every run on each tick, and each run's listing listed every worktree.
   The dobby's passes, the bytes it reads, how often it ticks and the CPU of a whole dobby on the new code are not measured.
 ```
 

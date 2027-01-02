@@ -14,7 +14,7 @@ import (
 )
 
 // DobbyParents caches the slug each pair was forked from, or "" for the prime.
-// A parent its pair's origin record names is kept while that record stays the same:
+// A parent its pair's origin record names is kept until ForgetChangedOrigins finds that record changed or gone:
 // a pair removed has no record, and one made again under another worktree has another.
 // A parent the local board decides, for a slug with no pair yet, is kept only until ForgetBoardAnswers:
 // before its pair is made, the entry may move under a beam or a beam above it may open or end.
@@ -78,17 +78,43 @@ func (c *DobbyParents) DriverOf(slug string, rootDriven map[string]bool) (string
 }
 
 // ForgetBoardAnswers drops every parent the local board decided, so the next Of of such a slug reads it again.
-// It also drops a parent whose pair's origin record has changed or gone since, and keeps one whose record is unreadable.
 // A long-lived cache needs this once per pass over the hub, so that a task moved under a beam leaves the prime's runs.
 func (c *DobbyParents) ForgetBoardAnswers() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.boardDecided)
-	for slug, read := range c.origins {
-		origin, found, err := fabricengine.ReadOriginFor(c.prime, slug)
-		if err == nil && (!found || origin != read) {
-			delete(c.known, slug)
-			delete(c.origins, slug)
-		}
+}
+
+// ForgetChangedOrigins drops each parent whose pair's origin record has changed or gone since it was read.
+// It keeps a parent whose record is unreadable.
+// It reads one record per parent kept, so a long-lived cache needs it only where it reads the whole hub again.
+func (c *DobbyParents) ForgetChangedOrigins() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for slug := range c.origins {
+		c.forgetIfOriginChanged(slug)
+	}
+}
+
+// ForgetChangedOriginsOf does what ForgetChangedOrigins does for the parents of slugs alone.
+func (c *DobbyParents) ForgetChangedOriginsOf(slugs []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, slug := range slugs {
+		c.forgetIfOriginChanged(slug)
+	}
+}
+
+// forgetIfOriginChanged drops the parent of slug when an origin record named it and that record has changed or gone.
+// The caller holds c.mu.
+func (c *DobbyParents) forgetIfOriginChanged(slug string) {
+	read, recorded := c.origins[slug]
+	if !recorded {
+		return
+	}
+	origin, found, err := fabricengine.ReadOriginFor(c.prime, slug)
+	if err == nil && (!found || origin != read) {
+		delete(c.known, slug)
+		delete(c.origins, slug)
 	}
 }

@@ -91,7 +91,7 @@ func primeTick(prime *lymcwd.Location, programs dobbyPrograms, carrier *hibernat
 	windowHomes := reedcli.NewWindowHomeReader(prime)
 	return func(ctx context.Context, input dobbyengine.TickInput) (bool, error) {
 		restartHubPushers(prime, startPusher, runpusher.TargetRefused, func(t runpusher.Target) error { return settleRefusedParent(prime, t) })
-		programs.tick(ctx)
+		programs.tick(ctx, input)
 		windowHomes.Tick(ctx, input.Now)
 		return false, errors.Join(carrier.Tick(), ensureSlackRelay(prime, &relayEpisodes))
 	}

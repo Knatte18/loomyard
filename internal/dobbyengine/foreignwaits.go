@@ -6,6 +6,7 @@
 //   - At its start step, before it reads the board's tasks, each dobby rereads through Deps.ForeignWaits
 //     the other hubs' entries that the open entries it drives wait on.
 //     Deps.ForeignWaits refreshes the board's record of those entries as it reads them.
+//     A tick that did not list every run rereads none, once a reread since that listing told every line it owed.
 //   - A wait owes the orch one line through Deps.Notice once its entry is seen done.
 //     It owes one too once its entry is gone from its hub's board without having been seen done.
 //     An open wait owes none, and neither does one whose hub's board never read.
@@ -79,16 +80,17 @@ func owedForeignNotices(told map[string]string, waits []ForeignWait) []foreignNo
 	return owed
 }
 
-// foreignWaits rereads the waits on other hubs' entries.
+// foreignWaits rereads the waits on other hubs' entries, unless the tick may use the kept reading.
 // It posts each line a wait owes and remembers each as it goes out, so each state is told once.
 // The memory keeps only the waits still listed and not open, so a wait that opens again is told of its next state.
 // A nil Deps.ForeignWaits reads none.
 // A read that fails but still lists waits is acted on, and any other failure is only logged.
 func (d *daemon) foreignWaits(ctx context.Context, now time.Time) {
-	if d.deps.ForeignWaits == nil {
+	if d.deps.ForeignWaits == nil || (d.kept.usable && d.kept.foreignWaitsRead) {
 		return
 	}
 	waits, err := d.deps.ForeignWaits()
+	settled := err == nil
 	if err != nil {
 		foreignWaitReads.Fail("dobbyengine: the waits on other hubs' entries do not read cleanly; they are read again at the next tick", "worktree", d.geom.WorktreeName, "error", err)
 		if len(waits) == 0 {
@@ -115,6 +117,7 @@ func (d *daemon) foreignWaits(ctx context.Context, now time.Time) {
 	for _, notice := range owedForeignNotices(told, waits) {
 		if err := d.deps.Notice(ctx, notice.line); err != nil {
 			foreignWaitPosts.Fail(notice.ref, "dobbyengine: the line of a wait on another hub's entry did not go out; it is tried again at the next tick", "ref", notice.ref, "error", err)
+			settled = false
 			continue
 		}
 		foreignWaitPosts.Recover(notice.ref, "dobbyengine: the line of a wait on another hub's entry went out", "ref", notice.ref)
@@ -122,6 +125,7 @@ func (d *daemon) foreignWaits(ctx context.Context, now time.Time) {
 		told[notice.ref] = notice.state
 		d.rememberForeignWaits(told)
 	}
+	d.kept.foreignWaitsRead = settled
 }
 
 // rememberForeignWaits records told as the states the orch was told of, and reports whether it was written.

@@ -466,8 +466,10 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 			}
 		}
 
+		// The run's pair would have its pusher asked for too if the tick listed the runs again.
+		seedBattenRun(t, prime, "task1")
 		started = nil
-		if _, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); err != nil {
+		if _, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{Listed: true, ListedRuns: []string{"task1"}}); err != nil {
 			t.Fatalf("prime Tick() = %v; want nil", err)
 		}
 		if want := []runpusher.Target{{Location: prime}, runpusher.BoardTarget(prime), runpusher.LandingTarget(prime)}; !slices.Equal(started, want) {
@@ -475,7 +477,6 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 		}
 		requireTickRecord("prime", primeGeom)
 
-		seedBattenRun(t, prime, "task1")
 		started = nil
 		if _, err := primeDeps.Runs(); err != nil {
 			t.Fatalf("prime Runs() = %v; want nil", err)

@@ -180,7 +180,7 @@ func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 		}
 		if d.deps.HubSlots != nil {
 			if hub == nil {
-				read, err := d.deps.HubSlots()
+				read, err := d.readHubSlots()
 				if err != nil {
 					d.hubRead.Fail("dobbyengine: the runs in flight across the hub are unreadable; the dobby resumes no parked run", "worktree", d.geom.WorktreeName, "error", err)
 					break

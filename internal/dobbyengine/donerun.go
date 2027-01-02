@@ -61,6 +61,8 @@ func (d *daemon) clearDoneRuns(now time.Time) {
 		d.doneRunClears.Recover(run.Slug, "dobbyengine: a done run's records clear again", "slug", run.Slug)
 		if done {
 			cleared = append(cleared, run.Slug)
+			// The kept landings still hold the cleared run, and the watch event for its removal may be late or lost.
+			d.kept.landingsRead = false
 			d.logLine(now, "run "+run.Slug+": done run cleared")
 		}
 	}

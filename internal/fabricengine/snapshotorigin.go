@@ -60,24 +60,21 @@ func OriginRecordsPushedAt(handles *RepoHandles, prime *lymcwd.Location, slug st
 
 // originRecordsTip finds the first of slug's pair branch names whose records branch origin holds, as last fetched.
 // It returns the records repository's root, that branch name and the tip of its remote-tracking ref.
+// The reader must be one that opens its repositories through shared handles.
 func (r *snapshotReader) originRecordsTip(prime *lymcwd.Location, slug string) (recordsRoot, branch, tip string, found bool, err error) {
-	cfg, err := LoadConfig(ConfigDirs(prime))
+	home, err := r.shared.recordsHome(prime)
 	if err != nil {
 		return "", "", "", false, err
 	}
-	recordsRoot, err = RecordsRepoRoot(prime)
-	if err != nil {
-		return "", "", "", false, fmt.Errorf("resolve the records repository: %w", err)
-	}
-	for _, name := range pairBranchNames(cfg, slug) {
-		tip, err := r.refTip(recordsRoot, originRefPrefix+fabriclayout.RecordsBranchName(name))
+	for _, name := range pairBranchNames(home.config, slug) {
+		tip, err := r.refTip(home.root, originRefPrefix+fabriclayout.RecordsBranchName(name))
 		if err != nil {
 			return "", "", "", false, err
 		}
 		if tip == "" {
 			continue
 		}
-		return recordsRoot, name, tip, true, nil
+		return home.root, name, tip, true, nil
 	}
 	return "", "", "", false, nil
 }

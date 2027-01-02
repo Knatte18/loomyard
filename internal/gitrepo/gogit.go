@@ -1,6 +1,6 @@
 // gogit.go opens a checkout's go-git handle and runs reads against it.
 // Handles of one common git directory share one object store in the process,
-// whose bounded object cache and pack index are released when idle or on request.
+// whose bounded object cache, pack index and decoded config are released when idle or on request.
 
 package gitrepo
 
@@ -51,7 +51,7 @@ const lockFileSuffix = ".lock"
 // objectCacheSize bounds the content of the decoded objects an object store keeps between reads.
 const objectCacheSize = 16 * cache.MiByte
 
-// objectCacheIdle is how long an object store goes without an object lookup before it drops its cache and pack index.
+// objectCacheIdle is how long an object store goes without an object lookup before it drops what it holds.
 // It then returns the freed memory to the operating system.
 const objectCacheIdle = 30 * time.Second
 
@@ -125,6 +125,9 @@ func openGoGitWithUnvalidatedBranchConfig(path string) (*git.Repository, error) 
 	// The checkout's own storage reads its refs, config and index; it reads no object, so it gets no cache.
 	storage := filesystem.NewStorage(refsWithoutLockFiles{Filesystem: dotgit.NewRepositoryFilesystem(gitDir, commonDir)}, nil)
 	shared := sharedObjectStore(objectsRoot)
+	// The open reads the config every checkout of the repository shares.
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
 	return git.Open(checkoutStorage{Storage: storage, ObjectStorage: shared.objects, store: shared}, worktree)
 }
 
@@ -213,7 +216,7 @@ type objectStore struct {
 	objects *filesystem.ObjectStorage
 	// cache holds the decoded objects objects keeps between reads.
 	cache *cache.ObjectLRU
-	// idleRelease drops cache and the pack index once objectCacheIdle passes with no read that looked up an object.
+	// idleRelease drops cache, the pack index and config once objectCacheIdle passes with no read that looked up an object.
 	// Such a read sets or resets it, under mu.
 	idleRelease *time.Timer
 	// lastArmed is when, under mu, idleRelease was last set or reset.
@@ -227,6 +230,9 @@ type objectStore struct {
 	// syncErr is what that returned.
 	synced  bool
 	syncErr error
+	// config is the repository config decoded from configContent, under mu, nil before the first decode.
+	config        *config.Config
+	configContent []byte
 }
 
 // objectStores holds the process's object stores by the path of their common git directory.
@@ -260,7 +266,7 @@ func (s *objectStore) armIdleRelease() {
 	s.idleRelease.Reset(objectCacheIdle)
 }
 
-// releaseIdle drops the store's cached objects and pack index.
+// releaseIdle drops the store's cached objects, pack index and decoded config.
 // It then returns the memory the process no longer uses to the operating system.
 func (s *objectStore) releaseIdle() {
 	s.mu.Lock()
@@ -275,15 +281,29 @@ func (s *objectStore) releaseIdle() {
 	debug.FreeOSMemory()
 }
 
-// dropHeld drops the store's cached objects and its pack index, so the next object lookup decodes the index again.
+// dropHeld drops the store's cached objects, its pack index and its decoded config, so the next read decodes them again.
 // The caller holds s.mu.
 func (s *objectStore) dropHeld() {
 	s.cache.Clear()
 	s.objects.Reindex()
 	s.indexed = false
+	s.config, s.configContent = nil, nil
 }
 
-// ReleaseObjectMemory drops the cached objects and pack indexes of every object store the process keeps.
+// decodeConfig returns the config content decodes to, decoded once while the content stays the same.
+// Every checkout of the repository gets the same value, so a caller reads it under s.mu and changes no setting of it.
+func (s *objectStore) decodeConfig(content []byte) (*config.Config, error) {
+	if s.config == nil || !bytes.Equal(content, s.configContent) {
+		decoded, err := decodeConfigWithoutBranchValidation(content)
+		if err != nil {
+			return nil, err
+		}
+		s.config, s.configContent = decoded, content
+	}
+	return s.config, nil
+}
+
+// ReleaseObjectMemory drops the cached objects, pack indexes and decoded configs of every object store the process keeps.
 // It then returns the memory the process no longer uses to the operating system.
 // Call it before a long wait, so the wait holds nothing the process's git reads loaded.
 // The next read of a repository that looks up an object decodes its pack index again.
@@ -391,6 +411,7 @@ func (s checkoutStorage) HashesWithPrefix(prefix []byte) ([]plumbing.Hash, error
 
 // Config reads the repository config, keeping a branch merge setting that names a ref outside refs/heads/.
 // A missing config file reads as an empty config.
+// The caller holds s.store.mu for as long as it reads the config.
 func (s checkoutStorage) Config() (*config.Config, error) {
 	content, err := util.ReadFile(s.Filesystem(), gitConfigFile)
 	if os.IsNotExist(err) {
@@ -399,7 +420,7 @@ func (s checkoutStorage) Config() (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return decodeConfigWithoutBranchValidation(content)
+	return s.store.decodeConfig(content)
 }
 
 // decodeConfigWithoutBranchValidation decodes a repository config without branch validation.
@@ -448,8 +469,8 @@ func decodeConfigWithoutBranchValidation(content []byte) (*config.Config, error)
 // readGoGit runs read once more and returns that result.
 // read runs whole on each attempt,
 // so it must resolve everything it needs from the handle it is given and must not call another Repo method.
-// A read that looks up an object restarts the wait before the cached objects and pack index are dropped;
-// a read of a ref or of the config fills no cache, so it leaves a scheduled release in place.
+// A read that looks up an object restarts the wait before what the store holds is dropped;
+// a read of a ref or of the config looks up no object, so it leaves a scheduled release in place.
 func readGoGit[T any](r *Repo, read func(repo *git.Repository) (T, error)) (T, error) {
 	var zero T
 

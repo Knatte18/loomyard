@@ -386,12 +386,15 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 // It keeps the last listing's view of every other run, so a change of one run does not judge every run again.
 // A failed listing leaves none to build on, and neither does a read that leaves out a run the last listing held:
 // that run has left or failed to read for a moment, and a listing of every run tells which.
+// A tick that lists every run drops the kept readings, and any other may use those its named runs cannot have touched.
 func (d *daemon) listRuns() ([]RunView, error) {
+	d.listingShort = false
 	changes := WatchChanges{All: true}
 	if d.changed != nil {
 		changes = d.changed()
 	}
 	if d.deps.RunsOf == nil || d.probeDue || d.owesAll || !d.listingKept || changes.All {
+		d.kept = keptReadings{}
 		runs, err := d.deps.Runs()
 		d.listingKept = err == nil
 		return runs, err
@@ -402,6 +405,7 @@ func (d *daemon) listRuns() ([]RunView, error) {
 	}
 	slices.Sort(named)
 	named = slices.Compact(named)
+	d.reuseReadings(named)
 	if len(named) == 0 {
 		return slices.Clone(d.listedRuns), nil
 	}
@@ -411,7 +415,10 @@ func (d *daemon) listRuns() ([]RunView, error) {
 		return nil, err
 	}
 	if dropsHeldRun(d.listedRuns, named, fresh) {
-		d.listingKept = false
+		d.listingKept, d.listingShort = false, true
+	}
+	if changesLandings(d.listedRuns, named, fresh) {
+		d.kept.landingsRead = false
 	}
 	return mergeListing(d.listedRuns, named, fresh), nil
 }

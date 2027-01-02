@@ -70,10 +70,10 @@
 //   - Each tick lists the runs whose parent worktree is this dobby's, from the prime's local batten status files.
 //     It never reads the board for this, so a run whose task Land pruned is still driven through its teardown.
 //   - A probe tick reads every run, and so does a tick that owes every run a full pass,
-//     one after a tick that held its scheduling, failed to list, left out a run it had listed
-//     or listed one that does not read or is set aside,
+//     one after a tick that held its scheduling, failed to list, left out a run it had listed or listed one left alone,
 //     and one after a change of `board.json`, the pause records, the hibernate request or the runs directory.
 //     Any other tick reads again only the runs whose status files, batten's or the child's, changed or whose pass exited.
+//     It keeps the last reading of each thing those runs cannot have touched, as keptreadings.go decides.
 //     A change the watch does not see, such as a ref a fetch moved, reaches an unchanged run at the next probe tick.
 //   - A listed run with RunView.Unread set is left alone: it gets no pass, and one notice per episode names its file.
 //     It keeps its state entry and its slot, and the tick goes on with the other runs.
@@ -522,7 +522,7 @@
 //     A file without the marker that holds neither reads as current.
 //     A rewrite cut off before its marker can so be made again.
 //     Every path that checks the key takes the two levels alike and refuses any other value, naming them.
-//   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
+//   - A tick reads Deps.LandNotice for each run it reads again ahead of its Land row; any other keeps its reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
 //   - A run seen past its Land row that dobby remembered ahead of it with `beam.land_notice` on owes one line
 //     through Deps.Notice to the nearest live orch.

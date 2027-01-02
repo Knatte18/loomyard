@@ -40,8 +40,10 @@ type codeTipDeps struct {
 	FastForward func(slug string) error
 }
 
-// hubCodeTipDeps returns the deps over the pairs of the hub of prime.
+// hubCodeTipDeps returns the deps over the pairs of the hub of prime, for the settles of one listing.
+// They open each repository once for the code-tip reads of every run.
 func hubCodeTipDeps(prime *lymcwd.Location) codeTipDeps {
+	handles := fabricengine.NewRepoHandles()
 	pairOf := func(slug string) (*lymcwd.Location, error) {
 		return lymcwd.ResolveWorktree(fabricengine.WorktreePath(prime, slug))
 	}
@@ -56,7 +58,7 @@ func hubCodeTipDeps(prime *lymcwd.Location) codeTipDeps {
 			return detached && marker, err
 		},
 		Read: func(slug string) (fabriclayout.CodeTipReading, error) {
-			return fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), prime, slug)
+			return fabricengine.OriginCodeTip(handles, prime, slug)
 		},
 		Fetch: func(slug string) error {
 			pair, err := pairOf(slug)

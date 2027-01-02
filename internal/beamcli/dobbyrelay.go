@@ -43,9 +43,9 @@ import (
 // The relay signs as the dobby's scoped RELAY program.
 // It mails the nearest live orch up the beam chain from worktree.
 // autonomy gives the level of a run slug, and the empty slug takes the level of the dobby's own worktree.
-// runs lists the runs under the dobby, and record appends the relay's hub events.
+// listed holds the runs under the dobby as its tick listed them, and record appends the relay's hub events.
 // dirs are the dobby's config layers, which set the model and timeout of the relay's answerers.
-func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (*relayengine.Relay, error) {
+func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, listed *tickListing) (*relayengine.Relay, error) {
 	client, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, relayengine.ProgramName)
 	if err != nil {
 		return nil, fmt.Errorf("open the run relay's creel client: %w", err)
@@ -66,7 +66,7 @@ func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dir
 			}
 			return autonomy.reading(slug)
 		},
-		Runs:        lastListedRunSlugs(runs),
+		Runs:        listed.runs,
 		Strands:     creelcli.NewHubDelivery(prime.HubPath, reedengine.Outside{}).Strands,
 		StencilsDir: fabriclayout.StencilsDir(prime.HubPath),
 		Paths:       relayengine.PathsAt(worktree.AnchorPath()),
@@ -176,25 +176,23 @@ func pairRunState(prime *lymcwd.Location) func(slug string) (relayengine.RunStat
 	}
 }
 
-// lastListedRunSlugs returns a lister of the slugs of the runs runs lists.
-// A listing that fails answers the last listing that succeeded, since an empty one would read every run as gone.
-// Until a listing has succeeded it answers the slugs unknown.
-// The lister is not safe for concurrent use.
-func lastListedRunSlugs(runs func() ([]dobbyengine.RunView, error)) func() ([]string, bool) {
-	var last []string
-	listedOnce := false
-	return func() ([]string, bool) {
-		listed, err := runs()
-		if err != nil {
-			return last, listedOnce
-		}
-		last = make([]string, len(listed))
-		for i, run := range listed {
-			last[i] = run.Slug
-		}
-		listedOnce = true
-		return last, true
-	}
+// tickListing holds the slugs of the runs the tick in flight listed.
+// The runs are unknown before the first tick and on a tick that tells no whole listing.
+// A listing that lacks a run would read that run as gone.
+// It is not safe for concurrent use.
+type tickListing struct {
+	slugs []string
+	known bool
+}
+
+// take keeps the listing that input carries, in place of the last tick's.
+func (l *tickListing) take(input dobbyengine.TickInput) {
+	l.slugs, l.known = input.ListedRuns, input.Listed
+}
+
+// runs returns the slugs of the listed runs and reports whether they are known.
+func (l *tickListing) runs() (slugs []string, known bool) {
+	return l.slugs, l.known
 }
 
 // handRunLine returns a post of one line about a run, which relay takes as an item of kind and mails the orch.
@@ -260,16 +258,19 @@ func ownLiveOrchStrand(worktree *lymcwd.Location) func() (string, bool) {
 type dobbyPrograms struct {
 	relay  *relayengine.Relay
 	module *autonomyengine.Module
+	// listed gives the relay the runs of the tick in flight.
+	listed *tickListing
 }
 
 // newDobbyPrograms builds the run relay and the autonomy module of the dobby of geom, whose worktree is worktree,
 // over the hub of prime.
-func newDobbyPrograms(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (dobbyPrograms, error) {
+func newDobbyPrograms(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder) (dobbyPrograms, error) {
 	autonomyClient, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, autonomyengine.ProgramName)
 	if err != nil {
 		return dobbyPrograms{}, fmt.Errorf("open the autonomy module's creel client: %w", err)
 	}
-	relay, err := dobbyRelay(prime, worktree, geom, dirs, autonomy, record, runs)
+	listed := &tickListing{}
+	relay, err := dobbyRelay(prime, worktree, geom, dirs, autonomy, record, listed)
 	if err != nil {
 		return dobbyPrograms{}, err
 	}
@@ -277,12 +278,13 @@ func newDobbyPrograms(prime, worktree *lymcwd.Location, geom dobbyengine.Geometr
 	if err != nil {
 		return dobbyPrograms{}, err
 	}
-	return dobbyPrograms{relay: relay, module: module}, nil
+	return dobbyPrograms{relay: relay, module: module, listed: listed}, nil
 }
 
-// tick runs one tick of the relay.
+// tick runs one tick of the relay over the runs that input lists.
 // A failing step is only logged, once per episode, so it fails no tick of the dobby.
-func (p dobbyPrograms) tick(ctx context.Context) {
+func (p dobbyPrograms) tick(ctx context.Context, input dobbyengine.TickInput) {
+	p.listed.take(input)
 	_ = p.relay.Tick(ctx, time.Now())
 }
 

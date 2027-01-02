@@ -380,7 +380,7 @@ func (d *daemon) hubKeyHoldingEveryStart(read *HubSlots) string {
 		if d.deps.HubSlots == nil {
 			return ""
 		}
-		slots, err := d.deps.HubSlots()
+		slots, err := d.readHubSlots()
 		if err != nil {
 			return ""
 		}

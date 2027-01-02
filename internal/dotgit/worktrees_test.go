@@ -1,5 +1,6 @@
 // worktrees_test.go covers ListWorktrees on hand-laid repositories:
 // entry order, HEAD and ref resolution, locked and prunable entries, the entries git leaves out, and the refusals.
+// On the same repositories it covers the reads of the main worktree's root and of the ref storage.
 
 package dotgit
 
@@ -368,6 +369,16 @@ func TestListWorktrees(t *testing.T) {
 				t.Fatalf("resolve temp dir: %v", err)
 			}
 			start, want := tt.build(t, root)
+
+			// A ref storage that stops the listing stops neither of the two reads that list nothing.
+			if refStorage := tt.wantErrIs == ErrRefStorage; want != nil || refStorage {
+				if files, err := RefsAreFiles(start); files == refStorage || err != nil {
+					t.Errorf("RefsAreFiles(%s) = %t, %v; want %t, nil", start, files, err, !refStorage)
+				}
+				if path, err := MainWorktreePath(start); path != filepath.Join(root, "repo") || err != nil {
+					t.Errorf("MainWorktreePath(%s) = %q, %v; want %q, nil", start, path, err, filepath.Join(root, "repo"))
+				}
+			}
 
 			got, err := ListWorktrees(start)
 			switch {

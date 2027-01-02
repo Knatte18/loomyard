@@ -46,22 +46,15 @@ const asciiSpace = " \t\n\v\f\r"
 // A linked worktree whose `gitdir` file is missing, unreadable or empty is left out, as git leaves it out.
 // A repository whose refs are not files is ErrRefStorage, so a caller can ask git instead.
 func ListWorktrees(dir string) ([]Worktree, error) {
-	if err := requireDir(dir); err != nil {
-		return nil, fmt.Errorf("dotgit: list worktrees from %s: %w", dir, err)
-	}
-	commonDir, err := findCommonDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	config, err := readRepositoryConfig(commonDir)
+	commonDir, config, err := findRepositoryConfig(dir)
 	if err != nil {
 		return nil, err
 	}
 	switch {
-	case config.refStorage != "" && config.refStorage != "files":
+	case !config.refsAreFiles():
 		return nil, fmt.Errorf("%w: %s uses %q", ErrRefStorage, commonDir, config.refStorage)
 	case config.bare:
-		return nil, fmt.Errorf("dotgit: %s: bare repositories are not supported", commonDir)
+		return nil, bareError(commonDir)
 	}
 
 	refs := &refReader{commonDir: commonDir, zero: config.zeroSHA()}
@@ -77,6 +70,46 @@ func ListWorktrees(dir string) ([]Worktree, error) {
 	return append([]Worktree{main}, linked...), nil
 }
 
+// RefsAreFiles reports whether the repository holding dir keeps its refs as files, which this package can read.
+// dir must be absolute and may be any directory inside a worktree.
+// The answer costs the same however many worktrees the repository has.
+func RefsAreFiles(dir string) (bool, error) {
+	_, config, err := findRepositoryConfig(dir)
+	return err == nil && config.refsAreFiles(), err
+}
+
+// MainWorktreePath returns the root of the main worktree of the repository holding dir, resolved through symlinks.
+// dir must be absolute and may be any directory inside a worktree.
+// The repository may keep its refs in any storage, but may not be bare.
+// The answer costs the same however many worktrees the repository has.
+func MainWorktreePath(dir string) (string, error) {
+	commonDir, config, err := findRepositoryConfig(dir)
+	if err != nil {
+		return "", err
+	}
+	if config.bare {
+		return "", bareError(commonDir)
+	}
+	return mainWorktreePath(commonDir)
+}
+
+// findRepositoryConfig returns the common dir of the repository holding dir and the settings of its config file.
+func findRepositoryConfig(dir string) (commonDir string, config repositoryConfig, err error) {
+	if err := requireDir(dir); err != nil {
+		return "", repositoryConfig{}, fmt.Errorf("dotgit: find the repository of %s: %w", dir, err)
+	}
+	if commonDir, err = findCommonDir(dir); err != nil {
+		return "", repositoryConfig{}, err
+	}
+	config, err = readRepositoryConfig(commonDir)
+	return commonDir, config, err
+}
+
+// bareError returns the refusal of the bare repository at commonDir.
+func bareError(commonDir string) error {
+	return fmt.Errorf("dotgit: %s: bare repositories are not supported", commonDir)
+}
+
 // findCommonDir returns the common dir of the repository holding dir.
 // dir is that common dir itself when it is a repository's git dir, as a bare repository's directory is.
 func findCommonDir(dir string) (string, error) {
@@ -90,17 +123,26 @@ func findCommonDir(dir string) (string, error) {
 	return g.CommonDir, nil
 }
 
-// readMainWorktree reads the main worktree: the common dir resolved through symlinks, less its `.git`.
-func readMainWorktree(commonDir string, refs *refReader) (Worktree, error) {
+// mainWorktreePath returns the main worktree's root: the common dir resolved through symlinks, less its `.git`.
+func mainWorktreePath(commonDir string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(commonDir)
 	if err != nil {
-		return Worktree{}, fmt.Errorf("dotgit: resolve %s: %w", commonDir, err)
+		return "", fmt.Errorf("dotgit: resolve %s: %w", commonDir, err)
+	}
+	return stripDotGit(resolved), nil
+}
+
+// readMainWorktree reads the main worktree of the repository whose common dir is commonDir.
+func readMainWorktree(commonDir string, refs *refReader) (Worktree, error) {
+	path, err := mainWorktreePath(commonDir)
+	if err != nil {
+		return Worktree{}, err
 	}
 	head, branch, err := refs.readHead(commonDir)
 	if err != nil {
 		return Worktree{}, err
 	}
-	return Worktree{Path: stripDotGit(resolved), Head: head, Branch: branch}, nil
+	return Worktree{Path: path, Head: head, Branch: branch}, nil
 }
 
 // readLinkedWorktrees reads each linked worktree from its admin entry under the common dir's `worktrees`, unsorted.
@@ -322,6 +364,11 @@ type repositoryConfig struct {
 	ignoreCase   bool
 	refStorage   string
 	objectFormat string
+}
+
+// refsAreFiles reports whether the repository keeps its refs as files, as one that names no storage does.
+func (c repositoryConfig) refsAreFiles() bool {
+	return c.refStorage == "" || c.refStorage == "files"
 }
 
 // zeroSHA returns the all-zero commit of the repository's object format.

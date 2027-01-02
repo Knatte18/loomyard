@@ -5,6 +5,7 @@ package dobbyengine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -267,6 +268,11 @@ func TestDrivePasses_ReadsAgainOnlyTheRunsThatChanged(t *testing.T) {
 		t.Parallel()
 		h := newNarrowedHarness(t, haltedRun("a", "Plan"), haltedRun("b", "Plan"))
 		h.tick(true)
+		var whole []bool
+		h.d.deps.Tick = func(_ context.Context, in TickInput) (bool, error) {
+			whole = append(whole, in.Listed)
+			return false, nil
+		}
 
 		h.d.deps.RunsOf = func([]string) ([]RunView, error) { return nil, nil }
 		h.moveEveryRun("Land")
@@ -279,6 +285,9 @@ func TestDrivePasses_ReadsAgainOnlyTheRunsThatChanged(t *testing.T) {
 		h.tick(false)
 		if got, want := h.producers(), map[string]string{"a": "Land", "b": "Land"}; !maps.Equal(got, want) {
 			t.Errorf("listed producers after the next tick = %v; want %v", got, want)
+		}
+		if want := []bool{false, true}; !slices.Equal(whole, want) {
+			t.Errorf("ticks told as a whole listing = %v; want %v", whole, want)
 		}
 	})
 
@@ -295,6 +304,52 @@ func TestDrivePasses_ReadsAgainOnlyTheRunsThatChanged(t *testing.T) {
 			t.Errorf("listed producers = %v; want %v", got, want)
 		}
 	})
+
+	// A tick makes reads for the runs that changed and none for how many there are.
+	crowded := newNarrowedHarness(t)
+	for i := range 20 {
+		crowded.fake.runs = append(crowded.fake.runs, haltedRun(fmt.Sprintf("run-%d", i), "Plan"))
+	}
+	reads := crowded.countReads()
+	ticks := []struct {
+		name    string
+		probe   bool
+		changes WatchChanges
+		// lands moves run-0 past its Land row ahead of the tick.
+		lands bool
+		want  map[string]int
+	}{
+		{"a probe tick", true, WatchChanges{}, false, map[string]int{
+			"runs": 20, "watch levels": 20, "land notices": 20, "landings": 1, "machine landings": 1, "notes": 1,
+			"foreign waits": 1, "hub slots": 1,
+		}},
+		{"a tick in which nothing changed", false, WatchChanges{}, false, map[string]int{}},
+		{"a tick in which one run changed", false, WatchChanges{Slugs: []string{"run-0"}}, false, map[string]int{
+			"runs": 1, "watch levels": 1, "land notices": 1, "hub slots": 1,
+		}},
+		// RunsOf returns no run of another worktree, which the watch still names.
+		{"a tick in which another worktree's run changed", false, WatchChanges{Slugs: []string{"elsewhere"}}, false, map[string]int{
+			"runs": 0, "hub slots": 1,
+		}},
+		{"a tick in which one run landed", false, WatchChanges{Slugs: []string{"run-0"}}, true, map[string]int{
+			"runs": 1, "landings": 1, "machine landings": 1, "hub slots": 1,
+		}},
+	}
+	// Each tick starts from the readings of the one before it.
+	for _, tt := range ticks {
+		if tt.lands {
+			crowded.fake.runs[0].PastLand, crowded.fake.runs[0].Landed = true, true
+		}
+		clear(reads)
+		crowded.changes = tt.changes
+		crowded.tick(tt.probe)
+		if !maps.Equal(reads, tt.want) {
+			t.Errorf("reads of %s over 20 runs = %v; want %v", tt.name, reads, tt.want)
+		}
+	}
+	if len(crowded.d.listedRuns) != 20 {
+		t.Errorf("runs listed after the ticks = %d; want all 20", len(crowded.d.listedRuns))
+	}
 
 	// Each row leaves a tick owing a listing of every run, and a change naming one run follows it.
 	fullReads := []struct {

@@ -2807,6 +2807,45 @@ func newNarrowedHarness(t *testing.T, runs ...RunView) *narrowedHarness {
 	return h
 }
 
+// countReads wires every engine seam a tick reads beside the board's entries.
+// It returns the live count of each by name.
+// It counts the calls of the seams, not the file reads behind them, and a listing counts one for each run it returns.
+// The board gets one released task, which a full hub holds.
+func (h *narrowedHarness) countReads() map[string]int {
+	reads := map[string]int{}
+	h.fake.maxRuns = 100
+	h.fake.tasks = append(h.fake.tasks, readyTask("waiting"))
+	h.d.deps.HubSlots = func() (HubSlots, error) { reads["hub slots"]++; return HubSlots{MaxRuns: 1}, nil }
+	// The triage reads wired below look for agent records, which need paths of their own.
+	records := filepath.Dir(h.d.geom.StatePath)
+	h.d.geom.TriageRecord, h.d.geom.IntakeRecord = filepath.Join(records, "triage.json"), filepath.Join(records, "intake.json")
+	listAll, listNamed := h.d.deps.Runs, h.d.deps.RunsOf
+	h.d.deps.Runs = func() ([]RunView, error) {
+		runs, err := listAll()
+		reads["runs"] += len(runs)
+		return runs, err
+	}
+	h.d.deps.RunsOf = func(slugs []string) ([]RunView, error) {
+		runs, err := listNamed(slugs)
+		reads["runs"] += len(runs)
+		return runs, err
+	}
+	h.d.deps.Landings = func() ([]string, error) { reads["landings"]++; return nil, nil }
+	h.d.deps.MachineLandings = func() ([]string, error) { reads["machine landings"]++; return nil, nil }
+	h.d.deps.ForeignWaits = func() ([]ForeignWait, error) { reads["foreign waits"]++; return nil, nil }
+	h.d.deps.LandNotice = func(string) (bool, error) { reads["land notices"]++; return false, nil }
+	h.d.deps.RunWatch = RunWatchDeps{
+		Level: func(string) (string, error) { reads["watch levels"]++; return RunWatchOff, nil },
+		Post:  func(context.Context, string, string) (bool, error) { return true, nil },
+	}
+	h.d.deps.Triage = TriageDeps{
+		Notes: func() ([]NoteView, error) { reads["notes"]++; return nil, nil },
+		Level: func() (AutonomyLevel, error) { return AutonomyOff, nil },
+		Post:  func(context.Context, string, AutonomyLevel) error { return nil },
+	}
+	return reads
+}
+
 // producers returns the producer of each run the last tick listed, by slug.
 func (h *narrowedHarness) producers() map[string]string {
 	listed := map[string]string{}

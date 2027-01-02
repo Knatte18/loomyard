@@ -320,8 +320,8 @@ func checkedOutBranch(repo *gitrepo.Repo, dir, role string) (string, error) {
 // refStorageIsNotFiles reports whether the repository at dir keeps refs in a storage that cannot be parsed in-process.
 // Any other failure to read the repository reports false.
 func refStorageIsNotFiles(dir string) bool {
-	_, err := dotgit.ListWorktrees(dir)
-	return errors.Is(err, dotgit.ErrRefStorage)
+	files, err := dotgit.RefsAreFiles(dir)
+	return err == nil && !files
 }
 
 // remoteBranchNames lists, sorted, the short names of the remote-tracking branches of remote in the repository at dir.

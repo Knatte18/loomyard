@@ -84,6 +84,10 @@ func branchChangedPaths(location, peer *lymcwd.Location, slug string) []string {
 // It returns none when peer holds no plan that parses or the hub's gate config does not read.
 // The repository root is left out: a target there names no path another path could lie under.
 func planTargetPaths(peer *lymcwd.Location, slug string) (paths []string, complete bool) {
+	// The gate config costs far more to load than this look, and most runs have no plan to read with it.
+	if _, err := os.Stat(planparser.PlanOverview(peer.AnchorPath())); errors.Is(err, fs.ErrNotExist) {
+		return nil, false
+	}
 	planDefault, err := hubgeom.PlanDefault(peer)
 	if err != nil {
 		warnRunPathsUnread(slug, "the hub's gate config", err)

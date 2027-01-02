@@ -305,7 +305,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		}
 		if !pastMaxRuns && d.deps.HubSlots != nil {
 			if hub == nil {
-				read, err := d.deps.HubSlots()
+				read, err := d.readHubSlots()
 				if err != nil {
 					d.hubRead.Fail("dobbyengine: the runs in flight across the hub are unreadable; the dobby starts no task", "worktree", d.geom.WorktreeName, "error", err)
 					break

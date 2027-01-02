@@ -421,20 +421,16 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	}
 	// The dobby's own catch-up carries no network gate.
 	// It must reach origin under a hibernate's own pause, so no pause may hold it.
-	catchUp := battencli.HubCatchUp(context.Background(), prime, func() ([]string, error) { return battencli.DobbyPairSlugs(prime, geom, parents) })
+	catchUp := battencli.HubCatchUp(context.Background(), prime, func() ([]string, error) {
+		parents.ForgetChangedOrigins()
+		return battencli.DobbyPairSlugs(prime, geom, parents)
+	})
 	underHold := orchcli.UnderOwnHold(prime)
 	settings := &tickBoard{prime: prime, boardDir: boardDir}
 	notifyOrch := scopedOrchNotice(worktree, geom.Slug)
 	autonomy := &runAutonomyLevels{worktree: worktree, tick: settings, post: notifyOrch}
 	recordEvents := dobbyEventRecorder(geom.HubRoot, boardDir, geom.Slug)
-	listRuns := func() ([]dobbyengine.RunView, error) {
-		runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
-		for _, run := range runs {
-			autonomy.readLevelInTick(run.Slug)
-		}
-		return runs, err
-	}
-	programs, err := newDobbyPrograms(prime, worktree, geom, dirs, autonomy, recordEvents, listRuns)
+	programs, err := newDobbyPrograms(prime, worktree, geom, dirs, autonomy, recordEvents)
 	if err != nil {
 		return dobbyengine.Deps{}, err
 	}
@@ -479,8 +475,16 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return syncBoltHoldEntries(prime, pause.RecordPath, boardDir, scope, held)
 		},
 		EndSubject: func() error { return pairteardown.EndSubjectProcesses(prime, subjectOwner(geom), true) },
-		Runs:       listRuns,
+		Runs: func() ([]dobbyengine.RunView, error) {
+			parents.ForgetChangedOrigins()
+			runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
+			for _, run := range runs {
+				autonomy.readLevelInTick(run.Slug)
+			}
+			return runs, err
+		},
 		RunsOf: func(slugs []string) ([]dobbyengine.RunView, error) {
+			parents.ForgetChangedOriginsOf(slugs)
 			runs, err := battencli.DobbyRunsOf(prime, geom, parents, pause.RecordPath, startPusher, slugs)
 			for _, run := range runs {
 				autonomy.readLevelInTick(run.Slug)
@@ -575,8 +579,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	}
 	programs.wireOperatorSteps(&deps)
 	deps.Triage.Post, deps.Module = handLeveledLine(programs.relay, relayengine.KindTriage, ownLiveOrchStrand(worktree)), programs.moduleDeps()
-	deps.Tick = func(ctx context.Context, _ dobbyengine.TickInput) (bool, error) {
-		programs.tick(ctx)
+	deps.Tick = func(ctx context.Context, input dobbyengine.TickInput) (bool, error) {
+		programs.tick(ctx, input)
 		return false, nil
 	}
 	if geom.Slug == "" {

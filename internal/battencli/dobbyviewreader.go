@@ -141,6 +141,7 @@ type dobbyBoardRead struct {
 
 // readBoard reads the dobby's config, its board and the runs of the hub's other dobbies.
 func (r *DobbyViewReader) readBoard() (dobbyBoardRead, error) {
+	r.parents.ForgetChangedOrigins()
 	cfg, err := dobbyengine.LoadConfig(r.dirs)
 	if err != nil {
 		return dobbyBoardRead{}, fmt.Errorf("load beam.yaml: %w", err)
@@ -207,6 +208,7 @@ func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyeng
 		}
 		return listed, &listing, nil
 	}
+	r.parents.ForgetChangedOrigins()
 	runs, err := readDobbyRuns(r.prime, r.geom, r.parents, r.pauseRecord)
 	return runs, nil, err
 }

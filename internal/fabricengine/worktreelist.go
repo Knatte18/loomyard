@@ -104,20 +104,13 @@ func OpenParent(l *lymcwd.Location, parentBranch string) (*Fabric, error) {
 }
 
 // PrimeName returns the base name of l's main worktree.
-// It reads the worktree list on every call.
+// It reads the repository on every call.
 func PrimeName(l *lymcwd.Location) (string, error) {
-	entries, err := List(l.AnchorPath())
+	prime, err := dotgit.MainWorktreePath(l.AnchorPath())
 	if err != nil {
 		return "", fmt.Errorf("resolve main worktree: %w", err)
 	}
-	for _, entry := range entries {
-		if entry.Main {
-			// Git may emit forward slashes.
-			prime := filepath.FromSlash(entry.Path)
-			return filepath.Base(filepath.Clean(prime)), nil
-		}
-	}
-	return "", fmt.Errorf("no main worktree found in %q", l.AnchorPath())
+	return filepath.Base(prime), nil
 }
 
 // IsPrimeWorktree reports whether l is the hub's prime worktree.

@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
 // fieldRead reads one field into snapshot.
@@ -110,15 +111,45 @@ func openCheckout(network context.Context, dir string) *gitrepo.Repo {
 // RepoHandles holds one repository handle per directory for a caller that makes many reads at one moment,
 // so that each repository's objects are opened and indexed once for all of the reads.
 // A handle kept across reads never answers a stale ref.
+// The fabric config of each prime, and where its records repository stands, are read once for all of the reads too,
+// so a change to either shows only in a new set.
 // It is safe for concurrent use.
 type RepoHandles struct {
 	mu    sync.Mutex
 	repos map[string]*gitrepo.Repo
+	homes map[string]recordsHome
+}
+
+// recordsHome is a prime's fabric config together with the root of its records repository.
+type recordsHome struct {
+	config Config
+	root   string
 }
 
 // NewRepoHandles returns an empty set of handles.
 func NewRepoHandles() *RepoHandles {
-	return &RepoHandles{repos: map[string]*gitrepo.Repo{}}
+	return &RepoHandles{repos: map[string]*gitrepo.Repo{}, homes: map[string]recordsHome{}}
+}
+
+// recordsHome returns the records home of prime, the same one for every call with that prime.
+func (h *RepoHandles) recordsHome(prime *lymcwd.Location) (recordsHome, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	home, held := h.homes[prime.AnchorPath()]
+	if held {
+		return home, nil
+	}
+	config, err := LoadConfig(ConfigDirs(prime))
+	if err != nil {
+		return recordsHome{}, err
+	}
+	root, err := RecordsRepoRoot(prime)
+	if err != nil {
+		return recordsHome{}, fmt.Errorf("resolve the records repository: %w", err)
+	}
+	home = recordsHome{config: config, root: root}
+	h.homes[prime.AnchorPath()] = home
+	return home, nil
 }
 
 // repo returns the handle of the repository at dir, the same one for every call with that dir.
@@ -319,16 +350,12 @@ func (r *snapshotReader) filesRefStorage(dir string) (bool, error) {
 	if files, read := r.fileRefs[dir]; read {
 		return files, nil
 	}
-	_, err := dotgit.ListWorktrees(dir)
-	switch {
-	case errors.Is(err, dotgit.ErrRefStorage):
-		r.fileRefs[dir] = false
-	case err != nil:
+	files, err := dotgit.RefsAreFiles(dir)
+	if err != nil {
 		return false, fmt.Errorf("read the ref storage of %q: %w", dir, err)
-	default:
-		r.fileRefs[dir] = true
 	}
-	return r.fileRefs[dir], nil
+	r.fileRefs[dir] = files
+	return files, nil
 }
 
 // refTip returns the object the full ref name ref names in the repository at dir, empty when the ref does not exist.

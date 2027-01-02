@@ -175,7 +175,7 @@ func (d *daemon) watchLevel(run RunView, last string) string {
 	if run.PastLand && last != "" {
 		return last
 	}
-	level, err := d.deps.RunWatch.Level(run.Slug)
+	level, err := d.readWatchLevel(run.Slug)
 	if err != nil {
 		d.watchLevelReads.Fail(run.Slug, "dobbyengine: the run's "+keyName(RunWatchKey)+" does not read; it keeps its last level", "slug", run.Slug, "error", err)
 		return last

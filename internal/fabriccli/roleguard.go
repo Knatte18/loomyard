@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/darnengine"
-	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -167,10 +166,6 @@ func benchPairAdmitted(task *lymcwd.Location, benchSlug string) (bool, error) {
 		return false, nil
 	}
 	prime, err := hubgeom.PrimeWithoutGit(task)
-	// A repository whose refs are not files can only be listed by git itself.
-	if errors.Is(err, dotgit.ErrRefStorage) {
-		prime, err = primeThroughGit(task)
-	}
 	if err != nil {
 		return false, err
 	}
@@ -182,15 +177,6 @@ func benchPairAdmitted(task *lymcwd.Location, benchSlug string) (bool, error) {
 		return false, fmt.Errorf("read the batten run directory of %s: %w", benchSlug, err)
 	}
 	return true, nil
-}
-
-// primeThroughGit returns the location of the hub's prime worktree.
-func primeThroughGit(location *lymcwd.Location) (*lymcwd.Location, error) {
-	name, err := fabricengine.PrimeName(location)
-	if err != nil {
-		return nil, err
-	}
-	return lymcwd.ResolveWorktree(fabricengine.WorktreePath(location, name))
 }
 
 // benchPairVerbs are the verbs a darn writer may run on a bench pair of its own task.

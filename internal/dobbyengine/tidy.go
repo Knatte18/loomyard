@@ -161,17 +161,11 @@ func (d *daemon) countLandings(now time.Time) error {
 	if d.deps.Landings == nil {
 		return nil
 	}
-	landed, err := d.deps.Landings()
+	landed, machineLanded, err := d.readLandings()
 	if err != nil {
-		return fmt.Errorf("read the landings: %w", err)
+		return err
 	}
 	d.landed = landed
-	var machineLanded []string
-	if d.deps.MachineLandings != nil {
-		if machineLanded, err = d.deps.MachineLandings(); err != nil {
-			return fmt.Errorf("read the machine's landings: %w", err)
-		}
-	}
 	return UpdateState(d.geom.StatePath, func(s *State) error {
 		if s.CountedLandings == nil {
 			s.CountedLandings = map[string]bool{}

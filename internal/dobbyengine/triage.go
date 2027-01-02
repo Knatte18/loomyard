@@ -361,7 +361,7 @@ func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, err
 	if err != nil {
 		return TriageTick{}, fmt.Errorf("load beam.yaml: %w", err)
 	}
-	board, err := d.deps.Triage.Notes()
+	board, err := d.readNotes()
 	if err != nil {
 		return TriageTick{}, fmt.Errorf("read the board's notes: %w", err)
 	}

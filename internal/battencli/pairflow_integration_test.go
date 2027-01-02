@@ -367,7 +367,7 @@ func taskPairStepMarkWatched(t *testing.T, h *hubforge.Hub) {
 	if err := fabricengine.WriteOrigin(fabricengine.NewMutations(""), h.Location, slug, underBeam); err != nil {
 		t.Fatalf("write origin: %v", err)
 	}
-	parents.ForgetBoardAnswers()
+	parents.ForgetChangedOrigins()
 	if got, err := parents.Of(slug); err != nil || got != "another-beam" {
 		t.Errorf("Of(%q) once the pair was made again under a beam = %q, %v; want another-beam, nil", slug, got, err)
 	}
@@ -375,7 +375,7 @@ func taskPairStepMarkWatched(t *testing.T, h *hubforge.Hub) {
 	if err := os.Remove(fabricengine.OriginRecordPathFor(h.Location, slug)); err != nil {
 		t.Fatalf("remove origin: %v", err)
 	}
-	parents.ForgetBoardAnswers()
+	parents.ForgetChangedOrigins()
 	if got, err := parents.Of(slug); err != nil || got != "" {
 		t.Errorf(`Of(%q) once the pair's origin record was gone = %q, %v; want "", nil`, slug, got, err)
 	}

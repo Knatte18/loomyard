@@ -35,6 +35,12 @@ var ErrDobbyRunning = errors.New("dobby: another dobby holds this worktree's loc
 type TickInput struct {
 	// Now is the tick's wall time.
 	Now time.Time
+	// Listed reports whether ListedRuns names every run the dobby has.
+	// It is false for a tick that did not schedule, and for one whose listing left out a run the last one held.
+	Listed bool
+	// ListedRuns holds the slugs of the listed runs, those that do not read or are set aside included.
+	// It is empty while Listed is false.
+	ListedRuns []string
 }
 
 // WatchChanges is what the file watch saw change since it was last asked.
@@ -294,6 +300,10 @@ type daemon struct {
 	// listingKept reports whether listedRuns holds the listing of the last tick, which then scheduled,
 	// so the next tick may read again only the runs that changed.
 	listingKept bool
+	// listingShort reports whether the tick's listing left out a run the last one held, so it may not be whole.
+	listingShort bool
+	// kept holds the other readings made since every run was last listed.
+	kept keptReadings
 	// writtenListing is the listing the listing record last received, and listingWritten whether that write succeeded.
 	writtenListing []RunView
 	listingWritten bool
@@ -663,7 +673,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	}
 	scheduling := moving == "" && !d.adoptHolds && !catchingUp
 	if !scheduling {
-		d.listingKept = false
+		d.listingKept, d.kept = false, keptReadings{}
 		d.collectHeldExits(ctx, now, moving)
 	}
 	settled := d.settleActionStep(ctx, now, moving)
@@ -737,7 +747,13 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	}
 	d.inFlight = d.busy
 	if d.deps.Tick != nil {
-		hookInFlight, err := d.deps.Tick(ctx, TickInput{Now: now})
+		input := TickInput{Now: now, Listed: scheduling && !d.listingShort}
+		if input.Listed {
+			for _, run := range slices.Concat(d.listedRuns, d.unreadRuns) {
+				input.ListedRuns = append(input.ListedRuns, run.Slug)
+			}
+		}
+		hookInFlight, err := d.deps.Tick(ctx, input)
 		d.inFlight = d.inFlight || hookInFlight
 		if err != nil {
 			return err

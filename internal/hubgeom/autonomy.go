@@ -170,11 +170,11 @@ func warnOfCellFailures(name string, reading stopclass.Reading) {
 // It starts no process, not even git.
 // location is any worktree of the hub.
 func PrimeWithoutGit(location *lymcwd.Location) (*lymcwd.Location, error) {
-	worktrees, err := dotgit.ListWorktrees(location.WorktreePath())
+	path, err := dotgit.MainWorktreePath(location.WorktreePath())
 	if err != nil {
-		return nil, fmt.Errorf("hubgeom: list the worktrees of the hub: %w", err)
+		return nil, fmt.Errorf("hubgeom: find the main worktree of the hub: %w", err)
 	}
-	prime, err := lymcwd.ResolveWorktree(worktrees[0].Path)
+	prime, err := lymcwd.ResolveWorktree(path)
 	if err != nil {
 		return nil, fmt.Errorf("hubgeom: resolve the prime worktree: %w", err)
 	}

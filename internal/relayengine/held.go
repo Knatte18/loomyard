@@ -293,13 +293,13 @@ func (m *Relay) pruneHeld() error {
 	if m.deps.Runs == nil {
 		return nil
 	}
-	runs, known := m.deps.Runs()
-	if !known {
-		return nil
-	}
 	record, err := m.readRecord()
 	if err != nil || len(record.Held) == 0 {
 		return err
+	}
+	runs, known := m.deps.Runs()
+	if !known {
+		return nil
 	}
 	return m.updateRecord(func(record *relayRecord) {
 		maps.DeleteFunc(record.Held, func(_ string, halt heldHalt) bool { return !slices.Contains(runs, halt.Slug) })

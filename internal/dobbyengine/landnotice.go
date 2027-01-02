@@ -93,7 +93,7 @@ func (d *daemon) readLandNoticeRequests(runs []RunView, unread map[string]bool) 
 			requests[run.Slug] = false
 			continue
 		}
-		on, err := d.deps.LandNotice(run.Slug)
+		on, err := d.readLandNotice(run.Slug)
 		if err != nil {
 			d.landNoticeLookup.Fail(run.Slug, "dobbyengine: the run's "+keyName(LandNoticeKey)+" does not read; it keeps its last reading and is read again", "slug", run.Slug, "error", err)
 			continue
