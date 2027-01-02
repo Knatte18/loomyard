@@ -580,6 +580,8 @@
 //     A derived state of halted counts as the child's halt, so a stop whose child does not read is held too.
 //     Only a stop the child's halt alone makes is asked about:
 //     one that batten's state, a paused, cancelling or cancelled run or a died wait also makes is told.
+//   - A run stopped by nothing but a pause an agent asked for, an orch's or a trial's, owes no line;
+//     the dobby log carries it.
 //   - A run listed Waiting, whose live driver waits out a network failure, keeps its last reading and owes no line.
 //   - So does a batten stop while batten's driver lock is held and no pause or cancel covers the run:
 //     the live driver re-steps or judges it, and lets go of the run only once it hands the stop back.
@@ -625,6 +627,7 @@
 //     While a tidy agent is in flight nothing is counted.
 //   - At every `beam.board_tidy_every` landings, 0 meaning never, dobby spawns the board-tidy agent unless one is in flight.
 //     The agent's one output is the report `.lym/beam/tidy/<UTC timestamp>.md`, which dobby posts to the nearest live orch.
+//     A report that lists no removal and nothing for the orch is only logged.
 //     Past `beam.board_tidy_timeout_min` dobby ends the agent and posts a no-report line.
 //     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
 //   - A tidy step that fails is logged once per episode and holds no other step of the tick.
@@ -804,6 +807,17 @@
 //     which keeps when failures of its reason began.
 //     A wait on origin posts no notice of its own;
 //     the prime's push summary reports every live dobby's wait on origin past its threshold.
+//     A refused registration needs a step, so it posts its notice at once.
+//     Any other failure is retried by itself, so it posts one notice only once it has lasted 15 minutes.
+//
+// The farm threads:
+//
+//   - Only the dobby wired with Deps.FarmThreads, the prime's, reads it, at most once a minute on a scheduling tick.
+//     A farm whose newest named thread count differs from the one State.FarmThreads holds gets one line,
+//     with the farm's name and both counts; the first count read of a farm is only held.
+//   - The line goes to Slack while the operator is away and the orch's slack button is on,
+//     and to the orch through Deps.Notice otherwise.
+//     A line that does not go out leaves the held count, so a later check sends it.
 //
 // The push summary:
 //

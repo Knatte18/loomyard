@@ -203,13 +203,12 @@ func TestRun_CatchUp(t *testing.T) {
 		}
 	})
 
-	t.Run("any other failure records failed with its detail, posts one notice and a later success clears the wait", func(t *testing.T) {
+	t.Run("any other failure posts one notice only once it has lasted 15 minutes, and a later success clears the wait", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, runningRun("r1"))
-		pulls := 0
+		failing := true
 		h.d.deps.CatchUp = fakeCatchUpDeps(func() error {
-			pulls++
-			if pulls <= 2 {
+			if failing {
 				return errors.New("the board diverged")
 			}
 			return nil
@@ -223,11 +222,19 @@ func TestRun_CatchUp(t *testing.T) {
 		if wait == nil || wait.Reason != CatchUpWaitFailed || !strings.Contains(wait.Detail, "the board diverged") {
 			t.Errorf("recorded wait = %+v; want the failed wait with its detail", wait)
 		}
-		if len(h.fake.spawned) != 0 || len(h.fake.notices) != 1 || !strings.Contains(h.fake.notices[0], "the board diverged") {
-			t.Errorf("passes, notices = %d, %q; want no pass and one notice naming the detail", len(h.fake.spawned), h.fake.notices)
+		if len(h.fake.spawned) != 0 || len(h.fake.notices) != 0 {
+			t.Errorf("passes, notices = %d, %q; want neither while the failure is young", len(h.fake.spawned), h.fake.notices)
 		}
 
-		h.tick(false)
+		h.tickAfter(15 * time.Minute)
+		h.tickAfter(time.Minute)
+
+		if len(h.fake.notices) != 1 || !strings.Contains(h.fake.notices[0], "the board diverged") {
+			t.Errorf("notices = %q; want one naming the detail", h.fake.notices)
+		}
+
+		failing = false
+		h.tickAfter(time.Minute)
 
 		if h.stateRecord().CatchUp != nil {
 			t.Errorf("recorded wait after the success = %+v; want it cleared", h.stateRecord().CatchUp)

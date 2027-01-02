@@ -74,6 +74,8 @@ type ChildReading struct {
 	State           string
 	CurrentProducer string
 	Error           string
+	// PauseAsked reports whether the child is paused at an agent's request.
+	PauseAsked bool
 	// HistoryLen is the child's history length; NewestHistory is its newest entry's time, zero when unparsable or absent.
 	// LastRepeats is the folded repeats of its newest entry, zero for an empty history.
 	HistoryLen    int

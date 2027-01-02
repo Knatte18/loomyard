@@ -252,7 +252,8 @@ func (d *daemon) describedBeamOf(slug string, driven []string) (beam string, des
 
 // tidyStep spawns the board-tidy agent at every beam.board_tidy_every landings unless one is in flight.
 // It also settles the agent in flight.
-// A report the agent wrote is posted to the nearest live orch by path and ends the agent;
+// A report the agent wrote ends the agent and is posted to the nearest live orch by path.
+// A report that asks nothing of anyone is only logged.
 // an agent past beam.board_tidy_timeout_min is ended, and its slugs carry to the next tidy.
 // An agent in flight keeps the loop out of its idle backoff.
 func (d *daemon) tidyStep(ctx context.Context, now time.Time) error {
@@ -342,12 +343,21 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 	tidy := current.Tidy
 	landings := len(current.LandedSinceTidy)
 	if _, statErr := os.Stat(tidy.ReportPath); statErr == nil {
-		line := fmt.Sprintf("board tidy after %d landings: report %s; put each removal or scope change the report lists to the operator", landings, tidy.ReportPath)
-		handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: fmt.Sprintf("board tidy after %d landings: report %s", landings, tidy.ReportPath), ReportPath: tidy.ReportPath}
-		if err := d.postTidyLine(ctx, line, handed); err != nil {
-			return false, fmt.Errorf("post the board-tidy report: %w", err)
+		silent, err := autonomyengine.ReportAsksNothing(tidy.ReportPath)
+		if err != nil {
+			return false, fmt.Errorf("read the board-tidy report: %w", err)
 		}
-		d.logLine(now, "board tidy report "+tidy.ReportPath)
+		logged := "board tidy report " + tidy.ReportPath
+		if silent {
+			logged += " asks nothing, not sent"
+		} else {
+			line := fmt.Sprintf("board tidy after %d landings: report %s; put each removal or scope change the report lists to the operator", landings, tidy.ReportPath)
+			handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: fmt.Sprintf("board tidy after %d landings: report %s", landings, tidy.ReportPath), ReportPath: tidy.ReportPath}
+			if err := d.postTidyLine(ctx, line, handed); err != nil {
+				return false, fmt.Errorf("post the board-tidy report: %w", err)
+			}
+		}
+		d.logLine(now, logged)
 		d.stopTidyStrand(tidy.StrandGUID)
 		return false, UpdateState(d.geom.StatePath, func(s *State) error {
 			s.Tidy, s.LandedSinceTidy = nil, nil

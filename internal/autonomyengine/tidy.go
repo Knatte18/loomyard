@@ -21,6 +21,9 @@ import (
 // removalsHeading opens the section of a board-tidy report that lists the notes a landed commit did whole.
 const removalsHeading = "## Removals"
 
+// orchHeading opens the section of a board-tidy report that lists what needs the orch or the operator.
+const orchHeading = "## For the orch"
+
 // noneWord is the one list item of a removal list that names no note, and how a line words an empty list.
 const noneWord = "none"
 
@@ -273,6 +276,28 @@ func readRemovals(path string) ([]removal, error) {
 		return nil, errors.New("the report holds no `" + removalsHeading + "` section")
 	}
 	return removals, nil
+}
+
+// ReportAsksNothing reports whether the board-tidy report at path asks for no removal and no step of anyone.
+// A report that lacks either section asks something.
+func ReportAsksNothing(path string) (bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	sections := map[string][]string{}
+	heading := ""
+	for line := range strings.Lines(string(data)) {
+		text := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(text, "# ") || strings.HasPrefix(text, "## "):
+			heading = text
+		case text != "":
+			sections[heading] = append(sections[heading], text)
+		}
+	}
+	none := []string{"- " + noneWord}
+	return slices.Equal(sections[removalsHeading], none) && slices.Equal(sections[orchHeading], none), nil
 }
 
 // text words what the module did with a removal list: each note removed with its commit, each skipped with why.

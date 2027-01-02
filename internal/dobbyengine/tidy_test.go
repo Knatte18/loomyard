@@ -181,6 +181,23 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		if after := h.state(); after.Tidy != nil || len(after.LandedSinceTidy) != 0 {
 			t.Errorf("state after the report = Tidy %+v, landed %v; want both cleared", after.Tidy, after.LandedSinceTidy)
 		}
+
+		// A later report that lists no removal and nothing for the orch is only logged.
+		h.landed = append(slices.Clone(five), "f", "g", "h", "i", "j")
+		h.now = h.now.Add(time.Minute)
+		h.step()
+		silent := h.state().Tidy.ReportPath
+		report := "# Report\n\n## For the orch\n\n- none\n\n## Removals\n\n- none\n"
+		if err := os.WriteFile(silent, []byte(report), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		h.step()
+		if !slices.Equal(h.notices, []string{want}) || h.state().Tidy != nil {
+			t.Errorf("notices, Tidy after a report that asks nothing = %q, %+v; want no new notice and no agent", h.notices, h.state().Tidy)
+		}
+		if line := "board tidy report " + silent + " asks nothing, not sent"; !slices.Contains(h.logged, line) {
+			t.Errorf("log lines = %q; want %q among them", h.logged, line)
+		}
 	})
 
 	t.Run("while the module runs a report is handed to it with the open notes' readings and not posted, and a line not sent is handed again", func(t *testing.T) {

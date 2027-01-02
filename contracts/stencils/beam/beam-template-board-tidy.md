@@ -7,7 +7,7 @@
      {{.parent_directive}} the parent directive rendered by internal/parentdirective, naming the nearest live orch when there is one,
      {{.edit_directive}} the edit directive of the engine the prompt launches on, rendered by internal/editdirective,
      and {{.upkeep}} step 3, the upkeep fragment when there is an upkeep call and the no-upkeep fragment when there is none.
-     internal/autonomyengine reads the report's `## Removals` section, in the form step 4 gives it. -->
+     internal/autonomyengine reads the report's `## Removals` and `## For the orch` sections, in the form step 4 gives them. -->
 
 # Board tidy
 
@@ -48,6 +48,9 @@ These tasks landed since the last tidy:
    `<revised>` is the note's `revised` time exactly as `lym board get <slug>` printed it when you read it,
    and `<commit>` the landed commit that did its work.
    With no note to list, the section holds the one item `- none`.
+   It also holds a section headed exactly `## For the orch`, with one list item per thing that needs the orch or the operator:
+   each note to put to the operator, and anything you were to do and could not.
+   With nothing for them, the section holds the one item `- none`.
 
 ## What you never do
 

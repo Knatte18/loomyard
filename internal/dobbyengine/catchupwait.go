@@ -25,6 +25,9 @@ const (
 	CatchUpWaitFailed = "failed"
 )
 
+// retriedFaultMailAfter is how long a fault the dobby retries by itself lasts before its notice goes.
+const retriedFaultMailAfter = 15 * time.Minute
+
 // CatchUpWait is the catch-up from origin a dobby waits on, as its state record keeps it.
 // The record carries none while no catch-up is owed or the last one succeeded.
 type CatchUpWait struct {
@@ -36,6 +39,8 @@ type CatchUpWait struct {
 	At time.Time `json:"at"`
 	// Since is when the catch-up first failed with this reason in a row, so how long it has waited.
 	Since time.Time `json:"since,omitzero"`
+	// Told reports whether the notice of this wait went out.
+	Told bool `json:"told,omitempty"`
 }
 
 // waitingSince returns when the wait began, At for a record that carries no Since.
@@ -58,7 +63,9 @@ func (d *daemon) oweCatchUp() {
 // Success clears the wait, resets the delay and owes every listed run a full pass.
 // It also drops the per-run memory of the runs the catch-up touched.
 // Failure keeps the catch-up owed and schedules the next try one delay later, doubling from a second to the idle ceiling.
-// It records the wait in the state record, and a refusal or any other failure posts one notice per episode.
+// It records the wait in the state record.
+// A refusal posts one notice per episode.
+// Any other failure but an unreachable origin posts one once it has lasted retriedFaultMailAfter.
 func (d *daemon) catchUp(ctx context.Context, now time.Time) bool {
 	if !d.catchUpOwed {
 		return false
@@ -117,12 +124,13 @@ func (d *daemon) catchUpFailed(ctx context.Context, now time.Time, err error) {
 	detail := oneLine(err.Error())
 	d.catchUpDelay = nextCatchUpDelay(d.catchUpDelay)
 	d.catchUpNext = now.Add(d.catchUpDelay)
+	wait := CatchUpWait{Reason: reason, Detail: detail, At: now, Since: now}
 	if updateErr := UpdateState(d.geom.StatePath, func(s *State) error {
-		since := now
 		if s.CatchUp != nil && s.CatchUp.Reason == reason {
-			since = s.CatchUp.waitingSince()
+			wait.Since, wait.Told = s.CatchUp.waitingSince(), s.CatchUp.Told
 		}
-		s.CatchUp = &CatchUpWait{Reason: reason, Detail: detail, At: now, Since: since}
+		recorded := wait
+		s.CatchUp = &recorded
 		return nil
 	}); updateErr != nil {
 		logger.Warn("dobbyengine: the catch-up wait could not be recorded", "worktree", d.geom.WorktreeName, "error", updateErr)
@@ -131,24 +139,40 @@ func (d *daemon) catchUpFailed(ctx context.Context, now time.Time, err error) {
 		d.catchUpReason = reason
 		d.logLine(now, "catch-up "+reason+": "+detail)
 	}
-	if reason == CatchUpWaitOrigin || d.catchUpNoticed[reason] {
+	switch reason {
+	case CatchUpWaitRefused:
+		if !d.catchUpRefusalNoticed {
+			d.catchUpRefusalNoticed = true
+			d.post(ctx, fmt.Sprintf("%s: this machine's registration is refused, so the dobby schedules nothing: %v; a refusal that names an environment variable also needs lym beam stop, then lym beam start, since the dobby keeps the environment it started with", d.geom.WorktreeName, err))
+		}
+	case CatchUpWaitFailed:
+		if !wait.Told && now.Sub(wait.Since) >= retriedFaultMailAfter {
+			d.postLastingCatchUpFailure(ctx, err)
+		}
+	}
+}
+
+// postLastingCatchUpFailure posts the notice of a catch-up that keeps failing and records that it went out.
+func (d *daemon) postLastingCatchUpFailure(ctx context.Context, err error) {
+	line := fmt.Sprintf("%s: the dobby's catch-up from origin has failed for %d minutes, so it schedules nothing: %v; way forward: fix the cause the detail names, and the dobby retries on its own",
+		d.geom.WorktreeName, int(retriedFaultMailAfter.Minutes()), err)
+	if !d.post(ctx, line) {
 		return
 	}
-	if d.catchUpNoticed == nil {
-		d.catchUpNoticed = map[string]bool{}
+	if updateErr := UpdateState(d.geom.StatePath, func(s *State) error {
+		if s.CatchUp != nil {
+			s.CatchUp.Told = true
+		}
+		return nil
+	}); updateErr != nil {
+		logger.Warn("dobbyengine: the told catch-up wait could not be recorded", "worktree", d.geom.WorktreeName, "error", updateErr)
 	}
-	d.catchUpNoticed[reason] = true
-	if reason == CatchUpWaitRefused {
-		d.post(ctx, fmt.Sprintf("%s: this machine's registration is refused, so the dobby schedules nothing: %v; a refusal that names an environment variable also needs lym beam stop, then lym beam start, since the dobby keeps the environment it started with", d.geom.WorktreeName, err))
-		return
-	}
-	d.post(ctx, fmt.Sprintf("%s: the dobby's catch-up from origin failed, so it schedules nothing: %v; way forward: fix the cause the detail names, and the dobby retries on its own", d.geom.WorktreeName, err))
 }
 
 // catchUpSucceeded clears the wait after a catch-up that succeeded and owes every run a full pass.
 // It also drops the per-run memory of each run the catch-up touched.
 func (d *daemon) catchUpSucceeded(now time.Time, report CatchUpReport) {
-	d.catchUpOwed, d.catchUpDelay, d.catchUpNext, d.catchUpNoticed = false, 0, time.Time{}, nil
+	d.catchUpOwed, d.catchUpDelay, d.catchUpNext, d.catchUpRefusalNoticed = false, 0, time.Time{}, false
 	d.catchUpSuccesses++
 	if d.catchUpReason != "" {
 		d.catchUpReason = ""

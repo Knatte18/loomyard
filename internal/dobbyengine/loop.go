@@ -183,6 +183,9 @@ type Deps struct {
 	TurnAutoAndAwayOff func(why string) error
 	// PushSummary are the reads of the push summary, set on the prime's dobby alone.
 	PushSummary PushSummaryDeps
+	// FarmThreads reads the newest thread count each farm names in the hub's gate records, set on the prime's dobby alone.
+	// A nil FarmThreads tells of no farm.
+	FarmThreads func() ([]FarmThreads, error)
 	// ReleaseParentLock releases the parent lock record that names the run's child, which a run another machine owns needs.
 	ReleaseParentLock func(ctx context.Context, slug string) error
 	// SlugOwner returns the effective owner of slug on the local Bolt, with no pull; empty means no other machine owns it.
@@ -513,8 +516,11 @@ type daemon struct {
 	catchUpDelay time.Duration
 	// catchUpReason is the failure class whose line the log last carried, empty when the catch-up stands clear.
 	catchUpReason string
-	// catchUpNoticed holds the failure classes whose notice went out this episode.
-	catchUpNoticed map[string]bool
+	// catchUpRefusalNoticed reports whether the notice of a refused registration went out this episode.
+	catchUpRefusalNoticed bool
+	// lastFarmCheck is when the farms' thread counts were last read, and farmFailures that read's failure episode.
+	lastFarmCheck time.Time
+	farmFailures  logger.Episode
 	// catchUpDetached holds the slugs whose detached code worktree the last successful catch-up reported.
 	catchUpDetached map[string]bool
 	// catchUpSuccesses counts the catch-ups from origin that succeeded in this process.
@@ -929,6 +935,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		d.waitReminders(ctx, now)
 		d.landNotices(ctx, now, d.listedRuns)
 		d.reportFlush(ctx, now)
+		d.farmThreads(ctx, now)
 		d.runWatch(ctx, now)
 		d.gateHolds(ctx, now)
 		d.settleFronts(ctx)

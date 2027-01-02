@@ -118,6 +118,8 @@ type State struct {
 	// ActionsTold is the prime's dobby's memory of what it told about each action that ended or waits for its release.
 	// It is keyed by the action's slug.
 	ActionsTold map[string]ActionTold `json:"actions_told,omitempty"`
+	// FarmThreads is the prime's dobby's memory of each farm's thread count, keyed by the farm's name.
+	FarmThreads map[string]FarmThreadsState `json:"farm_threads,omitempty"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

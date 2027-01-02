@@ -359,6 +359,22 @@ func TestRunWatch(t *testing.T) {
 			},
 		},
 		{
+			name: "AStopThatIsOnlyAPauseAnAgentAskedForIsLoggedAndNotPosted",
+			act: func(t *testing.T, w *watchFake) {
+				logged := w.h.recordLog()
+				w.tick()
+				w.writeChild("paused", "Weave", func(c *ChildReading) { c.PauseAsked = true })
+				w.tick(func(r *RunView) { r.Run = runfsm.Paused })
+				w.tick(func(r *RunView) { r.State, r.Run, r.PauseAsked = runStatePaused, runfsm.Paused, true })
+				if !slices.ContainsFunc(*logged, func(line string) bool { return strings.Contains(line, "not sent: ") }) {
+					t.Errorf("log lines = %q; want one of a line not sent", *logged)
+				}
+				w.writeChild("blocked", "Weave")
+				w.tick(func(r *RunView) { r.Run, r.PauseAsked = runfsm.Paused, true })
+			},
+			want: []string{"[run watch] task: paused; batten running at Run-Shed; child blocked at Weave"},
+		},
+		{
 			name: "StopsTellsOnlyTheStops",
 			act:  watchRowMoves,
 			want: []string{head + "blocked at Weave"},

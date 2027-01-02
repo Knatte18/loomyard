@@ -54,6 +54,8 @@ type WatchReading struct {
 	ChildState string `json:"child_state,omitempty"`
 	ChildRow   string `json:"child_row,omitempty"`
 	ChildError string `json:"child_error,omitempty"`
+	// ChildPauseAsked reports that the child is paused at an agent's request.
+	ChildPauseAsked bool `json:"child_pause_asked,omitempty"`
 	// WaitDied reports that a driver died while it waited out a network failure.
 	WaitDied bool `json:"wait_died,omitempty"`
 	// ChildEpisode is the child's history length plus its newest entry's folded repeats.
@@ -202,6 +204,10 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 			return watch
 		}
 	}
+	if pauseAsksNothing(run, reading) {
+		d.logLine(now, "run watch "+run.Slug+": an agent asked for the pause, not sent: "+watchLine(run.Slug, reading))
+		return watch
+	}
 	// A held stop keeps no reading, so the tick after the hold ends reads it again and tells it.
 	// A resume of the run leaves no stop to tell.
 	if d.arbiterHoldsStop(now, run.Slug, reading) {
@@ -229,6 +235,7 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 	if last := watch.Last; last != nil {
 		reading.ChildRead, reading.ChildState, reading.ChildRow, reading.ChildError = last.ChildRead, last.ChildState, last.ChildRow, last.ChildError
 		reading.ChildEpisode, reading.PairDir = last.ChildEpisode, last.PairDir
+		reading.ChildPauseAsked = last.ChildPauseAsked
 	}
 	childModified := run.ChildStatusModified
 	written := watch.Last == nil || !run.StatusModified.Equal(watch.StatusSeen) || !run.ChildStatusModified.Equal(watch.ChildSeen)
@@ -253,6 +260,7 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 				childCurrent = true
 				reading.ChildRead, reading.ChildState, reading.ChildRow, reading.ChildError = true, child.State, child.CurrentProducer, child.Error
 				reading.ChildEpisode = child.HistoryLen + child.LastRepeats
+				reading.ChildPauseAsked = child.PauseAsked
 			}
 		}
 	}
@@ -327,6 +335,26 @@ func watchStop(reading WatchReading, childCurrent bool) bool {
 	}
 	childStopped := reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone
 	return reading.BattenState != runStateRunning || childStopped
+}
+
+// pauseAsksNothing reports whether reading shows run stopped by nothing but a pause an agent asked for.
+func pauseAsksNothing(run RunView, reading WatchReading) bool {
+	childPaused := reading.ChildRead && reading.ChildState == runStatePaused
+	if reading.WaitDied || !(run.PauseAsked || childPaused && reading.ChildPauseAsked) {
+		return false
+	}
+	state := runfsm.State(reading.Run)
+	if state == runfsm.Cancelling || state == runfsm.Cancelled {
+		return false
+	}
+	battenPaused := reading.BattenState == runStatePaused || run.PauseRefusal
+	if reading.BattenState != runStateRunning && !battenPaused {
+		return false
+	}
+	if reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone && !childPaused {
+		return false
+	}
+	return battenPaused || childPaused || state == runfsm.Paused
 }
 
 // watchLine renders the watch line of the run slug:

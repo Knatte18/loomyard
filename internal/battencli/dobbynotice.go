@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tendercli"
@@ -119,6 +120,7 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 		State:           string(status.State),
 		CurrentProducer: status.CurrentProducer,
 		Error:           status.Error,
+		PauseAsked:      shedverbs.PauseAskedByAgent(status.PauseReason),
 		HistoryLen:      len(status.History),
 		LastRepeats:     lastRepeats(status.History),
 		Modified:        info.ModTime(),

@@ -5,9 +5,11 @@ package battencli
 import (
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 )
 
 // statusRunView returns the view of the run slug as far as its batten status and its pause coverage decide it.
@@ -26,11 +28,21 @@ func statusRunView(slug string, status shedengine.Status, coverage pauserecord.C
 		Covered:      coverage.Covered,
 		PausedSince:  coverage.Entry.PausedAt,
 		PauseHold:    coverage.HoldReason != "",
+		PauseAsked:   agentAskedCover(coverage) || shedverbs.PauseAskedByAgent(status.PauseReason),
 		HoldLiftedAt: coverage.HoldLiftedAt,
 		StoppedAt:    newestEntryAt(status.History),
 		PauseRefusal: shedengine.RefusalKind(status.Refusal) == shedengine.RefusalPause,
 		Held:         coverage.Held,
 	}
+}
+
+// agentAskedCover reports whether the entry covering the run is one an agent's strand chose, a piecer's apart.
+func agentAskedCover(coverage pauserecord.Coverage) bool {
+	if !coverage.Covered || coverage.Entry.LymReason != "" {
+		return false
+	}
+	caller, err := agentname.Parse(coverage.Entry.Caller)
+	return err == nil && !agentname.MatchesRole(caller.Role, agentname.RolePiecer)
 }
 
 // lastRepeats returns the folded repeats of the newest entry of history, zero for an empty history.

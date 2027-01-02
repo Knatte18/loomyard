@@ -6,7 +6,9 @@ commit: 77d1a460a
 by: full-auto-stretch-look-back, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the timing report now gives halted stops their time and counts their waits, and the five proposals stand.
+  open; the timing report now gives halted stops their time and counts their waits.
+  Proposal 1 is acted on for the message, not the scaled time limits, and proposal 4 with no batched report;
+  proposals 2, 3 and 5 stand.
 ```
 
 The stretch ran from 2026-12-27 20:00 to 2026-12-28 09:00, and 104 commits landed on main in it.
