@@ -126,6 +126,8 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 		recordRow bool
 		// pattern sets the three PATTERN-change flags.
 		pattern bool
+		// background sets the PATTERN-change flags of an edit of the background the hub holds.
+		background bool
 		// withdraw sets the PATTERN-change flags of a withdrawal.
 		withdraw bool
 		// fromFile passes the withdrawal in a --from file of one entry instead of the flags.
@@ -168,6 +170,7 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 		{name: "a raddle run at its Raddle-File row before the filing", by: "parent", atRaddleFile: true},
 		{name: "parent label withdrawing a PATTERN change through a --from file", by: "parent", withdraw: true, fromFile: true},
 		{name: "parent label with the PATTERN-change form", by: "parent", pattern: true},
+		{name: "parent label editing a PATTERN background", by: "parent", background: true},
 		{name: "parent label withdrawing a PATTERN change", by: "parent", withdraw: true},
 		{name: "Record-Write record from an unnamed shell", by: "parent", recordRow: true},
 		{name: "Record-Write record from the recorded parent", by: "parent", strandName: "hub:orch", parentName: "hub:orch", recordRow: true},
@@ -220,6 +223,10 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 			if tc.pattern {
 				input.patternEntry, input.patternAction, input.patternText = "PATTERN-x", "adds", "New rule."
 			}
+			if tc.background {
+				input.patternEntry, input.patternAction = "PATTERN-x", "background"
+				input.patternOld, input.patternNew = "- One lock per run.", "- One lock per hub."
+			}
 			if tc.withdraw && !tc.fromFile {
 				input.patternEntry, input.patternAction = "PATTERN-x", "withdraws"
 			}
@@ -243,13 +250,16 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 					t.Errorf("envelope pattern_withdrawn = %s; want the entry ID", got)
 				}
 			}
-			if tc.pattern {
+			if tc.pattern || tc.background {
 				want := discussionparser.PatternChange{ID: "PATTERN-x", Action: "adds", Text: "New rule."}
+				if tc.background {
+					want.Action, want.Text = "background", `"- One lock per run." → "- One lock per hub."`
+				}
 				if got := f.lastAdded.PatternChange; got == nil || *got != want {
 					t.Errorf("appended PatternChange = %v; want %+v", got, want)
 				}
-				if data["pattern_change"] != "- `PATTERN-x` — adds: New rule." {
-					t.Errorf("envelope pattern_change = %v; want the bullet", data["pattern_change"])
+				if wantBullet := "- `PATTERN-x` — " + want.Action + ": " + want.Text; data["pattern_change"] != wantBullet {
+					t.Errorf("envelope pattern_change = %v; want %s", data["pattern_change"], wantBullet)
 				}
 			} else {
 				if f.lastAdded.PatternChange != nil {
@@ -358,6 +368,24 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 		afterCommit bool
 	}
 	tests := []refusalCase{
+		{
+			name: "an edit of a text the PATTERN background does not hold",
+			setup: func(_ *decisionFake, in *decisionInput) {
+				in.patternEntry, in.patternAction = "PATTERN-x", "background"
+				in.patternOld, in.patternNew = "The bullet on locks", "- One lock per hub."
+			},
+			inputRefusal: true,
+			want:         []string{`the background of PATTERN-x does not hold the old text "The bullet on locks"`, "way forward:", "lym heddle get pattern-x"},
+		},
+		{
+			name: "an edit of a text the PATTERN background holds twice",
+			setup: func(_ *decisionFake, in *decisionInput) {
+				in.patternEntry, in.patternAction = "PATTERN-x", "background"
+				in.patternOld, in.patternNew = "per run", "per hub"
+			},
+			inputRefusal: true,
+			want:         []string{"more than once", "way forward:", "enough of the text around it"},
+		},
 		{
 			name: "--drops-create target spelled otherwise than its card",
 			setup: func(f *decisionFake, in *decisionInput) {

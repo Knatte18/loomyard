@@ -53,7 +53,8 @@
 // Each of its entries is one PATTERN entry, under the lower-cased ID as its slug and aimed at no other target.
 // Its text is an optional `## <topic>` line, the one-line entry bullet, and the entry's background.
 // ImportPatternEntries stores a committed PATTERN's entries.
-// ApplyPatternChanges applies the changes a landed task declared.
+// ApplyPatternChanges applies the changes a landed task declared: of an entry's rule, or of one place in its background.
+// EditPatternBackground makes one such edit of a background, and refuses an old text the background does not hold once.
 //
 // Heddle renders files at the Bolt checkout's root, beside heddle.json, one per thing a reader looks for;
 // BoltFiles lists them.

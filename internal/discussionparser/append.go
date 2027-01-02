@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,8 +37,8 @@ type AddedDecision struct {
 	// PatternChange, when set, is a PATTERN entry the decision adds, changes or removes.
 	// It is written as a bullet of the `## PATTERN changes` section in the same write as the decision's entry.
 	PatternChange *PatternChange
-	// WithdrawnPattern, when set, is the entry ID of a declared PATTERN change the decision takes back.
-	// Its bullet is struck with the decision's entry, which names the ID.
+	// WithdrawnPattern, when set, is the entry ID whose declared PATTERN changes the decision takes back.
+	// Every bullet of the ID is struck with the decision's entry, which names the ID.
 	// Never set it with PatternChange: the withdrawal wins, and PatternChange is not written.
 	WithdrawnPattern string
 	// DroppedCreates are the Create targets the decision drops, each spelled as the plan spells it.
@@ -48,7 +49,8 @@ type AddedDecision struct {
 // AppendDecisions adds every entry of ds, in order, to the end of decisionRecordPath's `## Decisions` section.
 // A PatternChange writes a bullet ending in ` — added after Discussion (<by>, <date>)` to `## PATTERN changes`.
 // It replaces the bullet for its ID in the section, or else goes after its last bullet, and a missing section is created.
-// A WithdrawnPattern removes its ID's bullet, and its entry names the ID in a `Withdraws:` line.
+// An edit of a background replaces only the edit of the same old text, and no other bullet replaces one.
+// A WithdrawnPattern removes its ID's bullets, and its entry names the ID in a `Withdraws:` line.
 // Every other byte of the record is unchanged, and supportLogPath is only read.
 //
 // Each entry's By, Title, Decision and Rationale must not be blank, and ds must not be empty.
@@ -96,7 +98,7 @@ func AppendDecisions(decisionRecordPath, supportLogPath string, ds []AddedDecisi
 }
 
 // insertDecision returns content with d's entry added at the end of its `## Decisions` section.
-// When d.PatternChange or d.WithdrawnPattern is set, it also writes or strikes d's `## PATTERN changes` bullet.
+// When d.PatternChange or d.WithdrawnPattern is set, it also writes or strikes d's `## PATTERN changes` bullets.
 func insertDecision(content string, d AddedDecision) (string, error) {
 	by, title := strings.TrimSpace(d.By), strings.TrimSpace(d.Title)
 	decision, rationale := entryText(d.Decision), entryText(d.Rationale)
@@ -135,37 +137,42 @@ func insertDecision(content string, d AddedDecision) (string, error) {
 		entry = "\n" + entry
 	}
 
-	var patternAt, patternEnd int
-	var insertion string
-	switch withdrawn := strings.TrimSpace(d.WithdrawnPattern); {
-	case withdrawn != "":
-		var found bool
-		patternAt, patternEnd, found = patternBulletRange(content, withdrawn)
-		if !found {
+	withdrawn := strings.TrimSpace(d.WithdrawnPattern)
+	if withdrawn != "" {
+		if len(patternBullets(content, withdrawn)) == 0 {
 			return "", fmt.Errorf("%w: %s", ErrPatternBulletAbsent, withdrawn)
 		}
-		if patternEnd < len(content) {
-			patternEnd++
-		}
 		entry += "\nWithdraws: `" + withdrawn + "`\n"
+	}
+	content = content[:at] + entry + content[at:]
+	switch {
+	case withdrawn != "":
+		return strikePatternBullets(content, withdrawn), nil
 	case d.PatternChange != nil:
-		bullet := patternChangeAppendedBullet(*d.PatternChange, by, d.Date)
-		var replace bool
-		patternAt, patternEnd, replace = patternBulletRange(content, strings.TrimSpace(d.PatternChange.ID))
-		insertion = bullet
-		if !replace {
-			var needHeading bool
-			patternAt, needHeading = patternChangesInsertOffset(content)
-			patternEnd = patternAt
-			insertion = patternChangesInsertion(content, patternAt, needHeading, bullet)
-		}
-	default:
-		return content[:at] + entry + content[at:], nil
+		return placePatternBullet(content, *d.PatternChange, by, d.Date), nil
 	}
-	if patternAt >= at {
-		return content[:at] + entry + content[at:patternAt] + insertion + content[patternEnd:], nil
+	return content, nil
+}
+
+// strikePatternBullets returns content without the `## PATTERN changes` bullet lines that name id.
+func strikePatternBullets(content, id string) string {
+	bullets := patternBullets(content, id)
+	for _, bullet := range slices.Backward(bullets) {
+		content = content[:bullet.start] + strings.TrimPrefix(content[bullet.end:], "\n")
 	}
-	return content[:patternAt] + insertion + content[patternEnd:at] + entry + content[at:], nil
+	return content
+}
+
+// placePatternBullet returns content with the bullet of change, marked as added by the author by on date.
+// It takes the place of the bullet that rewrites the same place, or else goes last in the section.
+func placePatternBullet(content string, change PatternChange, by string, date time.Time) string {
+	change.ID = strings.TrimSpace(change.ID)
+	bullet := patternChangeAppendedBullet(change, by, date)
+	if start, end, found := patternBulletAt(content, change); found {
+		return content[:start] + bullet + content[end:]
+	}
+	at, needHeading := patternChangesInsertOffset(content)
+	return content[:at] + patternChangesInsertion(content, at, needHeading, bullet) + content[at:]
 }
 
 // labeledParagraph renders text under label as an entry paragraph.
@@ -323,8 +330,9 @@ const checkAddedDecisionDropped = "added-decision-dropped"
 // Findings come in order of first appearance across versions.
 // Each Detail names the dropped entry's full heading or bullet and says to restore it from the record's history,
 // since an added entry or bullet is never the writer's to remove.
-// It then returns one `pattern-change-dropped` Finding per ID of an added bullet that a version holds and record lacks.
-// Bullets match by ID alone; an ID named by a `Withdraws:` line of an added-decision entry is exempt, even if re-added.
+// It then returns one `pattern-change-dropped` Finding per added bullet that a version holds and record lacks.
+// Bullets match by ID, and edits of a background by ID and old text.
+// An ID named by a `Withdraws:` line of an added-decision entry is exempt, even if re-added.
 // A record whose added-decision heading does not parse gets one Finding carrying the parse error, and no other.
 // A version with unparsable headings adds no entries, so a garbled historical copy does not block the run;
 // one with an unparsable PATTERN changes section adds no bullets.
@@ -341,19 +349,18 @@ func CheckAddedDecisionsKept(record []byte, versions [][]byte) []Finding {
 // checkPatternChangeDropped is the Check of a Finding that reports a dropped appended PATTERN change bullet.
 const checkPatternChangeDropped = "pattern-change-dropped"
 
-// checkDroppedPatternBullets returns one pattern-change-dropped Finding per ID of an appended PATTERN change bullet.
-// An ID is reported when some version holds an appended bullet for it and the record holds none.
-// An ID the `Withdraws:` lines of the record's added-decision entries name is exempt,
-// and so is an ID already reported.
+// checkDroppedPatternBullets returns one pattern-change-dropped Finding per place whose appended bullet was dropped.
+// A place is reported once, when some version holds an appended bullet for it and the record holds none.
+// An ID the `Withdraws:` lines of the record's added-decision entries name is exempt.
 func checkDroppedPatternBullets(record []byte, versions [][]byte) []Finding {
 	keptBullets, problems := ParsePatternChanges(record)
 	if len(problems) > 0 {
 		return nil
 	}
-	seen := withdrawnPatternIDs(record)
+	withdrawn, seen := withdrawnPatternIDs(record), map[string]bool{}
 	for _, c := range keptBullets {
 		if c.By != "" {
-			seen[c.ID] = true
+			seen[c.place()] = true
 		}
 	}
 
@@ -364,10 +371,10 @@ func checkDroppedPatternBullets(record []byte, versions [][]byte) []Finding {
 			continue
 		}
 		for _, c := range held {
-			if c.By == "" || seen[c.ID] {
+			if c.By == "" || withdrawn[c.ID] || seen[c.place()] {
 				continue
 			}
-			seen[c.ID] = true
+			seen[c.place()] = true
 			findings = append(findings, Finding{
 				Check: checkPatternChangeDropped,
 				Detail: fmt.Sprintf("the record dropped the `%s` bullet added after Discussion (%s, %s) from its `%s` section; restore it from the record's history, since an appended bullet is never the writer's to remove",

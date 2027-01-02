@@ -169,6 +169,12 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 			want:          withEntry(strings.Replace(withSection, "removes\n", "removes\n"+wantBullet+"\n", 1)),
 		},
 		{
+			name:          "PATTERN change of a rule leaves the edit of its entry's background",
+			prior:         strings.Replace(withSection, "removes\n", "removes\n- `PATTERN-new` — background: \"a\" → \"b\"\n", 1),
+			patternChange: pattern,
+			want:          withEntry(strings.Replace(withSection, "removes\n", "removes\n- `PATTERN-new` — background: \"a\" → \"b\"\n"+wantBullet+"\n", 1)),
+		},
+		{
 			// The entry follows the section's last non-blank line;
 			// the blank line before the next H2 stays.
 			name:  "followed by further sections",
@@ -235,7 +241,7 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 				changes, problems := ParsePatternChanges([]byte(readFile(t, decisionPath)))
 				var written []PatternChange
 				for _, c := range changes {
-					if c.ID == "PATTERN-new" {
+					if c.ID == "PATTERN-new" && c.Action == tt.patternChange.Action {
 						written = append(written, c)
 					}
 				}
@@ -280,6 +286,7 @@ func TestAppendDecision_WithdrawnPatternStrikesBullet(t *testing.T) {
 		{"BulletOnTheLastLineWithoutANewline", unterminated, "PATTERN-new", withEntry(allSectionsContent()+"## PATTERN changes\n\n", "PATTERN-new")},
 		{"DiscussionBullet", section(discussionBullet + appendedBullet), "PATTERN-old", withEntry(section(appendedBullet), "PATTERN-old")},
 		{"AppendedBullet", section(discussionBullet + appendedBullet), "PATTERN-new", withEntry(section(discussionBullet), "PATTERN-new")},
+		{"EveryBulletOfTheEntry", section(appendedBullet + discussionBullet + "- `PATTERN-new` — background: \"a\" → \"b\"\n"), "PATTERN-new", withEntry(section(discussionBullet), "PATTERN-new")},
 		{"LastBulletKeepsTheHeading", section(appendedBullet), "PATTERN-new", withEntry(section(""), "PATTERN-new")},
 	}
 	for _, tt := range tests {
@@ -706,6 +713,12 @@ func TestCheckAddedDecisionsKept(t *testing.T) {
 			name:     "an appended bullet a later call replaced for the same ID",
 			record:   withSection("- `PATTERN-a` — adds: Shorter. — added after Discussion (bob, 2026-03-05)"),
 			versions: [][]byte{withSection(appended)},
+		},
+		{
+			name:        "a record dropping an appended edit of a background and keeping the entry's other bullet",
+			record:      withSection("- `PATTERN-a` — changes: Rule. — added after Discussion (bob, 2026-03-05)"),
+			versions:    [][]byte{withSection("- `PATTERN-a` — background: \"a\" → \"b\" — added after Discussion (alice, 2026-03-01)")},
+			wantBullets: []string{"PATTERN-a"},
 		},
 		{
 			name:     "an appended bullet a later call withdrew",

@@ -11,8 +11,10 @@
 // A decision must not leave a code fence open or hold a heading line, since either would split the record's sections.
 // When the call carries a PATTERN change, it also writes that change to the `## PATTERN changes` section:
 // the change replaces the bullet for the same entry ID when there is one, and is appended otherwise.
-// A call can instead withdraw a declared change:
-// it strikes the entry's bullet and closes its added entry with a `Withdraws:` line.
+// A `background` change replaces one place in the entry's background, which it names by its old text;
+// it stands beside the entry's other bullets and replaces only the edit of the same place.
+// A call can instead withdraw an entry's declared changes:
+// it strikes the entry's bullets and closes its added entry with a `Withdraws:` line.
 // CheckAddedDecisionsKept reads that line as a strike rather than a drop.
 // A call can also drop plan Create targets:
 // the entry then carries one `Drops Create: <target>` line per target after its Rationale paragraph.
@@ -48,7 +50,7 @@
 // and insert or rewrite no added entry.
 //
 // The record may carry an optional `## PATTERN changes` section.
-// It lists the PATTERN entries the task adds, changes or removes.
+// It lists the PATTERN entries the task adds, changes or removes, and the edits of their backgrounds.
 // Validate checks its bullets.
 // It refuses an `adds` or `changes` bullet whose rule text would run past the PATTERN format's rule-text cap.
 // DeclaredPatternChanges refuses a malformed section.

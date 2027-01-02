@@ -64,6 +64,9 @@ func TestValidate_PatternChanges(t *testing.T) {
 		{"StrayLine", patternChangesSection("some prose"), "not a bullet"},
 		{"IDOutsideCharset", patternChangesSection("- `PATTERN-Foo_bar` — removes"), "not a bullet"},
 		{"RepeatedID", patternChangesSection("- `PATTERN-a` — removes", "- `PATTERN-a` — adds: x"), "second bullet"},
+		{"BackgroundDescribingItsChange", patternChangesSection("- `PATTERN-a` — background: the bullet on locks goes"), "in double quotes"},
+		{"BackgroundOfARemovedEntry", patternChangesSection("- `PATTERN-a` — removes", "- `PATTERN-a` — background: \"x\" → \"y\""), "keep one of the two"},
+		{"RepeatedBackgroundPlace", patternChangesSection("- `PATTERN-a` — background: \"x\" → \"y\"", "- `PATTERN-a` — background: \"x\" → \"z\""), "one place"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -119,6 +122,7 @@ func TestValidate_PatternChangeOverCap(t *testing.T) {
 		{"AppendedAtCap", "- `PATTERN-a` — adds: " + textFor("x", 0) + appended, nil},
 		{"AtCapWithLongNameAndTail", "- `" + longID + "` — adds: " + textFor("x", 0) + tail, nil},
 		{"RemovesNeverMeasured", "- `PATTERN-" + strings.Repeat("a", patternEntryTextCap) + "` — removes", nil},
+		{"BackgroundNeverMeasured", "- `PATTERN-a` — background: \"" + textFor("x", 1) + "\" → \"- One.\\n- Two.\"" + appended, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

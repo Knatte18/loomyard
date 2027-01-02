@@ -1,4 +1,5 @@
 // localpattern.go applies a landed run's declared changes of PATTERN entries kept in heddle.
+// It also reads such a change from a decision call, and checks an edit of a background before it is declared.
 
 package loomcli
 
@@ -9,9 +10,11 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/heddlecli"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -87,7 +90,75 @@ func declaredLocalPatternChanges(l *lymcwd.Location, recordPath string) (changes
 	}
 	changes = make([]heddleengine.PatternChange, 0, len(declared))
 	for _, change := range declared {
+		if oldText, newText, edits := change.BackgroundEdit(); edits {
+			changes = append(changes, heddleengine.PatternChange{ID: change.ID, OldBackground: oldText, NewBackground: newText})
+			continue
+		}
 		changes = append(changes, heddleengine.PatternChange{ID: change.ID, Rule: change.Text, Remove: change.Text == ""})
 	}
 	return changes, committed, nil
+}
+
+// enteredPatternChange returns the change that the PATTERN fields of entry declare.
+// The entry must name a PATTERN entry and an action other than a withdrawal.
+func enteredPatternChange(entry loomcore.DecisionEntry) discussionparser.PatternChange {
+	id, action := strings.TrimSpace(entry.PatternEntry), strings.TrimSpace(entry.PatternAction)
+	if action == discussionparser.PatternActionBackground {
+		return discussionparser.BackgroundChange(id, entry.PatternOld, entry.PatternNew)
+	}
+	return discussionparser.PatternChange{ID: id, Action: action, Text: strings.TrimSpace(entry.PatternText)}
+}
+
+// backgroundEditRefusal returns why an edit of a PATTERN background among ds cannot be made, empty when all can.
+// An edit needs an entry the hub's heddle store holds and the worktree of l does not commit.
+// Its old text must stand once in the background, as that reads after the edits the record at recordPath declares.
+func backgroundEditRefusal(l *lymcwd.Location, recordPath string, ds []discussionparser.AddedDecision) (string, error) {
+	var edits []discussionparser.PatternChange
+	for _, d := range ds {
+		if d.PatternChange != nil && d.PatternChange.Action == discussionparser.PatternActionBackground {
+			edits = append(edits, *d.PatternChange)
+		}
+	}
+	if len(edits) == 0 {
+		return "", nil
+	}
+	overview, err := pattern.ReadOverview(l.AnchorPath(), l.WorktreePath())
+	if err != nil {
+		return "", err
+	}
+	store, err := heddleengine.Load(fabriclayout.BoltDir(l.HubPath))
+	if err != nil {
+		return "", err
+	}
+	record, err := os.ReadFile(recordPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	declared, _ := discussionparser.ParsePatternChanges(record)
+	for _, edit := range edits {
+		if _, committed := pattern.EntryBullet(overview, edit.ID); committed {
+			return fmt.Sprintf("the background of %s is a committed file, which the task's own commits change; way forward: record the decision without the --pattern-* flags and name the edit in its text", edit.ID), nil
+		}
+		oldText, newText, _ := edit.BackgroundEdit()
+		for _, earlier := range declared {
+			if earlierOld, earlierNew, edits := earlier.BackgroundEdit(); edits && earlier.ID == edit.ID && earlierOld != oldText {
+				// A declared edit that no longer fits is reported when it is applied, so it bars no other edit here.
+				_ = store.EditPatternBackground(earlier.ID, earlierOld, earlierNew)
+			}
+		}
+		if err := store.EditPatternBackground(edit.ID, oldText, newText); err != nil {
+			return err.Error(), nil
+		}
+	}
+	return "", nil
+}
+
+// entriesChangePattern reports whether any entry carries the PATTERN-change form.
+func entriesChangePattern(entries []loomcore.DecisionEntry) bool {
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.PatternEntry) != "" {
+			return true
+		}
+	}
+	return false
 }

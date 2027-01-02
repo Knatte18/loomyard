@@ -355,11 +355,16 @@ func (c *checker) openWork(slug string) bool {
 // patternClusters reports the pattern_clusters mappings the filing could not write.
 // A mapping fails when its part does not carry its change, or when its change is mapped twice.
 // It also fails when its text is empty, spans more than one line, or is over the cap of a PATTERN.md entry.
+// A mapping of an entry whose background the record edits fails too.
 // Its entry must be one PATTERN.md holds, and no other declared change or mapping may already claim it.
 func (c *checker) patternClusters(changes []discussionparser.PatternChange) []Finding {
 	claimedBy := make(map[string]string, len(changes))
+	editsBackground := map[string]bool{}
 	for _, change := range changes {
 		claimedBy[change.ID] = change.ID
+		if change.Action == discussionparser.PatternActionBackground {
+			editsBackground[change.ID] = true
+		}
 	}
 	mapped := map[string]bool{}
 	var findings []Finding
@@ -374,6 +379,8 @@ func (c *checker) patternClusters(changes []discussionparser.PatternChange) []Fi
 				invalid("names a change this part does not carry; way forward: list the id in the part's pattern_changes, or drop the mapping")
 			case mapped[cluster.SketchID]:
 				invalid("is written twice; way forward: keep one mapping per id")
+			case editsBackground[cluster.SketchID]:
+				invalid("moves an entry whose background the record edits, so that edit would be lost; way forward: drop the mapping, since the entry is live already")
 			case text == "" || strings.Contains(text, "\n"):
 				invalid("needs its entry's whole new text on one line; way forward: write it in text")
 			case discussionparser.PatternTextOverCap(text):

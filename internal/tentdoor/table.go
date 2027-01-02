@@ -196,7 +196,8 @@ var agentRows = []Row{
 	{Command: "loom decision add", roles: roleRule{named: []string{loomengine.ArbiterRole, samplerengine.Role, agentname.RoleAnswerer, agentname.RoleOrch}}, Argument: OwnSlug, Flags: []Flag{
 		{Name: "amends-plan", Kind: Switch}, {Name: "by", Kind: Word}, {Name: "decision", Kind: Text}, {Name: "drops-create", Kind: Text},
 		{Name: "from", Kind: Content, Access: OrchOnly, Instead: "record one decision per call with --title, --decision and --rationale"},
-		{Name: "pattern-action", Kind: Word}, {Name: "pattern-entry", Kind: Word}, {Name: "pattern-text", Kind: Text},
+		{Name: "pattern-action", Kind: Word}, {Name: "pattern-entry", Kind: Word},
+		{Name: "pattern-new", Kind: Text}, {Name: "pattern-old", Kind: Text}, {Name: "pattern-text", Kind: Text},
 		{Name: "rationale", Kind: Text}, {Name: "title", Kind: Text},
 	}},
 	{Command: "loom circling accept", roles: arbiter, Argument: OwnSlug, Flags: []Flag{whyFlag}},

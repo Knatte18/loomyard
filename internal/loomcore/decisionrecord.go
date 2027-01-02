@@ -17,10 +17,10 @@ const (
 	decisionWayUncommitted  = `way forward: run "lym loom resume", which commits the record and support log, then re-run the verb`
 	decisionWayEntryMissing = `way forward: restore the entry and commit the record under _lym, then re-run the verb`
 
-	decisionWayPattern   = `way forward: pass --pattern-entry and --pattern-action together, and --pattern-text for adds or changes, never for withdraws`
+	decisionWayPattern   = `way forward: pass --pattern-entry and --pattern-action together, --pattern-text only for adds or changes, and both --pattern-old and --pattern-new for background alone`
 	decisionWayFromAlone = `way forward: put every entry's fields in the --from file and drop --title, --decision, --rationale and the --pattern-* flags`
-	decisionWayFromFile  = `way forward: write the --from file as a non-empty JSON array of objects with the keys title, decision, rationale and, for a PATTERN change, pattern_entry, pattern_action and pattern_text, then re-run the verb`
-	decisionWayFromKeys  = `way forward: set pattern_entry and pattern_action together, and pattern_text for adds or changes, never for withdraws, then re-run the verb`
+	decisionWayFromFile  = `way forward: write the --from file as a non-empty JSON array of objects with the keys title, decision, rationale and, for a PATTERN change, pattern_entry, pattern_action and pattern_text, or pattern_old and pattern_new, then re-run the verb`
+	decisionWayFromKeys  = `way forward: set pattern_entry and pattern_action together, pattern_text only for adds or changes, and both pattern_old and pattern_new for background alone, then re-run the verb`
 	decisionWayFromTwice = `way forward: give each entry of the --from file its own title and its own PATTERN entry, or record the second in a later call`
 
 	decisionWayDropsCreateAlone = `way forward: record the dropping decision as its own call`
@@ -116,6 +116,9 @@ type DecisionEntry struct {
 	PatternEntry  string `json:"pattern_entry"`
 	PatternAction string `json:"pattern_action"`
 	PatternText   string `json:"pattern_text"`
+	// PatternOld and PatternNew are the text a background edit replaces and the text it puts there.
+	PatternOld string `json:"pattern_old"`
+	PatternNew string `json:"pattern_new"`
 }
 
 // DecisionEntryFacts is what a decision call was told of its entries.
@@ -130,6 +133,8 @@ type DecisionEntryFacts struct {
 	ReadErr error
 	// WithdrawsAction is the PATTERN-change action that strikes a bullet, which takes no text.
 	WithdrawsAction string
+	// BackgroundAction is the PATTERN-change action that takes an old and a new text in place of the entry's text.
+	BackgroundAction string
 }
 
 // ReadsFrom reports whether the entries come from the --from file, with no per-entry flag passed beside it.
@@ -150,7 +155,7 @@ func DecisionEntries(f DecisionEntryFacts) ([]DecisionEntry, string) {
 			}
 		}
 		if f.patternFormBroken(f.Flags) {
-			return nil, "--pattern-entry, --pattern-action and --pattern-text are one form; " + decisionWayPattern
+			return nil, "the --pattern-* flags are one form; " + decisionWayPattern
 		}
 		return []DecisionEntry{f.Flags}, ""
 	}
@@ -190,7 +195,7 @@ func DecisionEntries(f DecisionEntryFacts) ([]DecisionEntry, string) {
 			}
 		}
 		if f.patternFormBroken(entry) {
-			return nil, fmt.Sprintf("entry %d of the --from file: pattern_entry, pattern_action and pattern_text are one form; %s", n, decisionWayFromKeys)
+			return nil, fmt.Sprintf("entry %d of the --from file: the pattern_* keys are one form; %s", n, decisionWayFromKeys)
 		}
 		title := strings.TrimSpace(entry.Title)
 		if first, ok := titles[title]; ok {
@@ -207,9 +212,14 @@ func DecisionEntries(f DecisionEntryFacts) ([]DecisionEntry, string) {
 	return entries, ""
 }
 
-// patternFormBroken reports whether an entry's PATTERN-change fields are partial, or carry text beside a withdrawal.
+// patternFormBroken reports whether an entry's PATTERN-change fields are partial, or hold one its action does not take.
 func (f DecisionEntryFacts) patternFormBroken(entry DecisionEntry) bool {
-	return (entry.PatternEntry != "") != (entry.PatternAction != "") || (entry.PatternEntry == "" && entry.PatternText != "") ||
+	if action := strings.TrimSpace(entry.PatternAction); action != "" && action == f.BackgroundAction {
+		return entry.PatternEntry == "" || entry.PatternText != "" ||
+			strings.TrimSpace(entry.PatternOld) == "" || strings.TrimSpace(entry.PatternNew) == ""
+	}
+	return entry.PatternOld != "" || entry.PatternNew != "" ||
+		(entry.PatternEntry != "") != (entry.PatternAction != "") || (entry.PatternEntry == "" && entry.PatternText != "") ||
 		(strings.TrimSpace(entry.PatternAction) == f.WithdrawsAction && entry.PatternText != "")
 }
 
@@ -221,7 +231,10 @@ func unknownEntryKey(data []byte) (int, string) {
 	if err := json.Unmarshal(data, &objects); err != nil {
 		return 0, ""
 	}
-	known := map[string]bool{"title": true, "decision": true, "rationale": true, "pattern_entry": true, "pattern_action": true, "pattern_text": true}
+	known := map[string]bool{
+		"title": true, "decision": true, "rationale": true,
+		"pattern_entry": true, "pattern_action": true, "pattern_text": true, "pattern_old": true, "pattern_new": true,
+	}
 	for i, object := range objects {
 		keys := make([]string, 0, len(object))
 		for key := range object {

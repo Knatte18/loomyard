@@ -34,15 +34,27 @@ The designer lists here every PATTERN entry its design adds, changes or removes.
 The PATTERN edit itself lands in a plan card, never in the discussion.
 A local entry has no card: one `PATTERN.local.md` holds and `PATTERN.md` lacks, or any entry where only `PATTERN.local.md` exists.
 Finalize writes its declared change into the hub's heddle store once the task's code has landed on its parent branch.
-A changed entry keeps its topic and background there, and an added one starts with neither.
+An entry listed as `changes` keeps its topic and background there, and an added one starts with neither.
+An entry listed as `background` keeps its rule line and topic.
 A revert of the landing commit leaves the store as it is, so the entry is set back with `lym heddle set`.
 Each entry is one bullet, with `<id>` matching `[a-z0-9-]+`:
 
 - `` - `PATTERN-<id>` — adds: <new entry text> ``
 - `` - `PATTERN-<id>` — changes: <new entry text> ``
+- `` - `PATTERN-<id>` — background: "<old text>" → "<new text>" ``
 - `` - `PATTERN-<id>` — removes ``
 
-An entry ID is listed at most once.
+An entry ID is listed at most once as `adds`, `changes` or `removes`.
+`<new entry text>` is the whole new rule line, never a description of a change: it replaces the old line as it stands.
+
+A `background` bullet replaces one place in the background of a local entry.
+A committed entry's background is a file the task's own commits change, so no bullet declares that.
+Both texts stand in double quotes, with a quote written `\"`, a backslash `\\` and a line break `\n`, and neither is blank.
+The old text is copied word for word from the background and stands there exactly once:
+`lym loom decision add` refuses any other, and the landing writes none of the record's changes and reports it.
+An entry may have several such bullets, each with its own old text, beside an `adds` or `changes` bullet but never beside `removes`.
+They are made in the order listed.
+
 An `adds` or `changes` bullet prescribes the overview line `` - `PATTERN-<id>` — <new entry text> ``.
 The discussion check refuses that line as a `pattern-change-over-cap` finding when its rule text is over the cap.
 The rule text is the new entry text without a trailing `(test)` or background link, counted in characters.
@@ -52,10 +64,10 @@ Detail that does not fit belongs in the entry's background file.
 When the declared entries would grow `PATTERN.md` past its headroom line, or grow it at all while it stands above the line,
 the section also lists, as `changes` bullets, the entries the task shortens to stay under it.
 `lym loom decision add` appends a bullet with the suffix ` — added after Discussion (<by>, <date>)`.
-`lym loom decision add --pattern-action withdraws` takes a declared change back.
-It strikes the entry's bullet, the Discussion's or an appended one.
+`lym loom decision add --pattern-action withdraws` takes an entry's declared changes back.
+It strikes every bullet of the entry, the Discussion's and the appended ones.
 It closes its `### Added after Discussion` entry with the line `` Withdraws: `PATTERN-<id>` ``, in the same commit.
-It strikes the bullet alone, so the heading stays when the last bullet goes, and it never touches `PATTERN.md`.
+It strikes the bullets alone, so the heading stays when the last bullet goes, and it never touches `PATTERN.md`.
 A record without the section is valid.
 
 ### Decision ids and acceptance coverage

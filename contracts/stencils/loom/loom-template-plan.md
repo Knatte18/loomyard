@@ -88,7 +88,7 @@ Write one `00-overview.md` plus one `NN-<card-slug>.md` per card, following this
 Insert or remove a card only with `lym loom insert-card` or `lym loom remove-card`, which renumber the later cards and whose `--help` says what they do, never by renaming, rewriting under a new name or deleting a card file by hand.
 
 {{template "loom-block-plan-overview"}}
-When the decision record has a `## PATTERN changes` section, copy its bullets into the overview's `## PATTERN changes` section, one per entry, without the added-after-Discussion suffix; the plan gate refuses a mismatch.
+When the decision record has a `## PATTERN changes` section, copy every bullet into the overview's `## PATTERN changes` section, without the added-after-Discussion suffix; the plan gate refuses a mismatch.
 {{template "loom-block-plan-cards"}}
 
 {{template "loom-fragment-test-economy"}}

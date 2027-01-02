@@ -116,8 +116,8 @@ func TestDecisionEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		fromFileWay = `way forward: write the --from file as a non-empty JSON array of objects with the keys title, decision, rationale and, for a PATTERN change, pattern_entry, pattern_action and pattern_text, then re-run the verb`
-		patternWay  = `way forward: pass --pattern-entry and --pattern-action together, and --pattern-text for adds or changes, never for withdraws`
+		fromFileWay = `way forward: write the --from file as a non-empty JSON array of objects with the keys title, decision, rationale and, for a PATTERN change, pattern_entry, pattern_action and pattern_text, or pattern_old and pattern_new, then re-run the verb`
+		patternWay  = `way forward: pass --pattern-entry and --pattern-action together, --pattern-text only for adds or changes, and both --pattern-old and --pattern-new for background alone`
 		twiceWay    = `way forward: give each entry of the --from file its own title and its own PATTERN entry, or record the second in a later call`
 	)
 	one := loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R"}
@@ -140,7 +140,15 @@ func TestDecisionEntries(t *testing.T) {
 		{
 			name:        "APartialPatternFormIsRefused",
 			facts:       loomcore.DecisionEntryFacts{Flags: loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R", PatternEntry: "PATTERN-x"}},
-			wantRefusal: "--pattern-entry, --pattern-action and --pattern-text are one form; " + patternWay,
+			wantRefusal: "the --pattern-* flags are one form; " + patternWay,
+		},
+		{
+			name: "ABackgroundEditWithADescriptionForItsTextsIsRefused",
+			facts: loomcore.DecisionEntryFacts{
+				Flags:            loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R", PatternEntry: "PATTERN-x", PatternAction: "background", PatternText: "x"},
+				BackgroundAction: "background",
+			},
+			wantRefusal: "the --pattern-* flags are one form; " + patternWay,
 		},
 		{
 			name: "AWithdrawalWithTextIsRefused",
@@ -148,7 +156,7 @@ func TestDecisionEntries(t *testing.T) {
 				Flags:           loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R", PatternEntry: "PATTERN-x", PatternAction: "withdraws", PatternText: "x"},
 				WithdrawsAction: "withdraws",
 			},
-			wantRefusal: "--pattern-entry, --pattern-action and --pattern-text are one form; " + patternWay,
+			wantRefusal: "the --pattern-* flags are one form; " + patternWay,
 		},
 		{
 			name:        "AFlagBesideTheFromFileIsRefusedUnread",
@@ -188,7 +196,7 @@ func TestDecisionEntries(t *testing.T) {
 		{
 			name:          "AnEntryWithAPartialPatternFormIsRefused",
 			facts:         fromFile(`[{"title":"a","decision":"b","rationale":"c","pattern_action":"adds"}]`),
-			wantRefusal:   "entry 1 of the --from file: pattern_entry, pattern_action and pattern_text are one form; way forward: set pattern_entry and pattern_action together, and pattern_text for adds or changes, never for withdraws, then re-run the verb",
+			wantRefusal:   "entry 1 of the --from file: the pattern_* keys are one form; way forward: set pattern_entry and pattern_action together, pattern_text only for adds or changes, and both pattern_old and pattern_new for background alone, then re-run the verb",
 			wantReadsFrom: true,
 		},
 		{
@@ -205,9 +213,12 @@ func TestDecisionEntries(t *testing.T) {
 			wantReadsFrom: true,
 		},
 		{
-			name:          "AWellFormedFileCarriesEveryEntry",
-			facts:         fromFile(`[{"title":"a","decision":"b","rationale":"c"},{"title":"d","decision":"e","rationale":"f"}]`),
-			want:          []loomcore.DecisionEntry{{Title: "a", Decision: "b", Rationale: "c"}, {Title: "d", Decision: "e", Rationale: "f"}},
+			name:  "AWellFormedFileCarriesEveryEntry",
+			facts: fromFile(`[{"title":"a","decision":"b","rationale":"c"},{"title":"d","decision":"e","rationale":"f","pattern_entry":"PATTERN-x","pattern_action":"background","pattern_old":"g","pattern_new":"h"}]`),
+			want: []loomcore.DecisionEntry{
+				{Title: "a", Decision: "b", Rationale: "c"},
+				{Title: "d", Decision: "e", Rationale: "f", PatternEntry: "PATTERN-x", PatternAction: "background", PatternOld: "g", PatternNew: "h"},
+			},
 			wantReadsFrom: true,
 		},
 	}

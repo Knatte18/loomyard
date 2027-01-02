@@ -107,6 +107,30 @@ func (e LocalEntry) WithRule(rule string) LocalEntry {
 	return e
 }
 
+// WithBackgroundEdit returns the entry with newText in place of oldText in its background.
+// Neither text may be blank.
+func (e LocalEntry) WithBackgroundEdit(oldText, newText string) (LocalEntry, error) {
+	const wayForward = "way forward: copy the place word for word from the background that `lym heddle get %s` prints"
+	slug := strings.ToLower(e.ID)
+	switch strings.Count(e.Background, oldText) {
+	case 0:
+		return LocalEntry{}, fmt.Errorf("the background of %s does not hold the old text %q; "+wayForward, e.ID, oldText, slug)
+	case 1:
+		e.Background = strings.TrimSpace(strings.Replace(e.Background, oldText, newText, 1))
+		return e, nil
+	}
+	return LocalEntry{}, fmt.Errorf("the background of %s holds the old text %q more than once; "+wayForward+", with enough of the text around it to name one place", e.ID, oldText, slug)
+}
+
+// HoldsBackgroundEdit reports whether the background already reads as it does once newText has replaced oldText.
+// It reports false where newText is a part of oldText, since finding newText then shows nothing.
+func (e LocalEntry) HoldsBackgroundEdit(oldText, newText string) bool {
+	if !strings.Contains(e.Background, strings.TrimSpace(newText)) || strings.Contains(oldText, newText) {
+		return false
+	}
+	return strings.Contains(newText, oldText) || !strings.Contains(e.Background, oldText)
+}
+
 // LocalFile is one file of the local form.
 // Path is slash-separated and relative to the anchor.
 type LocalFile struct {
