@@ -580,8 +580,7 @@
 //     A derived state of halted counts as the child's halt, so a stop whose child does not read is held too.
 //     Only a stop the child's halt alone makes is asked about:
 //     one that batten's state, a paused, cancelling or cancelled run or a died wait also makes is told.
-//   - A run stopped by nothing but a pause an agent asked for, an orch's or a trial's, owes no line;
-//     the dobby log carries it.
+//   - A run stopped by nothing but a pause an agent asked for is only logged.
 //   - A run listed Waiting, whose live driver waits out a network failure, keeps its last reading and owes no line.
 //   - So does a batten stop while batten's driver lock is held and no pause or cancel covers the run:
 //     the live driver re-steps or judges it, and lets go of the run only once it hands the stop back.
