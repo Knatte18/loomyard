@@ -306,8 +306,9 @@ func (fz *Finalize) holdsFixerChange() (bool, error) {
 	return reason != "" || rec.Baseline != "", nil
 }
 
-// keepOutOfBatches gives the run's queue entry the failed outcome at the task head when it has none,
-// so no leader takes the run while its parent lock is freed.
+// keepOutOfBatches keeps the run out of every batch, so no leader takes it while its parent lock is freed.
+// A queue entry with no lasting outcome gets the lasting failed outcome at the task head.
+// An entry has no lasting outcome when it has none, or a failed one that the run's next join drops.
 // It returns nil when the call goes on.
 func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 	return fz.failUndecidedEntry(ctx, func(head string) error {
@@ -315,7 +316,15 @@ func (fz *Finalize) keepOutOfBatches(ctx context.Context) *ending {
 	})
 }
 
-// failUndecidedEntry calls setFailed with the task head when the run's queue entry has no outcome.
+// keepOutUntilRejoin keeps the run's queue entry out of every batch until the run joins the queue again.
+// An entry with a lasting outcome keeps it.
+// It returns nil when the call goes on.
+func (fz *Finalize) keepOutUntilRejoin(ctx context.Context) *ending {
+	return fz.failUndecidedEntry(ctx, func(head string) error { return fz.deps.Queue.FailUntilRejoin(fz.deps.Slug, head) })
+}
+
+// failUndecidedEntry calls setFailed with the task head when the run's queue entry has no lasting outcome:
+// none, or a failed one that the run's next join drops.
 // It returns nil when the call goes on.
 func (fz *Finalize) failUndecidedEntry(ctx context.Context, setFailed func(head string) error) *ending {
 	if fz.deps.Queue == nil {
@@ -328,7 +337,8 @@ func (fz *Finalize) failUndecidedEntry(ctx context.Context, setFailed func(head 
 	if err != nil {
 		return failed("read the queue entry", err)
 	}
-	if !found || entry.Outcome != "" {
+	undecided := entry.Outcome == "" || entry.Outcome == landingqueue.OutcomeFailed && entry.UntilRejoin
+	if !found || !undecided {
 		return nil
 	}
 	head, err := fz.deps.TaskHead()

@@ -110,7 +110,13 @@ func TestStore_Entries(t *testing.T) {
 			if got := slugs(t, store); !slices.Equal(got, []string{"alpha"}) {
 				t.Errorf("entries beside a gate mark = %v; want [alpha]", got)
 			}
-			if err := store.RemoveGateMark(); err != nil {
+			if err := store.RemoveGateMark("beta", livePID, "t1"); err != nil {
+				t.Fatal(err)
+			}
+			if _, found, err := store.ReadGateMark(); err != nil || !found {
+				t.Errorf("ReadGateMark() after another leader's RemoveGateMark = %v, %v; want true, nil", found, err)
+			}
+			if err := store.RemoveGateMark("alpha", livePID, "t1"); err != nil {
 				t.Fatal(err)
 			}
 			if _, found, err := store.ReadGateMark(); err != nil || found {

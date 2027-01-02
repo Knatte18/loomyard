@@ -207,11 +207,9 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		results   []verifytree.Result
 		logs      []string
 		wantCalls []string
-		// wantMarked tells, per verify call, whether the batch's gate mark stood during it.
-		wantMarked []bool
-		wantHalt   HaltKind
-		wantWaits  []time.Duration
-		wantHeld   bool
+		wantHalt  HaltKind
+		wantWaits []time.Duration
+		wantHeld  bool
 		// wokeReads is how many reads, from the first on, find that the machine woke recently.
 		wokeReads int
 		// failedNotices is how many notices, from the first on, fail to go out.
@@ -220,35 +218,42 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		wantNotices int
 		// wantCheckouts, when set, is the commits checked out for the gates, in order.
 		wantCheckouts []string
+		// leftRun adds a third run that is given an outcome after the batch was taken, with its gate watched.
+		leftRun bool
 	}{
+		{
+			name:      "ARunLeftOutBeforeTheChainLeavesTheWatchedGatesMark",
+			results:   []verifytree.Result{crashed},
+			logs:      []string{""},
+			wantCalls: []string{whole},
+			wantHalt:  HaltRunnerCrash,
+			leftRun:   true,
+		},
 		{
 			// The chain's gate and its rerun fail, the probe passes,
 			// and a crash of the prefix's whole gate ends the call there.
-			name:       "PrefixRunsTheWholeGateWhenTheProbeHoldsOnlyPartOfTheChainsFailures",
-			results:    []verifytree.Result{failing, failing, passing, crashed},
-			logs:       []string{bothTiers, failureReport(tier0Lines...), "", ""},
-			wantCalls:  []string{whole, rerun, probe, whole},
-			wantMarked: []bool{false, false, false, false},
-			wantHalt:   HaltRunnerCrash,
+			name:      "PrefixRunsTheWholeGateWhenTheProbeHoldsOnlyPartOfTheChainsFailures",
+			results:   []verifytree.Result{failing, failing, passing, crashed},
+			logs:      []string{bothTiers, failureReport(tier0Lines...), "", ""},
+			wantCalls: []string{whole, rerun, probe, whole},
+			wantHalt:  HaltRunnerCrash,
 		},
 		{
 			// A pause stopped the command after it rewrote a tracked file, so the call finds the tree dirty.
 			// The call is made again once the file is put back.
-			name:       "DirtyResultOverTheGatesOwnChangesIsGatedAgain",
-			results:    []verifytree.Result{{Status: verifytree.StatusDirty, Dirty: []string{"packages.lock.json"}}, failing, failing, passing, crashed},
-			logs:       []string{"", bothTiers, failureReport(tier0Lines...), "", ""},
-			wantCalls:  []string{whole, whole, rerun, probe, whole},
-			wantMarked: []bool{false, false, false, false, false},
-			wantHalt:   HaltRunnerCrash,
+			name:      "DirtyResultOverTheGatesOwnChangesIsGatedAgain",
+			results:   []verifytree.Result{{Status: verifytree.StatusDirty, Dirty: []string{"packages.lock.json"}}, failing, failing, passing, crashed},
+			logs:      []string{"", bothTiers, failureReport(tier0Lines...), "", ""},
+			wantCalls: []string{whole, whole, rerun, probe, whole},
+			wantHalt:  HaltRunnerCrash,
 		},
 		{
-			// A gate the farm refused blames no run: the same chain is gated again under the mark until a call judges code.
+			// A gate the farm refused blames no run: the same chain is gated again until a call judges code.
 			// The outage outlasts the grace after a wake, so its one notice goes out late.
 			name:        "ChainIsGatedAgainUntilACallJudgesCode",
 			results:     []verifytree.Result{failing, failing, failing, failing, failing, crashed},
 			logs:        []string{refused, refused, refused, refused, refused, ""},
 			wantCalls:   []string{whole, whole, whole, whole, whole, whole},
-			wantMarked:  []bool{false, true, true, true, true, true},
 			wantHalt:    HaltRunnerCrash,
 			wantWaits:   []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute, 15 * time.Minute},
 			wantHeld:    true,
@@ -260,7 +265,6 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			results:       []verifytree.Result{failing, failing, failing, crashed},
 			logs:          []string{refused, refused, refused, ""},
 			wantCalls:     []string{whole, whole, whole, whole},
-			wantMarked:    []bool{false, true, true, true},
 			wantHalt:      HaltRunnerCrash,
 			wantWaits:     []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute},
 			wantHeld:      true,
@@ -268,23 +272,21 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			wantNotices:   2,
 		},
 		{
-			name:       "OutageThatEndsWithinTheGraceAfterAWakeSendsNoNotice",
-			results:    []verifytree.Result{failing, failing, crashed},
-			logs:       []string{refused, refused, ""},
-			wantCalls:  []string{whole, whole, whole},
-			wantMarked: []bool{false, true, true},
-			wantHalt:   HaltRunnerCrash,
-			wantWaits:  []time.Duration{2 * time.Minute, 4 * time.Minute},
-			wantHeld:   true,
-			wokeReads:  2,
+			name:      "OutageThatEndsWithinTheGraceAfterAWakeSendsNoNotice",
+			results:   []verifytree.Result{failing, failing, crashed},
+			logs:      []string{refused, refused, ""},
+			wantCalls: []string{whole, whole, whole},
+			wantHalt:  HaltRunnerCrash,
+			wantWaits: []time.Duration{2 * time.Minute, 4 * time.Minute},
+			wantHeld:  true,
+			wokeReads: 2,
 		},
 		{
-			name:       "PrefixRunsTheWholeGateWhenTheProbeFailsOnAnotherTest",
-			results:    []verifytree.Result{failing, failing, failing, crashed},
-			logs:       []string{bothTiers, failureReport(tier0Lines...), otherTest, ""},
-			wantCalls:  []string{whole, rerun, probe, whole},
-			wantMarked: []bool{false, false, false, false},
-			wantHalt:   HaltRunnerCrash,
+			name:      "PrefixRunsTheWholeGateWhenTheProbeFailsOnAnotherTest",
+			results:   []verifytree.Result{failing, failing, failing, crashed},
+			logs:      []string{bothTiers, failureReport(tier0Lines...), otherTest, ""},
+			wantCalls: []string{whole, rerun, probe, whole},
+			wantHalt:  HaltRunnerCrash,
 		},
 		{
 			// The leader's own prefix fails the chain's test, and so does the parent with no run on it.
@@ -292,7 +294,6 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			results:       []verifytree.Result{failing, failing, failing, failing},
 			logs:          []string{failureReport(tier0Lines...), failureReport(tier0Lines...), failureReport(tier0Lines...), failureReport(tier0Lines...)},
 			wantCalls:     []string{whole, probe, probe, probe},
-			wantMarked:    []bool{false, false, false, false},
 			wantHalt:      "parent-fails",
 			wantCheckouts: []string{"second", "first", "base"},
 		},
@@ -302,7 +303,6 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			results:       []verifytree.Result{failing, failing, failing, failing},
 			logs:          []string{cutShort, cutShort, cutShort, cutShort},
 			wantCalls:     []string{whole, wholePackage, probe, probe},
-			wantMarked:    []bool{false, false, false, false},
 			wantHalt:      "parent-fails",
 			wantCheckouts: []string{"second", "first", "base"},
 		},
@@ -312,7 +312,6 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			results:       []verifytree.Result{failing, failing, failing, failing},
 			logs:          []string{unrunRest, failureReport(tier0Lines...), failureReport(tier0Lines...), failureReport(tier0Lines...)},
 			wantCalls:     []string{whole, rerunWithRest, probe, probe},
-			wantMarked:    []bool{false, false, false, false},
 			wantHalt:      "parent-fails",
 			wantCheckouts: []string{"second", "first", "base"},
 		},
@@ -328,7 +327,6 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 				}
 			}
 			var calls, checkouts []string
-			var marked []bool
 			// waits holds one total per pause between two verify calls; waited counts the time slept since the last one.
 			var waits []time.Duration
 			var waited time.Duration
@@ -350,10 +348,9 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 				call := min(len(calls), len(tt.results)-1)
 				calls = append(calls, command)
 				mark, found, err := queue.ReadGateMark()
-				if err != nil {
-					t.Errorf("read the gate mark: %v", err)
+				if err != nil || !found || !slices.Equal(mark.Members, []string{"me", "other"}) {
+					t.Errorf("gate mark during verify call %d = %+v, found %v, %v; want one naming both runs", len(calls), mark, found, err)
 				}
-				marked = append(marked, found && slices.Equal(mark.Members, []string{"me", "other"}))
 				result := tt.results[call]
 				result.Log = filepath.Join(dir, fmt.Sprintf("verify-%d.log", call))
 				if err := os.WriteFile(result.Log, []byte(tt.logs[call]), 0o644); err != nil {
@@ -385,8 +382,13 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					Lock:          ParentLockDeps{Owner: func() (parentlock.Owner, error) { return parentlock.Owner{Slug: "me"}, nil }},
 					VerifyCommand: func(string) (string, error) { return whole, nil },
 					TaskHead:      func() (string, error) { return "task-head", nil },
-					BuildChain: func(string, []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
-						return fabricengine.ChainResult{Commits: []fabricengine.ChainCommit{{Slug: "me", Commit: "first"}, {Slug: "other", Commit: "second"}}}, nil
+					BuildChain: func(_ string, links []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+						commits := map[string]string{"me": "first", "other": "second", "left": "third"}
+						var built fabricengine.ChainResult
+						for _, link := range links {
+							built.Commits = append(built.Commits, fabricengine.ChainCommit{Slug: link.Slug, Commit: commits[link.Slug]})
+						}
+						return built, nil
 					},
 					Detach: DetachDeps{
 						WriteMarker: func() error { return nil },
@@ -399,7 +401,18 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 				resolver: &recordingResolver{result: resolved(true)},
 			}
 			fz.deps.MergeRecordPath = filepath.Join(dir, "merge-record.yaml")
-			members := []batchMember{{entry: landingqueue.Entry{Slug: "me"}}, {entry: landingqueue.Entry{Slug: "other"}}}
+			members := []batchMember{{entry: landingqueue.Entry{Slug: "me", TaskHead: "head-me"}}, {entry: landingqueue.Entry{Slug: "other", TaskHead: "head-other"}}}
+			if tt.leftRun {
+				left := landingqueue.Entry{Slug: "left", TaskHead: "head-left"}
+				if err := queue.Join(left); err != nil {
+					t.Fatal(err)
+				}
+				if err := queue.FailUntilRejoin(left.Slug, left.TaskHead); err != nil {
+					t.Fatal(err)
+				}
+				members = append(members, batchMember{entry: left})
+				fz.join.watch = []string{"me", "other", "left"}
+			}
 
 			settled, end := fz.leadBatch(context.Background(), &recordingParentMerger{headSHA: "base"}, members, "")
 			endWait()
@@ -413,8 +426,8 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			if tt.wantCheckouts != nil && !slices.Equal(checkouts, tt.wantCheckouts) {
 				t.Errorf("leadBatch() checked out %q; want %q", checkouts, tt.wantCheckouts)
 			}
-			if !slices.Equal(marked, tt.wantMarked) {
-				t.Errorf("leadBatch() gate mark stood per call = %v; want %v", marked, tt.wantMarked)
+			if mark, found, err := queue.ReadGateMark(); err != nil || found {
+				t.Errorf("gate mark after leadBatch() = %+v, found %v, %v; want none", mark, found, err)
 			}
 			if !slices.Equal(waits, tt.wantWaits) {
 				t.Errorf("leadBatch() waited %v; want %v", waits, tt.wantWaits)

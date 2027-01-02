@@ -127,8 +127,7 @@ func (fz *Finalize) waitForHold(ctx context.Context) *ending {
 	if nothing, end := fz.nothingLeftToLand(ctx); nothing || end != nil {
 		return end
 	}
-	keep := func(head string) error { return fz.deps.Queue.FailUntilRejoin(fz.deps.Slug, head) }
-	if end := fz.failUndecidedEntry(ctx, keep); end != nil {
+	if end := fz.keepOutUntilRejoin(ctx); end != nil {
 		return end
 	}
 	wait := &holdWait{fz: fz, record: parentlock.NewWait(fz.deps.ParentBranch, "")}

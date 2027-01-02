@@ -87,6 +87,13 @@
 // While another live run holds the parent lock, Finalize also gates the task worktree with no lock held.
 // A run whose task head and parent head still match that pass gates nothing under the lock,
 // unless it leads a batch of runs waiting in the queue.
+// A run whose own such gate fails while the lock holder's batch holds it leaves the failure to that batch:
+// it merges nothing, starts no fixer, halts nothing over that failure and waits for the lock.
+// A check of that failure that errors, or leaves the worktree off its branch, still ends the call.
+// The batch holds its runs from before it builds its chain until it has landed them, left them out or given up.
+// A run that answers a failure by merging a moved parent is in no batch until it joins the queue again.
+// Bound: a batch can take a run in right after that run found itself in none and before its queue entry says so.
+// The batch is then gated again without the run.
 // Bound: the pass is kept in the process alone, so a Finalize resumed in another process gates under the lock.
 // A run can only land alone when it holds a fixer change no gate pass judged,
 // or when its landing merges or drops a pull request.

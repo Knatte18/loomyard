@@ -231,14 +231,16 @@ func (fz *Finalize) parentFailureReason(parentCommit string, tests []gateslot.Fa
 // its failed tests all fail there too, or their run there got no verdict.
 // That commit is the one the latest merge-in brought into the gated tree.
 // firstRun is what the gate's first run failed when failed is a later run's result, and is zero otherwise.
-// It returns nil when the run stays to blame, or when a batch landed the run meanwhile.
+// It returns nil when the run stays to blame, or when a batch landed the run or took it in meanwhile.
+// A failed check, or a worktree that could not be put back, ends the call also while a batch holds the run.
 func (fz *Finalize) gatedParentFailure(ctx context.Context, failed verifytree.Result, firstRun gateFailures) *ending {
 	record, _, err := ReadMergeRecord(fz.deps.MergeRecordPath)
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the merge record: %w", finalizeName, err))
 	}
 	end := fz.parentFailure(ctx, record.MergedTip, failed, firstRun)
-	if end == nil || fz.landedWhilePreVerifying() {
+	// Only a halt with a kind judges the failure, which a batch holding the run settles itself.
+	if end == nil || end.out.HaltKind != "" && fz.leavesFailureToBatch() {
 		return nil
 	}
 	// The record names a failure for a fixer of this run to mend, and the run has none.

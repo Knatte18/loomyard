@@ -303,9 +303,7 @@ func (fz *Finalize) detachedStop(ctx context.Context) *ending {
 // mergeUnlocked is step 1b1: with no lock held, it merges the parent's tip into the task worktree.
 // A run this machine may not land ends before anything is merged into its worktree.
 // A parent ahead of its upstream by owed landing tips alone is merged at its local tip, the head a landing lands on.
-// A landing known to need GitHub cannot land until origin holds the owed tips.
-// Such a landing is the exception and merges the upstream tip.
-// A failed read of whether it needs GitHub merges the upstream tip too.
+// A landing known to need GitHub, or whose need cannot be read, merges the upstream tip.
 // A need that only GitHub's repository rules set is not known there, since reading them is a GitHub call.
 // A parent already holding the task's work is not merged.
 // A run whose queue entry is landed, on a commit the parent holds and at the current task head, is not merged either.
@@ -570,6 +568,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 // The run then runs its passes again and takes the lock again at the front of the queue.
 // A Finalize that holds no lock, as with no lock store, frees nothing; it goes on in the same pass.
 func (fz *Finalize) freeLock() {
+	fz.unmarkGate()
 	if !fz.lockHeld {
 		return
 	}
@@ -800,6 +799,7 @@ func (fz *Finalize) recheckLock(ctx context.Context) *ending {
 // A failed spawn spends no attempt.
 // It returns nil when the tree passed and its change is settled, and the caller proceeds.
 // It returns nil too, with no fixer or fix review run, when a lock holder's batch landed the run during a lock-free gate.
+// So it does when that batch holds the run as such a gate fails.
 // So it does when a run joining the batch stopped the gate, which the pass's join state then says.
 func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	attemptsPath := FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)
@@ -818,7 +818,7 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	if end != nil {
 		return end
 	}
-	if fz.join.joined {
+	if fz.join.joined || gateReason != "" && fz.leavesFailureToBatch() {
 		return nil
 	}
 	if end := fz.gateStop(ctx, halting, gateReason, gateResult); end != nil || fz.preVerifyDropped {
@@ -842,8 +842,8 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		if end := fz.gatedParentFailure(ctx, gateResult, fz.firstRun); end != nil {
 			return end
 		}
-		// A batch may have landed the run during the check, and a landed run has no cap to end on.
-		if fz.landedWhilePreVerifying() {
+		// A batch may have landed the run or taken it in during the check, and such a run has no cap to end on.
+		if fz.leavesFailureToBatch() {
 			return nil
 		}
 		gate := spentGateOf(gateResult, gateReason)
@@ -875,9 +875,9 @@ func (fz *Finalize) readAttempts(path string) (FixerAttempts, string, error) {
 // An end over a parent that has moved clears them too, and the run then starts over from the lock-free merge.
 // Its change is not judged while its gate fails: the record keeps it for the next judging.
 // A spent end ends as a spent cap, and every other end halts with its reason.
-// A run a lock holder's batch landed during the pre-verify's gate runs no fixer, and it returns nil.
+// A run a lock holder's batch landed or holds during the pre-verify runs no fixer, and it returns nil.
 func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
-	if fz.landedWhilePreVerifying() {
+	if fz.leavesFailureToBatch() {
 		return nil
 	}
 	if end := fz.keepOutOfBatches(ctx); end != nil {

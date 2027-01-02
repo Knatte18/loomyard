@@ -23,10 +23,8 @@ const movedMergesBeforeFixer = 2
 // A failure the parent has too halts the row, with no fixer turn.
 // So does one whose run on the parent got no verdict.
 // It returns nil when the pass ends for a moved parent, or when the fixer's change was let through.
+// It returns nil too, with nothing changed, when a batch took the run in meanwhile.
 func (fz *Finalize) fixFailure(ctx context.Context, rec FixerAttempts, failed verifytree.Result, firstRun gateFailures) *ending {
-	if fz.landedWhilePreVerifying() {
-		return nil
-	}
 	if fz.takesMovedParent() {
 		return fz.endPassForParent(ctx)
 	}
@@ -65,8 +63,18 @@ func (fz *Finalize) carryFixerChange(ctx context.Context, rec FixerAttempts) *en
 }
 
 // endPassForParent ends the pass so the run starts over from the lock-free merge, freeing the parent lock if it holds it.
+// The run's queue entry is first kept out of every batch until the run joins again, since the merge moves its head.
 // It returns nil when the pass ends, and the landing's ending otherwise.
+// A run a batch took in meanwhile is left as it is and its merge is not counted, which returns nil too.
+// The caller must have counted the merge.
 func (fz *Finalize) endPassForParent(ctx context.Context) *ending {
+	if fz.leavesFailureToBatch() {
+		fz.movedMerges--
+		return nil
+	}
+	if end := fz.keepOutUntilRejoin(ctx); end != nil {
+		return end
+	}
 	if end := fz.freeLeaderLock(ctx); end != nil {
 		return end
 	}

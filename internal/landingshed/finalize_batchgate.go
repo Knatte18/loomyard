@@ -72,15 +72,11 @@ func failedWithNoFailingRun(result verifytree.Result) bool {
 // gateStop ends the call of a run gating alone whose gate judged no code, and returns nil for any other gate.
 // halting says the gate already named such a stop, and reason is why it failed, empty for a pass.
 // A lock-free pre-verify whose gate failed with no failed run halts nothing.
-// Unless a batch landed the run meanwhile, it is marked in preVerifyDropped,
+// It is marked in preVerifyDropped,
 // the failed gate's landing failure record is cleared, and a gate under the lock is still to come.
 func (fz *Finalize) gateStop(ctx context.Context, halting bool, reason string, result verifytree.Result) *ending {
 	switch {
 	case fz.preVerifying && reason != "" && failedWithNoFailingRun(result):
-		// A run a batch landed during its pre-verify has nothing left to drop.
-		if fz.landedWhilePreVerifying() {
-			return nil
-		}
 		logger.Info("landingshed: the pre-verify's gate failed with no failed run, so it is dropped and the run waits for the parent lock",
 			"producer", finalizeName, "log", result.Log)
 		fz.gate.clearFailure()

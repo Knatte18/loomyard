@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/parentlock"
@@ -23,6 +24,10 @@ type upToDateResolver struct {
 	// local is the local parent branch's head, which a merge of "" brings in.
 	local *string
 	last  string
+	// merges are the parent commits merged, in order.
+	merges []string
+	// onMerge, when set, is called with each parent commit as it is merged.
+	onMerge func(merged string)
 }
 
 // Resolve returns a resolved merge of tip, or of the local parent head when tip is empty.
@@ -34,6 +39,10 @@ func (r *upToDateResolver) Resolve(_ context.Context, _, tip string) (mergeresol
 	}
 	upToDate := merged == r.last
 	r.last = merged
+	r.merges = append(r.merges, merged)
+	if r.onMerge != nil {
+		r.onMerge(merged)
+	}
 	return resolved(upToDate), nil
 }
 
@@ -43,6 +52,7 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 
 	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
 	passing := verifytree.Result{Status: verifytree.StatusPassed}
+	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, Cause: gateslot.CauseRunnerCrash}
 	tests := []struct {
 		name string
 		// whileWaiting, when set, moves the parent or the task head while the run waits for the lock.
@@ -51,11 +61,17 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		refused bool
 		// landedDuringGate makes a lock holder's batch land the run during the first verify.
 		landedDuringGate bool
+		// takenDuringGate makes the lock holder's batch take the run in during the first verify, and land without it.
+		takenDuringGate bool
+		// movedDuringGate moves the parent during the first verify.
+		movedDuringGate bool
 		// gates scripts the verifies in order;
 		// the last answers every later one.
 		gates []verifytree.Result
 		// wantLockAtVerify is whether the run held the parent lock at each verify.
 		wantLockAtVerify []bool
+		// wantMerges, when set, is the parent commits merged into the task branch, in order.
+		wantMerges []string
 	}{
 		{name: "an unmoved parent lands on the pre-verify's pass", gates: []verifytree.Result{passing}, wantLockAtVerify: []bool{false}},
 		{
@@ -68,6 +84,18 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 		},
 		{name: "a gate that shows no failed run is no pass", refused: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, true}},
 		{name: "a failure of a run landed during the gate runs no fixer", landedDuringGate: true, gates: []verifytree.Result{failing}, wantLockAtVerify: []bool{false}},
+		{name: "a failure of a run in the holder's batch runs no fixer", takenDuringGate: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, true}},
+		{name: "a crashed gate of a run in the holder's batch halts nothing", takenDuringGate: true, gates: []verifytree.Result{crashed, passing}, wantLockAtVerify: []bool{false, true}},
+		{
+			name:            "a failure of a run in the holder's batch merges a moved parent only under the lock",
+			takenDuringGate: true, movedDuringGate: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, true},
+			wantMerges: []string{"p1", "p2"},
+		},
+		{
+			name:            "a run no batch holds is kept out of batches while it merges a moved parent",
+			movedDuringGate: true, gates: []verifytree.Result{failing, passing}, wantLockAtVerify: []bool{false, false},
+			wantMerges: []string{"p1", "p2", "p2"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,7 +106,8 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 				return fabriclayout.ParentTips{Local: parent, Upstream: parent, Relation: fabriclayout.ParentEqual}, nil
 			}
 			fx.merger.preMergeHeadSHA = &parent
-			fx.fz.resolver = &upToDateResolver{local: &parent}
+			resolver := &upToDateResolver{local: &parent}
+			fx.fz.resolver = resolver
 			store := fx.deps.Lock.Store
 			other := parentlock.Owner{Slug: "other", Pair: "/p/other", RunID: "r2", PID: 111, StartTime: "t1"}
 			if _, err := store.TryAcquire("main", other); err != nil {
@@ -99,11 +128,23 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 			}
 			scripted := fx.gate.fake.onVerify
 			var queue *landingqueue.Store
-			if tt.landedDuringGate {
+			if tt.landedDuringGate || tt.takenDuringGate || tt.movedDuringGate {
 				queue = &landingqueue.Store{Dir: t.TempDir(), Branch: "main", Alive: func(int, string) bool { return true }}
 				fx.fz.deps.Queue = queue
 				fx.fz.deps.RecordsHead = func() (string, error) { return "records-head", nil }
 				fx.fz.deps.IsAncestor = func(sha, _ string) (bool, error) { return sha == "land1", nil }
+			}
+			if tt.movedDuringGate && !tt.takenDuringGate {
+				resolver.onMerge = func(string) {
+					// The second merge is the first to bring the moved parent; the run has joined again by any later one.
+					if len(resolver.merges) != 2 {
+						return
+					}
+					entry, _, err := queue.Read("me")
+					if err != nil || entry.Outcome != landingqueue.OutcomeFailed || !entry.UntilRejoin {
+						t.Errorf("queue entry of me during the merge of the moved parent = %+v, %v; want a failed outcome until it joins again", entry, err)
+					}
+				}
 			}
 			var lockAtVerify []bool
 			fx.gate.fake.onVerify = func() {
@@ -114,6 +155,17 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 					if err := queue.SetOutcome("me", landingqueue.OutcomeLanded, "land1"); err != nil {
 						t.Errorf("land the run's entry: %v", err)
 					}
+				}
+				if len(lockAtVerify) > 1 {
+					return
+				}
+				if tt.takenDuringGate {
+					if err := queue.WriteGateMark(landingqueue.GateMark{Leader: "other", Members: []string{"other", "me"}}); err != nil {
+						t.Errorf("mark the other run's batch: %v", err)
+					}
+				}
+				if tt.movedDuringGate {
+					parent = "p2"
 				}
 			}
 
@@ -132,6 +184,9 @@ func TestFinalize_PreVerifiesWhileAnotherRunHoldsTheLock(t *testing.T) {
 			}
 			if !slices.Equal(lockAtVerify, tt.wantLockAtVerify) {
 				t.Errorf("lock held at each verify = %v; want %v", lockAtVerify, tt.wantLockAtVerify)
+			}
+			if tt.wantMerges != nil && !slices.Equal(resolver.merges, tt.wantMerges) {
+				t.Errorf("parent commits merged = %q; want %q", resolver.merges, tt.wantMerges)
 			}
 		})
 	}

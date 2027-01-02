@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
@@ -409,18 +410,27 @@ func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 // the same chain is gated again, with the lock held, until a call judges code or a Finalize pause halts the row.
 // A gate of the chain or of a prefix of it that fails only on test packages over their time budget, cost baseline
 // or test count gives up the batch, and each run then lands alone.
+// The gate mark names the batch from before its first chain is built until this returns or the lock is freed,
+// so no run of the batch answers a failed gate of its own while the batch may still land it.
 // A run that joins while the chain's gate is young stops it; the pass's join state says so, with a false answer.
 // It reports whether it settled the pass.
 // A false answer leaves the caller to land alone.
 // A true one with a nil ending is a pass that freed the lock.
 func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members []batchMember, notice string) (bool, *ending) {
 	defer fz.removeDetachMarker()
+	defer fz.unmarkGate()
 	failed := func(what string, err error) (bool, *ending) {
 		return true, fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
 	}
 	leader := members[0].entry.Slug
 	for builds := 0; mayBuildChain(builds, fz.deps.Config.BatchSize()); builds++ {
 		members = slices.DeleteFunc(members, func(m batchMember) bool { return m.leftOut })
+		// A run that finds no mark gives its entry an outcome before it changes, so the entries are read after the mark.
+		fz.markGate(memberSlugs(members), time.Time{})
+		var err error
+		if members, err = fz.dropDecided(members); err != nil {
+			return failed("read the queue entries of the batch", err)
+		}
 		if len(members) < 2 || members[0].entry.Slug != leader {
 			return false, nil
 		}
@@ -459,11 +469,12 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 			return false, nil
 		}
 
+		gated := fz.narrowBatchToChain(chain)
 		tip := chain.Commits[len(chain.Commits)-1].Commit
 		var result verifytree.Result
 		var reason string
 		var chainFailures gateFailures
-		end := fz.gateUntilJudged(ctx, chainSlugs(chain.Commits), func() (verifytree.Result, string, *ending) {
+		end := fz.gateUntilJudged(ctx, gated, func() (verifytree.Result, string, *ending) {
 			var end *ending
 			result, reason, chainFailures, end = fz.gateChainCommit(ctx, tip, testsProbe{})
 			return result, reason, end
@@ -570,10 +581,13 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 			}
 		}
 	}
+	// The mark stops naming the runs left out, which the batch will not land.
 	if passing == 0 {
+		fz.unmarkGate()
 		fz.removeDetachMarker()
 		return fz.failAsCulprit(ctx, base, failed), false
 	}
+	fz.markGate(chainSlugs(chain[:passing]), time.Time{})
 	_, end = fz.landPrefix(ctx, parent, base, chain[:passing], members, notice)
 	return end, false
 }

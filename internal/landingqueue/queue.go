@@ -42,7 +42,8 @@ const (
 	// OutcomeFailed means the run lands alone, with its own gate and fixer:
 	// a batch's gate failed on its work, its own fixer or fix review took it,
 	// or it waits for queued runs to land first.
-	// A run waiting for a held landing has it until it joins again.
+	// Two runs have it until they join again:
+	// one waiting for a held landing, and one that merges a moved parent after a failed gate.
 	OutcomeFailed Outcome = "failed"
 )
 
@@ -97,15 +98,16 @@ type MarkMember struct {
 	Records string `json:"records"`
 }
 
-// GateMark records the gate a batch leader runs under the parent lock.
-// It tells whether that gate's batch takes a run that joins the queue meanwhile.
+// GateMark records a gate under the parent lock,
+// or a landing batch from before its chain is built until it has landed, is given up or frees the lock.
+// It tells until when the batch takes a run that joins the queue.
 type GateMark struct {
-	// Leader is the slug of the run that gates;
+	// Leader is the slug of the run that gates or leads the batch;
 	// PID and StartTime name its process.
 	Leader    string `json:"leader"`
 	PID       int    `json:"pid"`
 	StartTime string `json:"start_time"`
-	// Members are the slugs of the runs the gate judges, the leader's first.
+	// Members are the slugs of the runs the gate or the batch holds, the leader's first.
 	Members []string `json:"members"`
 	// TakesUntil is the time up to which the leader stops its gate for a run that joins, to take that run into its batch.
 	// The zero time takes none.
@@ -424,10 +426,13 @@ func (s *Store) ReadGateMark() (GateMark, bool, error) {
 	return mark, true, nil
 }
 
-// RemoveGateMark deletes the standing gate mark;
-// an absent one is no error.
-func (s *Store) RemoveGateMark() error {
-	if _, err := removeRecord(s.gateMarkPath(), func(GateMark) bool { return true }); err != nil {
+// RemoveGateMark deletes the standing gate mark when it names leader and that leader's process of pid and startTime;
+// an absent one, or another's, is no error.
+func (s *Store) RemoveGateMark(leader string, pid int, startTime string) error {
+	own := func(mark GateMark) bool {
+		return mark.Leader == leader && mark.PID == pid && mark.StartTime == startTime
+	}
+	if _, err := removeRecord(s.gateMarkPath(), own); err != nil {
 		return fmt.Errorf("remove landing gate mark: %w", err)
 	}
 	return nil

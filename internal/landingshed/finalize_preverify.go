@@ -30,7 +30,8 @@ type preVerifyState struct {
 	preVerifyOvertaken bool
 	// preVerifying reports that the gate running now is the lock-free pre-verify's.
 	preVerifying bool
-	// preVerifyDropped reports that the pre-verify's gate failed with no failed run, so it judged nothing.
+	// preVerifyDropped reports that the pre-verify's failed gate settles nothing:
+	// it failed with no failed run, or the lock holder's batch holds the run.
 	preVerifyDropped bool
 }
 
@@ -38,6 +39,8 @@ type preVerifyState struct {
 // It runs the landing gate and the merge fixer, and holds no lock.
 // A failure runs the merge fixer at once, and the run's queue entry gets the failed outcome first.
 // A gate that failed with no failed run judged no code: it runs no fixer, halts nothing and keeps no pass.
+// Nor does a failed gate of a run the lock holder's batch has taken in meanwhile.
+// That run merges nothing either and waits for the lock, so the batch can land it at the head its gate judges.
 // again is true when the run's passes are to start again from the lock-free merge:
 // when the fixer changed the task branch,
 // when a lock holder's batch landed the run during the gate, which runs no fixer and keeps no pass,
