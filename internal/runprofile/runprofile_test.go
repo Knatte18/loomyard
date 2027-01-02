@@ -71,8 +71,8 @@ func TestLoad(t *testing.T) {
 		wantRefusal  []string
 	}{
 		{
-			name:         "no file reads the template's ladder, docs, research, groundwork, driver, evaluation and defaults",
-			wantNames:    []string{"docs", "driver", "evaluation", "groundwork", "light", "research", "solid", "speed", "wide"},
+			name:         "no file reads the template's ladder, darn-only profiles and defaults",
+			wantNames:    []string{"docs", "driver", "evaluation", "groundwork", "lean", "light", "research", "solid", "speed", "wide"},
 			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"},
 		},
 		{
@@ -261,15 +261,19 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		profile string
-		darn    map[string]any
-		rounds  int
+		profile  string
+		darn     map[string]any
+		rounds   int
+		reviewer string
+		// changesCode reports that the profile's tasks may change a captured value, so its block leaves drift on.
+		changesCode bool
 	}{
-		{runprofile.DocsProfile, map[string]any{"writer": "sonnet[medium]"}, 1},
-		{runprofile.ResearchProfile, map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}, 1},
-		{runprofile.GroundworkProfile, map[string]any{"writer": "opus[medium]", "dossier": true}, 0},
-		{runprofile.DriverProfile, map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"}, 1},
-		{runprofile.EvaluationProfile, map[string]any{"writer": "opus[medium]", "no_change": true, "report_dir": ""}, 0},
+		{profile: runprofile.LeanProfile, darn: map[string]any{"writer": "sonnet[medium]", "switch_profile_to": "light"}, rounds: 1, reviewer: "sonnet[medium]", changesCode: true},
+		{profile: runprofile.DocsProfile, darn: map[string]any{"writer": "sonnet[medium]"}, rounds: 1, reviewer: "opus[medium]"},
+		{profile: runprofile.ResearchProfile, darn: map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}, rounds: 1, reviewer: "opus[medium]"},
+		{profile: runprofile.GroundworkProfile, darn: map[string]any{"writer": "opus[medium]", "dossier": true}, rounds: 0, reviewer: "opus[medium]"},
+		{profile: runprofile.DriverProfile, darn: map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"}, rounds: 1, reviewer: "opus[medium]"},
+		{profile: runprofile.EvaluationProfile, darn: map[string]any{"writer": "opus[medium]", "no_change": true, "report_dir": ""}, rounds: 0, reviewer: "opus[medium]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {
@@ -278,11 +282,12 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Drift scope is off since neither a docs task, a study nor a trial changes a captured value.
 			want := map[string]any{
-				"darn":  tt.darn,
-				"drift": map[string]any{"scope": "off"},
-				"loom":  map[string]any{"code": map[string]any{"max_bounces": tt.rounds, "hard_max_bounces": tt.rounds + 1, "reviewer_fan": "", "reviewer_model": "opus[medium]"}},
+				"darn": tt.darn,
+				"loom": map[string]any{"code": map[string]any{"max_bounces": tt.rounds, "hard_max_bounces": tt.rounds + 1, "reviewer_fan": "", "reviewer_model": tt.reviewer}},
+			}
+			if !tt.changesCode {
+				want["drift"] = map[string]any{"scope": "off"}
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Settings(%s, darn) = %v; want %v", tt.profile, got, want)

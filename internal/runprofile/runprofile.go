@@ -58,6 +58,10 @@ const LightProfile = "light"
 // SolidProfile names the template's profile of a change that needs more review.
 const SolidProfile = "solid"
 
+// LeanProfile names the template's darn-only profile for a small change its task describes in full.
+// A Sonnet writer makes the change, and a Sonnet reviewer gives it one plain review.
+const LeanProfile = "lean"
+
 // DocsProfile names the template's darn-only profile for documentation changes.
 // Its writer writes no report.
 const DocsProfile = "docs"

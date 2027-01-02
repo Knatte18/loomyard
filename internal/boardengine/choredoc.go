@@ -38,6 +38,7 @@
 // It takes the note's title, brief, body, recipe, motif_reason and outsider mark.
 // Its labels are the note's with recur_type in place of the chore type, and its chore field names the note.
 // It takes the note's run_settings, profile, account, dossiers, followup_off and project too, bar a project that is done.
+// A note with lean_quotes gives it those and its touches.
 // The one write that files it releases it and stamps the key on the note as recur_filed.
 // It stamps the time as recur_filed_at too.
 // Recurrence is the line and the next time every listing shows of a chore:

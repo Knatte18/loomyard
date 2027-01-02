@@ -11,11 +11,13 @@
 # Each perch's hard cap is its rounds plus one, so `lym loom circling continue` can grant one more round.
 # The Code-Review perch's rounds climb from speed to wide in a darn or sampler block, which sets no other review perch;
 # that perch keeps one round in every tapestry and arras block, where the plan perch gives solid more review than light.
-# Every darn block sets loom.code.reviewer_model, that of light to a Sonnet model-spec and every other to an Opus one:
+# Every darn block sets loom.code.reviewer_model, those of light and lean to a Sonnet model-spec and every other to an Opus one:
 # a darn run's Code-Review perch is its only review,
 # so it judges the entry's work items, decisions and acceptance steps as well as the diff.
 # The darn block of speed sets a Sonnet writer, and those of light, solid and wide leave the writer to the hub's darn.writer.
-# The darn-only profiles: docs has a Sonnet writer and writes no report;
+# The darn-only profiles: lean has a Sonnet writer and one plain Sonnet review, for a change its task describes in full,
+# and a run whose writer finds that the task needs a search or a design choice goes on from its start as light;
+# docs has a Sonnet writer and writes no report;
 # research has an Opus writer that commits a report under docs/research;
 # groundwork has an Opus writer whose report becomes its board entry, a dossier, and lands no code, so no Code-Review round runs;
 # driver has a Sonnet writer that commits a report of what it ran and recorded;
@@ -91,6 +93,10 @@ wide:
     sampler: {code_review: true}
   raddle:
     loom: {raddle: {auto_approve: false}}
+lean:
+  darn:
+    darn: {writer: "sonnet[medium]", switch_profile_to: "light"}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: "", reviewer_model: "sonnet[medium]"}}
 docs:
   darn:
     darn: {writer: "sonnet[medium]"}

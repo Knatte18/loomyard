@@ -120,9 +120,10 @@ func mergeHeadPresent(t *testing.T, dir string) bool {
 // remoteBranchTip returns the SHA origin holds for the branch checked out in repo.
 func remoteBranchTip(t *testing.T, repo string) string {
 	t.Helper()
-	fields := strings.Fields(gitkit.Git(t, repo, "ls-remote", "origin", "refs/heads/"+gitkit.CurrentBranch(t, repo)))
+	branch := gitkit.CurrentBranch(t, repo)
+	fields := strings.Fields(gitkit.Git(t, repo, "ls-remote", "origin", "refs/heads/"+branch))
 	if len(fields) == 0 {
-		t.Fatalf("origin of %s holds no branch %s", repo, gitkit.CurrentBranch(t, repo))
+		t.Fatalf("origin of %s holds no branch %s", repo, branch)
 	}
 	return fields[0]
 }

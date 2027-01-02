@@ -1339,7 +1339,7 @@ func stepProfiles(t *testing.T, f *cliFixture) {
 			t.Errorf("profile %q has no settings; got %v", name, profile)
 		}
 	}
-	if want := []string{"docs", "driver", "evaluation", "groundwork", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
+	if want := []string{"docs", "driver", "evaluation", "groundwork", "lean", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
 		t.Errorf("profile names = %v, want %v", names, want)
 	}
 	if want := map[string]any{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"}; !reflect.DeepEqual(result["defaults"], want) {
@@ -1384,7 +1384,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		{name: "a non-object value", payload: `{"slug":"bad","run_settings":3}`, wantErr: []string{"run_settings"}},
 		{name: "an unknown module", payload: `{"slug":"bad","run_settings":{"bogus":{"x":1}}}`, wantErr: []string{"bogus"}},
 		{name: "a profile that is not a string", payload: `{"slug":"bad","profile":3}`, wantErr: []string{"profile must be a string"}},
-		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, driver, evaluation, groundwork, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
+		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, driver, evaluation, groundwork, lean, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
 	}
 	for _, tt := range refusals {
 		t.Run("refuses "+tt.name, func(t *testing.T) {
@@ -1410,7 +1410,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		t.Run(tt.name+" refuses an unknown profile", func(t *testing.T) {
 			result := runJSON(t, 1, tt.verb, tt.payload)
 			message, _ := result["error"].(string)
-			for _, want := range []string{`"heavy"`, "known: docs, driver, evaluation, groundwork, light, research, solid, speed, wide"} {
+			for _, want := range []string{`"heavy"`, "known: docs, driver, evaluation, groundwork, lean, light, research, solid, speed, wide"} {
 				if !strings.Contains(message, want) {
 					t.Errorf("error %q lacks %q", message, want)
 				}

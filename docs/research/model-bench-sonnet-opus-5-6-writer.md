@@ -6,7 +6,8 @@ commit: 0018772e8
 by: sonnet-5-6-writer-bench, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the darn profile `lean` now takes the tasks whose entry passes the four signs,
+  which are not yet tried on other tasks than these eight.
 ```
 
 Is `claude-sonnet-5-6` good enough as the darn writer, and what does it save over `claude-opus-5-6` once the fixing after it is counted?

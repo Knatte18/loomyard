@@ -53,7 +53,7 @@ Example:
 Profiles come in name order, their settings one block per recipe, module name to config keys,
 the shape of a task's run_settings. An empty list prints as [].
 A task gets only its recipe's block. defaults names the profile a recipe's task takes naming none, but light for a discussed one.
-docs, research, groundwork, driver and evaluation are darn-only; "lym board entry-types" says when to choose each profile.
+lean, docs, research, groundwork, driver and evaluation are darn-only; "lym board entry-types" says when to choose each profile.
 Takes no payload. Edit the profiles with "lym config profiles".
 
 Output:

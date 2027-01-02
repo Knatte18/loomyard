@@ -38,6 +38,7 @@ func newSpecInputs(t *testing.T) DarnInputs {
 		StopMarkerPath:     filepath.Join(t.TempDir(), "stop-marker"),
 
 		ConditionStopMarkerPath: filepath.Join(t.TempDir(), "condition-stop-marker"),
+		ProfileSwitchMarkerPath: filepath.Join(t.TempDir(), "profile-switch-marker"),
 		SubagentModel:           "haiku",
 		MeasureCall:             measureCall,
 	}
@@ -99,6 +100,7 @@ const (
 const (
 	sealedExpectationHeading = "## The sealed expectation"
 	bugEntryHeading          = "## A bug entry"
+	profileSwitchHeading     = "## When the task needs a search or a design choice"
 	testEconomyHeading       = "\n## Test economy\n"
 	loosenedCheckHeading     = "\n## Loosened checks\n"
 )
@@ -150,7 +152,9 @@ func TestDarnSpec(t *testing.T) {
 		// empty asks for no report file.
 		reportDir string
 		// dossier is the Config's darn.dossier for the row.
-		dossier      bool
+		dossier bool
+		// switchTo is the Config's darn.switch_profile_to for the row.
+		switchTo     string
 		parentName   string
 		wantInPrompt func(in DarnInputs) []string
 		// wantAfterStep4 lists values the prompt must carry after the Step 4 heading.
@@ -166,7 +170,7 @@ func TestDarnSpec(t *testing.T) {
 			wantInPrompt: func(in DarnInputs) []string {
 				return []string{"fix-the-thing", in.DescriptionPath, filepath.ToSlash(in.SpecsDir), in.DecisionRecordPath, in.StopMarkerPath, in.ConditionStopMarkerPath, `model: "haiku"`, ungatedTestStep, ungatedSubagentGate, measureSubagentLine, measureNoSubagent, measureNoParentWayForward, testEconomyHeading, loosenedCheckHeading, "or a module-wide run.\n"}
 			},
-			wantNotInPrompt: []string{gatedNoGateStep, reportPath, dossierPath, studyRule, measureCall, sealedExpectationHeading, bugEntryHeading, ungatedSkippedProject},
+			wantNotInPrompt: []string{gatedNoGateStep, reportPath, dossierPath, studyRule, measureCall, sealedExpectationHeading, bugEntryHeading, profileSwitchHeading, ungatedSkippedProject},
 			wantNone:        1,
 			wantNoParent:    true,
 		},
@@ -224,6 +228,17 @@ func TestDarnSpec(t *testing.T) {
 			wantInPrompt: func(in DarnInputs) []string { return []string{gatedSkippedProject} },
 			wantNone:     1,
 			wantNoParent: true,
+		},
+		{
+			name:      "a run that can switch its profile tells the writer how to hand the task back",
+			configure: func(in *DarnInputs) {},
+			switchTo:  "light",
+			wantInPrompt: func(in DarnInputs) []string {
+				return []string{in.ProfileSwitchMarkerPath, "goes on under the profile `light`"}
+			},
+			wantAfterStep4: []string{profileSwitchHeading},
+			wantNone:       1,
+			wantNoParent:   true,
 		},
 		{
 			name: "a sealed drift expectation and a bug entry each bring their passage",
@@ -328,7 +343,7 @@ func TestDarnSpec(t *testing.T) {
 			tt.configure(&in)
 			reg := newTestRegistry(t)
 			cfg := cfg
-			cfg.ReportDir, cfg.Dossier = tt.reportDir, tt.dossier
+			cfg.ReportDir, cfg.Dossier, cfg.SwitchProfileTo = tt.reportDir, tt.dossier, tt.switchTo
 			table, err := DarnTable(in, cfg, reg)
 			if err != nil {
 				t.Fatalf("DarnTable() = _, %v; want nil error", err)
@@ -450,6 +465,10 @@ func TestDarnSpec_Refusals(t *testing.T) {
 		{"empty DecisionRecordPath", func(t *testing.T, in *DarnInputs, cfg *Config) { in.DecisionRecordPath = "" }, "DecisionRecordPath"},
 		{"empty StopMarkerPath", func(t *testing.T, in *DarnInputs, cfg *Config) { in.StopMarkerPath = "" }, "StopMarkerPath"},
 		{"empty ConditionStopMarkerPath", func(t *testing.T, in *DarnInputs, cfg *Config) { in.ConditionStopMarkerPath = "" }, "ConditionStopMarkerPath"},
+		{"empty ProfileSwitchMarkerPath under a profile to switch to", func(t *testing.T, in *DarnInputs, cfg *Config) {
+			cfg.SwitchProfileTo = "light"
+			in.ProfileSwitchMarkerPath = ""
+		}, "ProfileSwitchMarkerPath"},
 		{"empty SubagentModel", func(t *testing.T, in *DarnInputs, cfg *Config) { in.SubagentModel = "" }, "SubagentModel"},
 		{"malformed writer spec", func(t *testing.T, in *DarnInputs, cfg *Config) { cfg.Writer = "opus[effort=high" }, "writer model-spec"},
 		{"missing stencil", func(t *testing.T, in *DarnInputs, cfg *Config) { stencilkit.Remove(t, in.StencilsDir, darnStencilName) }, darnStencilName},

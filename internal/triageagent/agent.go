@@ -37,7 +37,8 @@ const (
 // writes are how the prompt words the triage agent's board writes, in the order it lists them.
 var writes = []string{
 	"A create write turns one group into a draft darn task: " +
-		"kind `task` with recipe `darn`, the profile `lym board entry-types` gives it, where that is `speed`, `light` or `solid`, " +
+		"kind `task` with recipe `darn`, the profile `lym board entry-types` gives it, where that is `speed`, `lean`, `light` or `solid`, " +
+		"with the `lean_quotes` it asks for beside `lean`, " +
 		"priority `normal`, a body, labels and the project, and naming no status, so the board drafts the task. " +
 		"A note whose profile is another is left a note, reported `waits` and escalated to the orch with that profile. " +
 		"A group of one note takes `lym board upsert` of that note with these fields, and keeps its title and its `depends_on`. " +

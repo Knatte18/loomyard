@@ -82,7 +82,7 @@ type loomCLI struct {
 	// Nil means the runner stops them.
 	// A test sets it to record the call.
 	stopOrphanedRuns func(stepsDir string) (shuttleengine.StepStopReport, error)
-	// retireRuns, when set, sets aside the interrupted shuttle runs an admitted goto restarts.
+	// retireRuns, when set, sets aside the interrupted shuttle runs ahead of a restart of their work.
 	// It stands in for the receiver's runner.
 	// Nil means the runner sets them aside.
 	// A test sets it to record the call.

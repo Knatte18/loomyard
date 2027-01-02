@@ -84,6 +84,8 @@ var intentionallyNil = map[string]string{
 	"Darn.CommittedRecord":                "darn-only seam, filled by wire for a darn seed",
 	"Darn.ForgetWriterCommit":             "darn-only seam, filled by wire for a darn seed",
 	"Darn.RecordWriterCommit":             "darn-only seam, filled by wire for a darn seed",
+	"Darn.SwitchProfile":                  "darn-only seam, filled by wire for a darn seed",
+	"Darn.EarlierSwitch":                  "darn-only seam, filled by wire for a darn seed",
 	"TaskChangedPaths":                    "darn-only seam, filled by wire for a darn seed",
 	"CreateWorktree":                      "batten-only seam, filled by battencli",
 	"ExecutableSetting":                   "no tapestry or darn row is a Command row; battencli alone fills it",

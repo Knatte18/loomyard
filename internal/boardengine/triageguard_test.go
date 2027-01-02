@@ -161,6 +161,9 @@ func TestTriageStrandGuard(t *testing.T) {
 			wayForward: "give it recipe darn"},
 		{name: "UpsertWithANullStatusInALiveProject", act: upsert(darn("member", map[string]any{"status": nil, "profile": "speed"})),
 			want: func(t *testing.T, entries map[string]boardengine.Task) { wantDraftTask(t, entries, "member", "proj") }},
+		{name: "UpsertOntoLeanWithItsQuotes", act: upsert(darn("kept", map[string]any{"profile": "lean", "body": "In a.go, F shall return 1.",
+			"touches": []string{"a.go"}, "lean_quotes": []any{map[string]any{"where": "In a.go, F", "what": "shall return 1"}}})),
+			want: func(t *testing.T, entries map[string]boardengine.Task) { wantDraftTask(t, entries, "kept", "") }},
 		{name: "SkipOfAListedNote", act: upsert(map[string]any{"slug": "kept", "triage_skip": "waits on the operator"}),
 			want: func(t *testing.T, entries map[string]boardengine.Task) {
 				if got := entries["kept"].TriageSkip; got != "waits on the operator" {

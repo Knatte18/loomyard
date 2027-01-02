@@ -47,7 +47,7 @@ func TestUsageRecords(t *testing.T) {
 		Models: []ModelUsage{{Model: "opus", InputTokens: 6, CacheReadTokens: 30, OutputTokens: 30, CostUSD: floatPtr(1)}, {Model: "haiku", InputTokens: 4, CacheWriteTokens: 20, OutputTokens: 10}},
 	}
 	unknown := SessionUsageRecord{SessionID: "sess-b", Row: "Review", Engine: "codex"}
-	run := RunUsageRecord{Recipe: "darn", Profile: "docs", StoredRecord: true}
+	run := RunUsageRecord{Recipe: "darn", Profile: "light", StoredRecord: true, SwitchedFrom: "lean", SwitchReason: "two places to choose between"}
 	landed := LandedSizeRecord{LinesAdded: 12, LinesDeleted: 3, FilesChanged: 2}
 	for name, err := range map[string]error{
 		"session a": WriteSessionUsage(dir, first),

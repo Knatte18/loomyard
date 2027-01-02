@@ -79,10 +79,11 @@ func repairCases() []computeCase {
 			},
 		},
 		{
-			name: "a skipped entry is no step a hand took",
+			name: "a skipped entry and a darn writer's reroute are no steps a hand took",
 			setup: func(w *world) map[string]roundFigures {
 				w.fullRun("a", "ta", 100, nil,
 					[]shedengine.HistoryEntry{
+						{Producer: "Darn-Write", Outcome: shedengine.OutcomeReroute, At: hourAt(1)},
 						{Producer: "Describe", Outcome: shedengine.OutcomeSkipped, Reason: "review budget is 0", At: hourAt(2)},
 						{Producer: "Plan-Write", Outcome: shedengine.OutcomeGoto, At: hourAt(30)},
 					}, nil)

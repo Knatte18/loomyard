@@ -47,10 +47,12 @@ const (
 	studyStencil   = "darn-fragment-study"
 )
 
-// The passages after the writer's steps that its prompt carries only where they apply:
-// the rules on a sealed drift expectation, the red-first rules of an entry labelled bug,
-// and the two rules on tests, for a run that may change one.
+// The passages that the writer's prompt carries only where they apply.
+// They hold how to hand the task back, for a run that can switch its profile.
+// They hold the rules on a sealed drift expectation, for a run that has one.
+// They also hold the red-first rules of an entry labelled bug and the two rules on tests, for a run that may change one.
 const (
+	profileSwitchStencil     = "darn-fragment-profile-switch"
 	sealedExpectationStencil = "darn-fragment-sealed-expectation"
 	bugEntryStencil          = "darn-fragment-bug-entry"
 	testEconomyStencil       = "loom-fragment-test-economy"
@@ -59,7 +61,7 @@ const (
 
 // ConditionalPassageStencils returns the names of the stencils the writer's prompt reads only where they apply.
 func ConditionalPassageStencils() []string {
-	return []string{sealedExpectationStencil, bugEntryStencil, testEconomyStencil, loosenedCheckStencil}
+	return []string{profileSwitchStencil, sealedExpectationStencil, bugEntryStencil, testEconomyStencil, loosenedCheckStencil}
 }
 
 // reportIndexName is the file name of the index in the report directory.
@@ -97,6 +99,9 @@ type DarnInputs struct {
 	StopMarkerPath string
 	// ConditionStopMarkerPath is the absolute path of the marker the writer creates when a task-named condition stops it.
 	ConditionStopMarkerPath string
+	// ProfileSwitchMarkerPath is the absolute path the writer writes its reason to when it hands the task back.
+	// It must be set when Config.SwitchProfileTo is.
+	ProfileSwitchMarkerPath string
 	// PriorWork tells of an earlier spawn's outcome or interruption and of the work already on the branch or in scratch.
 	// It is empty when there is none of these to tell.
 	PriorWork string
@@ -174,6 +179,9 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		required = append(required, struct{ field, value string }{"DossierPath", in.DossierPath})
 		outputs = append(outputs, in.DossierPath)
 	}
+	if cfg.SwitchProfileTo != "" {
+		required = append(required, struct{ field, value string }{"ProfileSwitchMarkerPath", in.ProfileSwitchMarkerPath})
+	}
 	for _, r := range required {
 		if r.value == "" {
 			return seatengine.Table{}, fmt.Errorf("darn: DarnTable: %s must not be empty", r.field)
@@ -201,6 +209,10 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 	reportDirective, err := reportPassage(in, choice.Engine, cfg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: report passage: %w", err)
+	}
+	profileSwitch, err := profileSwitchPassage(in, cfg)
+	if err != nil {
+		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: profile switch passage: %w", err)
 	}
 	sealedExpectation, err := conditionalPassage(in.StencilsDir, sealedExpectationStencil, in.ExpectationSealed)
 	if err != nil {
@@ -238,13 +250,14 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 			"prior_work":                 orNone(in.PriorWork),
 			"make_change":                makeChange,
 			"report_directive":           reportDirective,
+			"profile_switch":             profileSwitch,
 			"sealed_expectation":         sealedExpectation,
 			"bug_entry":                  bugEntry,
 			"test_rules":                 testEconomy + loosenedCheck,
 			"pattern_directive":          patternDirective,
 			friction.MarkerName:          frictionDirective,
 		},
-		Optional: []string{"pattern_directive", "project_directive", "report_directive", "sealed_expectation", "bug_entry", "test_rules", friction.MarkerName},
+		Optional: []string{"pattern_directive", "project_directive", "report_directive", "profile_switch", "sealed_expectation", "bug_entry", "test_rules", friction.MarkerName},
 		Seats: []seatengine.Seat{{
 			Stencil:     darnStencilName,
 			ModelChoice: choice,
@@ -334,7 +347,24 @@ func reportPassage(in DarnInputs, engine string, cfg Config) (string, error) {
 	return "\n\n" + strings.TrimSpace(string(filled)), nil
 }
 
-// conditionalPassage returns the marker-free passage stencilsDir holds under name, led by a blank line, when on is set.
+// profileSwitchPassage returns the passage that tells the writer when and how to hand the task back, led by a blank line.
+// It returns "" when cfg names no profile to switch to.
+func profileSwitchPassage(in DarnInputs, cfg Config) (string, error) {
+	passage, err := conditionalPassage(in.StencilsDir, profileSwitchStencil, cfg.SwitchProfileTo != "")
+	if err != nil || passage == "" {
+		return "", err
+	}
+	filled, err := stencil.Fill([]byte(passage), map[string]string{
+		"profile_switch_marker_path": in.ProfileSwitchMarkerPath,
+		"switch_profile_to":          cfg.SwitchProfileTo,
+	})
+	if err != nil {
+		return "", fmt.Errorf("fill stencil %s: %w", profileSwitchStencil, err)
+	}
+	return string(filled), nil
+}
+
+// conditionalPassage returns the passage stencilsDir holds under name, led by a blank line, when on is set.
 // It returns "" when on is unset, and reads nothing then.
 // The leading blank line lets the passage follow the paragraph whose last line its marker ends.
 func conditionalPassage(stencilsDir, name string, on bool) (string, error) {

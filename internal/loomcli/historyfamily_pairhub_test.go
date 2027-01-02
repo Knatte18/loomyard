@@ -198,7 +198,7 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 	t.Run("DarnDepsBranchWork", func(t *testing.T) {
 		// The merge base substep left the record naming the merged tip; it is written again so this one does not rely on that.
 		writeMergeRecordNaming(t, location, mergedTip)
-		deps := darnDeps(location, shedrun.SelfRunID, shedrun.RecipeDarn)
+		deps := darnDeps(location, shedrun.SelfRunID, shedrun.RecipeDarn, "")
 		if err := deps.RecordWriterCommit(); err != nil {
 			t.Fatalf("RecordWriterCommit() = %v; want nil", err)
 		}

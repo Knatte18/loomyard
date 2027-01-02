@@ -40,7 +40,7 @@ Never take a note the line does not list.
   A note joins one group only, whatever its type label, and notes of every covered type are grouped alike.
 - Each group becomes one task: a group of one note as a task of its own, and a group of two or more as one bundle.
 - A note the rule set makes a motif task is a group of its own, made a motif task only where your section below gives it.
-- A note whose work needs more than a darn task of profile `speed`, `light` or `solid`, such as a project or profile `wide`,
+- A note whose work needs more than a darn task of profile `speed`, `lean`, `light` or `solid`, such as a project or profile `wide`,
   joins no group unless your section below gives it them.
 
 ## Making a task
@@ -104,7 +104,7 @@ Its prompt lists its notes and the board writes open to it, and the board refuse
   Before that write it reads the kept entry for `outsider_text`, and leaves the group a note when the entry carries it.
 - It releases a task only where its writes open a release write.
 - It never makes a project or a raddle split: a note that needs one is reported `waits`.
-- It takes only profile `speed`, `light` or `solid`, as `lym board entry-types` tells them apart:
+- It takes only profile `speed`, `lean`, `light` or `solid`, as `lym board entry-types` tells them apart:
   a note that needs another is reported `waits` and escalated to the orch, naming the profile.
 - A note it believes needs a Discussion, where the rule set or its writes give it no motif task,
   it escalates to the orch with its reason.

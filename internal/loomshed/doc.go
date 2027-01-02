@@ -104,11 +104,14 @@
 // A stop marker the session wrote halts the run Stuck after the commit, with the parent's answer as the way forward.
 // A condition stop marker beside it marks a stop on a condition the task body names;
 // the stop report's own way forward then stands instead.
+// A profile switch marker hands the task back, on a run whose settings name another profile to go on under.
+// The run then switches to it with its branch back at its start commit, and reroutes to a new writer that is told why.
 // A gate-failed Stuck keeps its record and gains the resume way forward.
 // It gains only the resume step when the gate's reason already names a way forward.
 // When the parent settles the failed gate, the way forward names the drift amendment ahead of the resume.
 // Prior work told to a spawn is the latest recorded outcome, the branch's commits beyond base and the scratch entries.
 // A spawn interrupted before it recorded an outcome is still named by those commits.
+// A profile switch takes earlier work off the branch, so no outcome is told until a writer session returns.
 // Scratch entries with no commit and no outcome are listed with no claim of who wrote them.
 // Every agent of the task shares the scratch directory.
 // DarnDeps.RecordWriterCommit keeps the commit the writer first ended its turn on with a clean tree.

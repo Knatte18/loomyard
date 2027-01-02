@@ -202,6 +202,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: "short_name", Get: func(t Task) any { return t.ShortName }, Set: func(dst *Task, src Task) { dst.ShortName = src.ShortName }},
 		{Name: "run_settings", Get: func(t Task) any { return orNilSettings(t.RunSettings) }, Set: func(dst *Task, src Task) { dst.RunSettings = cloneSettings(src.RunSettings) }},
 		{Name: "profile", Get: func(t Task) any { return t.Profile }, Set: func(dst *Task, src Task) { dst.Profile = src.Profile }},
+		{Name: LeanQuotesKey, Get: func(t Task) any { return orEmpty(t.LeanQuotes) }, Set: func(dst *Task, src Task) { dst.LeanQuotes = slices.Clone(src.LeanQuotes) }},
 		{Name: "account", Get: func(t Task) any { return t.Account }, Set: func(dst *Task, src Task) { dst.Account = src.Account }},
 		{Name: "owner_machine", Get: func(t Task) any { return t.OwnerMachine }, Set: func(dst *Task, src Task) { dst.OwnerMachine = src.OwnerMachine }},
 		{Name: "project", Get: func(t Task) any { return t.Project }, Set: func(dst *Task, src Task) { dst.Project = src.Project }},

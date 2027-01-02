@@ -84,7 +84,7 @@ func recurringTaskSlug(noteSlug, key string) string {
 }
 
 // recurGuardedFields names the board.json fields that decide when a recurring note acts and what it then files or sends.
-var recurGuardedFields = []string{recurKey, recurAtKey, recurKindKey, recurToKey, recurTypeKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", "account", "project", DossiersKey, followupOffKey}
+var recurGuardedFields = []string{recurKey, recurAtKey, recurKindKey, recurToKey, recurTypeKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", LeanQuotesKey, "account", "project", DossiersKey, followupOffKey}
 
 // checkRecurChanges returns nil when the session strandName may make every change in after,
 // else an error for the first note in after it may not change.
@@ -297,6 +297,7 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 
 // recurringTaskFields returns the fields of the task named slug that note files.
 // They are taken from the note's content, recipe, motif reason, settings, dossiers and followup_off.
+// A note with lean quotes gives the task its touches too, which the profile lean asks for.
 func recurringTaskFields(note Task, slug string) map[string]any {
 	fields := map[string]any{
 		"slug": slug, "kind": KindTask, "title": note.Title, "brief": note.Brief, "body": note.Body, "labels": choreTaskLabels(note),
@@ -310,6 +311,9 @@ func recurringTaskFields(note Task, slug string) map[string]any {
 	}
 	if len(note.RunSettings) > 0 {
 		fields["run_settings"] = cloneSettings(note.RunSettings)
+	}
+	if len(note.LeanQuotes) > 0 {
+		fields[LeanQuotesKey], fields[TouchesKey] = note.LeanQuotes, note.Touches
 	}
 	if len(note.Dossiers) > 0 {
 		fields[DossiersKey] = note.Dossiers

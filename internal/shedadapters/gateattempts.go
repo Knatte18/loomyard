@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -76,6 +77,11 @@ func gateStuckCause(gate *shuttleengine.GateOutcome, parentGates []string) shede
 		}
 	}
 	return shedengine.StuckGateAttempts
+}
+
+// GatePointer returns an output pointer that holds only the gate attempts and gate spans of result's chair.
+func GatePointer(result seatengine.Result) shedengine.OutputPointer {
+	return shedengine.OutputPointer{GateAttempts: gateAttemptsPointer(result.Chair.Gate), GateSpans: gateSpansOf(result.Chair.Gate)}
 }
 
 // gateAttemptsPointer returns a pointer to gate.Attempts, or nil when gate is nil.

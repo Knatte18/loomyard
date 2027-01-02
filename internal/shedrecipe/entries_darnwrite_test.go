@@ -4,6 +4,7 @@ package shedrecipe
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -73,6 +74,38 @@ func TestDarnWriteEntry_HappyPath(t *testing.T) {
 		if !strings.Contains(line, "/run/findings.md") || !strings.Contains(line, env.DecisionRecordPath) || !strings.Contains(line, "Added after Discussion") || strings.Contains(line, "\n") {
 			t.Errorf("gate entry %q Reprompt() = %q; want one line naming the findings file, %s and the Added after Discussion entries", entry.Name, line, env.DecisionRecordPath)
 		}
+	}
+
+	// A writer that handed the task back leaves code that lym sets aside, so no gate may hold it over that code.
+	handedBack := env
+	handedBack.Darn.SwitchProfileTo = "light"
+	handedBack.Darn.ProfileSwitchMarkerPath = filepath.Join(t.TempDir(), "marker")
+	// The first probe finds no session; the next call finds the writer that handed back still there.
+	switchRunner := &shedfake.SeatRunner{
+		Results:       []seatengine.Result{leadDoneResult(output)},
+		LiveTables:    []seatengine.LiveTable{{}, {Chair: (*shuttleengine.Run)(nil)}},
+		ResumeResults: []seatengine.Result{leadDoneResult(output)},
+	}
+	handedBack.Seats = switchRunner
+	producer, err = darnWriteEntry(RowIdentity{Name: "Row"}, cfg, handedBack)
+	if err != nil {
+		t.Fatalf("darnWriteEntry() error = %v; want nil", err)
+	}
+	_, _, _ = producer.Call(context.Background())
+	if err := os.WriteFile(handedBack.Darn.ProfileSwitchMarkerPath, []byte("two designs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range switchRunner.GotTables[0].Gate {
+		if result, err := entry.Gate(); err != nil || !result.Passed {
+			t.Errorf("gate entry %q after a hand-back = %+v, %v; want a pass", entry.Name, result, err)
+		}
+	}
+	_, settled, _ := producer.Call(context.Background())
+	if switchRunner.ResumeCalls != 1 {
+		t.Errorf("Resume called %d times for a writer session an earlier call left; want 1", switchRunner.ResumeCalls)
+	}
+	if settled.GateAttempts == nil || *settled.GateAttempts != 1 {
+		t.Errorf("Call() pointer GateAttempts = %v after settling the earlier writer session; want that session's 1", settled.GateAttempts)
 	}
 
 	// An exhausted gate's reason names the row's findings file, so an entry that drops the chain fails here.

@@ -650,6 +650,9 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			ForgetWriterCommit:      func() error { return nil },
 			RecordWriterCommit:      func() error { return nil },
 			ConditionStopMarkerPath: filepath.Join(dir, "condition-stop-marker"),
+			ProfileSwitchMarkerPath: filepath.Join(dir, "profile-switch-marker"),
+			SwitchProfile:           func(string) error { return nil },
+			EarlierSwitch:           func() (loomshed.ProfileSwitch, bool, error) { return loomshed.ProfileSwitch{}, false, nil },
 		},
 		Sampler: loomshed.SamplerDeps{
 			RecordPath:      filepath.Join(dir, "sampler", "sampler.json"),

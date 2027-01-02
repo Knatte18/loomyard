@@ -124,11 +124,16 @@ type SessionUsageRecord struct {
 	Forks             []ForkUsage  `json:"forks,omitempty"`
 }
 
-// RunUsageRecord is the identity of a run for its cost report, written as run.json when the run is seeded.
+// RunUsageRecord is the identity of a run for its cost report, kept as run.json.
+// It is written when the run is seeded, and again when the run switches its profile.
 type RunUsageRecord struct {
 	Recipe       string `json:"recipe"`
 	Profile      string `json:"profile"`
 	StoredRecord bool   `json:"stored_record"`
+	// SwitchedFrom is the profile the run started under, when its writer handed the task back and Profile took its place.
+	SwitchedFrom string `json:"switched_from,omitempty"`
+	// SwitchReason is the writer's own reason for that switch.
+	SwitchReason string `json:"switch_reason,omitempty"`
 }
 
 // LandedSizeRecord is the size of the diff a run landed, written as landed.json when the run is finalized.

@@ -43,6 +43,10 @@ func TestPathConstructors(t *testing.T) {
 			func(l *lymcwd.Location) string {
 				return filepath.Join(RunDir(l, "self"), "writer", "condition-stop-marker")
 			}},
+		{"ProfileSwitchMarker", func(l *lymcwd.Location) string { return ProfileSwitchMarker(l, "self") },
+			func(l *lymcwd.Location) string {
+				return filepath.Join(RunDir(l, "self"), "writer", "profile-switch-marker")
+			}},
 		{"SeedFile", func(l *lymcwd.Location) string { return SeedFile(l, "self") },
 			func(l *lymcwd.Location) string { return filepath.Join(RunDir(l, "self"), "seed.json") }},
 		{"StatusFile", func(l *lymcwd.Location) string { return StatusFile(l, "self") },

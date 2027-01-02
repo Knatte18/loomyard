@@ -59,23 +59,25 @@ func (c *loomCLI) reopenJudgeWindowAfterGoto(target string) error {
 // retireInterruptedRuns sets aside the worktree's interrupted shuttle runs and logs how many it set aside.
 // A failure is only logged, since the move is already written.
 func (c *loomCLI) retireInterruptedRuns() {
-	retire := c.retireRuns
-	if retire == nil {
-		retire = func() (int, error) {
-			runner, err := c.stepStopRunner()
-			if err != nil {
-				return 0, err
-			}
-			return runner.RetireInterruptedRuns()
-		}
-	}
-	retired, err := retire()
+	retired, err := c.setAsideInterruptedRuns()
 	if err != nil {
 		logger.Warn("loom: a goto could not set aside the interrupted shuttle runs, so a row it restarts may resume one", "error", err)
 	}
 	if retired > 0 {
 		logger.Info("loom: a goto set aside the interrupted shuttle runs, so the rows it restarts start fresh sessions", "runs", retired)
 	}
+}
+
+// setAsideInterruptedRuns sets aside the worktree's interrupted shuttle runs and returns how many it set aside.
+func (c *loomCLI) setAsideInterruptedRuns() (int, error) {
+	if c.retireRuns != nil {
+		return c.retireRuns()
+	}
+	runner, err := c.stepStopRunner()
+	if err != nil {
+		return 0, err
+	}
+	return runner.RetireInterruptedRuns()
 }
 
 // clearParkMarkAfterGoto clears the plan-ahead record's park mark and commits the clear.

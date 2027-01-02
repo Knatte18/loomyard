@@ -171,7 +171,8 @@ func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) 
 
 // latestDarnOutcome returns the latest Darn-Write history entry of the status file at statusPath,
 // whose lock is at statusLockPath.
-// Reroute, goto and skipped entries record no spawn that did work, so they are passed over.
+// Goto and skipped entries record no spawn that did work, so they are passed over.
+// A reroute entry ends the search as not found: the work before it was set aside when the run switched its profile.
 // The returned `FindingsPath` is findingsPath when the entry is a Stuck
 // and that file exists and was not last written before the entry's spawn began, and empty otherwise.
 // An absent status file, or a history with no Darn-Write entry besides the passed-over ones, reports not found.
@@ -187,6 +188,9 @@ func latestDarnOutcome(statusPath, statusLockPath, findingsPath string) (loomshe
 	}
 	for i := len(st.History) - 1; i >= 0; i-- {
 		entry := st.History[i]
+		if entry.Producer == loomshed.NameDarnWrite && entry.Outcome == shedengine.OutcomeReroute {
+			break
+		}
 		if !recordsDarnSpawn(entry) {
 			continue
 		}
@@ -210,7 +214,7 @@ func latestDarnOutcome(statusPath, statusLockPath, findingsPath string) (loomshe
 
 // recordsDarnSpawn reports whether entry records a Darn-Write spawn that did work.
 func recordsDarnSpawn(entry shedengine.HistoryEntry) bool {
-	return entry.Producer == loomshed.NameDarnWrite && entry.Outcome != shedengine.OutcomeReroute &&
+	return entry.Producer == loomshed.NameDarnWrite &&
 		entry.Outcome != shedengine.OutcomeGoto && entry.Outcome != shedengine.OutcomeSkipped
 }
 
@@ -235,14 +239,19 @@ func discussionRecordCheck(l *lymcwd.Location, recipe string) func() ([]discussi
 }
 
 // darnDeps assembles the Darn-Write row's seams for location and the run addressed by runID, whose recipe is recipe.
+// switchTo is the profile the run goes on under once its writer hands the task back, empty for none.
 // Every closure reads or writes on demand and opens nothing at build time.
-func darnDeps(l *lymcwd.Location, runID, recipe string) loomshed.DarnDeps {
+func darnDeps(l *lymcwd.Location, runID, recipe, switchTo string) loomshed.DarnDeps {
 	mergeBase := taskMergeBase(l)
 	return loomshed.DarnDeps{
 		RecordPath:              loomengine.DiscussionDecisionRecord(l),
 		SupportLogPath:          loomengine.DiscussionSupportLog(l),
 		StopMarkerPath:          shedrun.StopMarker(l, runID),
 		ConditionStopMarkerPath: shedrun.ConditionStopMarker(l, runID),
+		ProfileSwitchMarkerPath: shedrun.ProfileSwitchMarker(l, runID),
+		SwitchProfileTo:         switchTo,
+		SwitchProfile:           switchRunProfile(l, runID, recipe, switchTo),
+		EarlierSwitch:           earlierProfileSwitch(l),
 		CommittedRecord: func() (bool, error) {
 			_, found, err := fabricengine.CommittedAnchoredFile(l, loomengine.DiscussionDecisionRecordRel())
 			return found, err
@@ -406,7 +415,8 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 		return fmt.Errorf("%w; %s", err, hubConfigWayForward)
 	}
 
-	c.env.Darn = darnDeps(location, c.runID, c.recipe)
+	c.env.Darn = darnDeps(location, c.runID, c.recipe, cfg.SwitchProfileTo)
+	c.env.Darn.SwitchProfile = c.retireRunsBeforeSwitch(c.env.Darn.SwitchProfile)
 	c.env.TaskChangedPaths = taskChangedPaths(location)
 	if cfg.Dossier {
 		c.env.EntryLabels = func() ([]string, error) { return nil, nil }
@@ -473,6 +483,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 
 			NamesEmptyInvocations:   gateCfgAbsent || gateCfg.NamesEmptyInvocations(),
 			ConditionStopMarkerPath: shedrun.ConditionStopMarker(location, c.runID),
+			ProfileSwitchMarkerPath: shedrun.ProfileSwitchMarker(location, c.runID),
 		}, cfg, registry)
 		if err != nil {
 			return seatengine.Table{}, err
@@ -499,6 +510,18 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 	}
 
 	return nil
+}
+
+// retireRunsBeforeSwitch returns switchProfile preceded by setting aside the worktree's interrupted shuttle runs,
+// so the writer that follows the switch starts a new session.
+// When the runs cannot be set aside, the switch is not made.
+func (c *loomCLI) retireRunsBeforeSwitch(switchProfile func(reason string) error) func(reason string) error {
+	return func(reason string) error {
+		if _, err := c.setAsideInterruptedRuns(); err != nil {
+			return fmt.Errorf("set aside the interrupted shuttle runs before the profile switch: %w; way forward: clear what this names, then run \"lym loom resume\", which finishes the switch", err)
+		}
+		return switchProfile(reason)
+	}
 }
 
 // expectationSealed reports whether the run at location holds the drift expectation its writer reads.

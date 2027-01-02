@@ -145,6 +145,9 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("Darn.SupportLogPath", func(e *Env) { e.Darn.SupportLogPath = "support-log.md" }),
 			envFailure("Darn.StopMarkerPath", func(e *Env) { e.Darn.StopMarkerPath = "stop-marker" }),
 			envFailure("Darn.ConditionStopMarkerPath", func(e *Env) { e.Darn.ConditionStopMarkerPath = "condition-stop-marker" }),
+			envFailure("Darn.ProfileSwitchMarkerPath", func(e *Env) { e.Darn.ProfileSwitchMarkerPath = "profile-switch-marker" }),
+			envFailure("Darn.SwitchProfile", func(e *Env) { e.Darn.SwitchProfile = nil }),
+			envFailure("Darn.EarlierSwitch", func(e *Env) { e.Darn.EarlierSwitch = nil }),
 		}},
 		"SamplerSession": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
 			envFailure("Sampler.Stamp", func(e *Env) { e.Sampler.Stamp = nil }),

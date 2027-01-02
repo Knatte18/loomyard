@@ -97,7 +97,7 @@ type DarnOutcome struct {
 }
 
 // DarnDeps carries the seams a Darn-Write producer uses for the record, the stop markers, the history and git.
-// Every field is required.
+// Every field but SwitchProfileTo is required.
 type DarnDeps struct {
 	// RecordPath is the absolute path of the decision record Record-Write wrote, the writer's scope.
 	RecordPath string
@@ -108,6 +108,17 @@ type DarnDeps struct {
 	// ConditionStopMarkerPath is the absolute path of the marker the writer creates beside the stop marker.
 	// The writer creates it to say it stopped on a condition the task body names.
 	ConditionStopMarkerPath string
+	// ProfileSwitchMarkerPath is the absolute path of the file the writer writes its reason to when it hands the task back.
+	ProfileSwitchMarkerPath string
+	// SwitchProfileTo is the profile the run goes on under once its writer hands the task back.
+	// Empty means the writer cannot hand it back,
+	// and a marker left at ProfileSwitchMarkerPath is removed once a session returns.
+	SwitchProfileTo string
+	// SwitchProfile switches the run to SwitchProfileTo for the writer's reason, its branch back at the run's start commit.
+	// A call after one that failed or was interrupted finishes that switch.
+	SwitchProfile func(reason string) error
+	// EarlierSwitch returns the switch the run has made; found is false when it has made none.
+	EarlierSwitch func() (made ProfileSwitch, found bool, err error)
 	// CommittedRecord reports whether the committed history holds the decision record.
 	// The answer tells a record removed from the working copy apart from one never written.
 	CommittedRecord func() (bool, error)
@@ -137,20 +148,30 @@ type darnWrite struct {
 	name    string
 	session func(DarnTold) shedengine.ShedProducer
 	deps    DarnDeps
+	// settle waits for a writer session an earlier call left.
+	// It returns that session's gate figures, or an empty pointer when there is none.
+	settle func() (shedengine.OutputPointer, error)
 }
 
 var _ shedengine.ShedProducer = (*darnWrite)(nil)
 
 // NewDarnWrite returns the Darn-Write producer identified as name.
 // Each Call builds its session from session, handing it the token texts the producer decides.
-func NewDarnWrite(name string, session func(DarnTold) shedengine.ShedProducer, deps DarnDeps) shedengine.ShedProducer {
-	return &darnWrite{name: name, session: session, deps: deps}
+// settle waits for a writer session an earlier call left.
+// It returns that session's gate figures, or an empty pointer when there is none.
+func NewDarnWrite(name string, session func(DarnTold) shedengine.ShedProducer, deps DarnDeps, settle func() (shedengine.OutputPointer, error)) shedengine.ShedProducer {
+	return &darnWrite{name: name, session: session, deps: deps, settle: settle}
 }
 
 // Call implements shedengine.ShedProducer.
 // A missing decision record, or a support log missing beside a present record, halts the run Stuck before any session.
 // The reason carries the way forward that brings the file back.
-// A stop marker and a condition stop marker left by an earlier spawn are removed before each session.
+// A writer that hands the task back has the run switch its profile and go on with a new writer.
+// The verdict is then a rerouted Stuck whose reason holds the writer's own, and it wins over a stop marker.
+// A hand-back an earlier call left unfinished is finished before any new session.
+// The session that handed back is waited for first.
+// The stop markers left by an earlier spawn are removed before each session.
+// A hand-back marker that stands before a session is removed once that session returns.
 // The commit runs on every non-empty output pointer, a gate-failed Stuck included,
 // so a halted run leaves the work committed.
 // A gate-failed Stuck keeps its pointer and gains the resume way forward.
@@ -176,30 +197,44 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 	if refusal != "" {
 		return shedengine.Stuck, shedengine.OutputPointer{Reason: refusal}, nil
 	}
-	for _, marker := range []string{p.deps.StopMarkerPath, p.deps.ConditionStopMarkerPath} {
-		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: remove the stop marker %s: %w", p.name, marker, err)
+	if unfinished, err := p.profileSwitchAsked(); err != nil {
+		return "", shedengine.OutputPointer{}, err
+	} else if unfinished {
+		settled, err := p.settle()
+		if err != nil {
+			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: settle the writer's earlier session: %w", p.name, err)
 		}
-		if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: make the folder of the stop marker %s: %w", p.name, marker, err)
-		}
+		return p.switchProfile(settled)
 	}
-
-	latest, found, err := p.deps.LatestOutcome()
+	// A hand-back marker that stands here is one no session has returned since.
+	handBackStood, err := fileExists(p.deps.ProfileSwitchMarkerPath)
 	if err != nil {
-		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: read the latest outcome: %w", p.name, err)
+		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: read the profile switch marker: %w", p.name, err)
 	}
-
-	work, err := p.readBranchWork()
+	if err := p.clearMarkers(); err != nil {
+		return "", shedengine.OutputPointer{}, err
+	}
+	told, err := p.told(handBackStood)
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
 
-	told := DarnTold{PriorWork: renderPriorWork(latest, found, work)}
-
 	outcome, pointer, err := runAndCommit(ctx, p.name, p.session(told), p.deps.Commit)
-	if err != nil || pointer.Path == "" {
+	if err != nil {
 		return outcome, pointer, err
+	}
+	if handBackStood {
+		if err := p.removeMarker(p.deps.ProfileSwitchMarkerPath); err != nil {
+			return "", shedengine.OutputPointer{}, err
+		}
+	}
+	if asked, err := p.profileSwitchAsked(); err != nil {
+		return "", shedengine.OutputPointer{}, err
+	} else if asked {
+		return p.switchProfile(pointer)
+	}
+	if pointer.Path == "" {
+		return outcome, pointer, nil
 	}
 
 	// A writer that an earlier build started leaves its markers where that build told it to.
@@ -253,6 +288,54 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return shedengine.Stuck, pointer, nil
 	}
 	return outcome, pointer, nil
+}
+
+// clearMarkers removes the stop markers an earlier spawn left.
+// It also makes the folder each of the writer's markers is written in.
+func (p *darnWrite) clearMarkers() error {
+	for _, marker := range []string{p.deps.StopMarkerPath, p.deps.ConditionStopMarkerPath} {
+		if err := p.removeMarker(marker); err != nil {
+			return err
+		}
+	}
+	for _, marker := range []string{p.deps.StopMarkerPath, p.deps.ConditionStopMarkerPath, p.deps.ProfileSwitchMarkerPath} {
+		if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+			return fmt.Errorf("loomshed: %s: make the folder of the writer's marker %s: %w", p.name, marker, err)
+		}
+	}
+	return nil
+}
+
+// removeMarker removes the writer's marker at path, if there is one.
+func (p *darnWrite) removeMarker(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("loomshed: %s: remove the writer's marker %s: %w", p.name, path, err)
+	}
+	return nil
+}
+
+// told returns what the next session is told: a profile switch the run has made, and the work already there.
+// handBackStood says a hand-back marker stood when the call began;
+// after a switch that means no session has returned since, so an earlier outcome's work is off the branch.
+func (p *darnWrite) told(handBackStood bool) (DarnTold, error) {
+	latest, found, err := p.deps.LatestOutcome()
+	if err != nil {
+		return DarnTold{}, fmt.Errorf("loomshed: %s: read the latest outcome: %w", p.name, err)
+	}
+	work, err := p.readBranchWork()
+	if err != nil {
+		return DarnTold{}, err
+	}
+	made, switched, err := p.deps.EarlierSwitch()
+	if err != nil {
+		return DarnTold{}, fmt.Errorf("loomshed: %s: read the run's profile switch: %w", p.name, err)
+	}
+	var switchNote string
+	if switched {
+		switchNote = made.priorWork()
+		found = found && !handBackStood
+	}
+	return DarnTold{PriorWork: strings.Join(nonEmpty(switchNote, renderPriorWork(latest, found, work)), "\n")}, nil
 }
 
 // scopeRefusal returns the Stuck reason for a run whose decision record or support log is missing.

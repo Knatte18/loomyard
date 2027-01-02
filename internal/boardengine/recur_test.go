@@ -59,6 +59,9 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 	motif["recipe"], motif["motif_reason"] = "motif", "needs a new store"
 	member := recurringNote("upkeep", "daily")
 	member["project"] = "area"
+	lean := recurringNote("upkeep", "daily")
+	lean["profile"], lean["touches"] = "lean", []string{"upkeep.go"}
+	lean["lean_quotes"] = []any{map[string]any{"where": "the upkeep", "what": "Run"}}
 	tests := []struct {
 		name string
 		// steps end with one that files a task.
@@ -70,6 +73,7 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 			{"2026-12-15T00:00:00Z", nil, "upkeep-20261215", "daily, last 2026-12-15, next 2026-12-16"},
 		}},
 		{"Daily_MotifBugNoteWithAReason", []step{{"2026-12-14T00:00:00Z", motif, "upkeep-20261214", ""}}},
+		{"Daily_LeanNoteWithItsQuotes", []step{{"2026-12-14T00:00:00Z", lean, "upkeep-20261214", ""}}},
 		{"Daily_UnderAProjectThatIsDone", []step{
 			{"2026-12-14T00:00:00Z", map[string]any{"slug": "area", "title": "Area", "kind": boardengine.KindProject, "labels": bugLabels}, "", ""},
 			{"2026-12-14T00:01:00Z", member, "upkeep-20261214", ""},
@@ -153,8 +157,10 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 			t.Parallel()
 			var now time.Time
 			b, path := newTestBoard(t, withChoreTypes, func(cfg *boardengine.Config) { cfg.Clock = func() time.Time { return now } })
-			wantRecipe, wantReason, wantLabels := "darn", "", bugLabels
+			wantRecipe, wantReason, wantProfile, wantLabels := "darn", "", "driver", bugLabels
 			switch first := tt.steps[0].write; {
+			case first["lean_quotes"] != nil:
+				wantProfile = "lean"
 			case first == nil:
 				wantLabels = []string{"bug", "undecided"}
 				boardkit.WriteBoard(t, path, `{"id":1,"handle":"B1","slug":"upkeep","title":"Weekly upkeep","brief":"Upkeep","body":"Run the upkeep.",`+
@@ -194,7 +200,7 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 			}
 			if task.Kind != boardengine.KindTask || task.Status != nil || task.Title != "Weekly upkeep" || task.Brief != "Upkeep" ||
 				task.Body != "Run the upkeep." || task.Recipe != wantRecipe || task.MotifReason != wantReason ||
-				task.Profile != "driver" || !slices.Equal(task.Labels, wantLabels) || task.Recur != "" || task.Chore != "upkeep" || task.Project != "" {
+				task.Profile != wantProfile || !slices.Equal(task.Labels, wantLabels) || task.Recur != "" || task.Chore != "upkeep" || task.Project != "" {
 				t.Errorf("GetTask(%q) = %+v; want a released task carrying the note's fields, its first type and its slug, no recur and no project", last.want, task)
 			}
 			note, _, err := b.GetTask("upkeep")
