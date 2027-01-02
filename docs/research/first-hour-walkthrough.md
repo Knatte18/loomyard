@@ -63,7 +63,7 @@ In the order a stranger meets it.
    No guide links to that page or names the two commands.
    `lym machine setup` does: ``run `lym claude account register 1`, then `lym claude login 1` ``.
 7. **Scribe.** The guide says to install it, but `lym machine setup` checks neither it nor the `ly` plugin.
-   When a skill is missing, the run goes on and only a log line says so (`settleLoadTurn` in `internal/shuttleengine/run.go`).
+   When a skill is missing, the run goes on and only a log line says so (`settleLoadTurn` in `internal/shuttleengine/firstprompt.go`).
 8. **Tests for Go.** There is a guide for .NET, Python, TypeScript and Rust, and none for Go.
    `lym config preset go` answers that Go has no preset.
    No page shows a Go test tier.

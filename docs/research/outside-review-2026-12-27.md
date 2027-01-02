@@ -66,7 +66,7 @@ It is average at dividing work, and weak at confinement, at cost control and at 
 - **How well.** This is careful work, and 90 % of December's writers passed the tests at their first try.
   The price is volume: the project's rules for agents alone are about 38,000 words.
 - **A silent gap.** The prompts rely on a companion plugin with skills.
-  When it is missing, only a log line says so (`internal/shuttleengine/run.go`, `settleLoadTurn`) [read].
+  When it is missing, only a log line says so (`internal/shuttleengine/firstprompt.go`, `settleLoadTurn`) [read].
 
 #### Keeping agents from harming each other and the repository
 

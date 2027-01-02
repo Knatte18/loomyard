@@ -58,7 +58,7 @@ Setting or clearing a pane's wait mark runs the same six plus two `set-option -p
 
 | Caller | Process | Interval at the defaults | tmux processes per read | tmux processes per minute |
 |---|---|---|---|---|
-| A run's wait loop, liveness check (`internal/shuttleengine/wait.go`) | the run's `lym` | every 10th tick of 1 s: `shuttle.poll_interval_ms` 1000, `shuttle.liveness_every_n_polls` 10 | 6, a status read | 36 per strand |
+| A run's wait loop, liveness check (`internal/shuttleengine/liveness.go`) | the run's `lym` | every 10th tick of 1 s: `shuttle.poll_interval_ms` 1000, `shuttle.liveness_every_n_polls` 10 | 6, a status read | 36 per strand |
 | The orch watcher (`internal/orchengine/watchloop.go`) | `lym orch watch` | 2 s, `orch.poll_interval_ms` | 6, a status read | 180 per orch |
 | The watchdog's memory watch (`internal/reedcli/oomnotice.go`) | `lym reed watchdog` | 5 s, doubling to 60 s while quiet | 6, a status read | 6 to 72 per session |
 | The watchdog's pane-title repair (`internal/reedengine/namerepair.go`) | `lym reed watchdog` | 10 s, doubling to 60 s | 5 | 5 to 30 per session |

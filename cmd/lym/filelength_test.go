@@ -38,8 +38,6 @@ var fileLengthRatchet = map[string]int{
 	"internal/orchengine/watcher.go":          1050,
 	"internal/planparser/validate.go":         1394,
 	"internal/shedadapters/bouncer.go":        1798,
-	"internal/shuttleengine/run.go":           1341,
-	"internal/shuttleengine/wait.go":          1823,
 }
 
 // fileLengthMinFiles is the vacuous-scan floor for the production Go files the guard counts.
