@@ -67,7 +67,9 @@ A widened check, and a removed one that no test carries, is loosened.
 Rule each check:
 
 - `caused` when a `Loosened-Check:` trailer in `commit_messages` names that check with a measured cause; copy the cause into `cause`.
-- `uncaused` otherwise, a cause that is no measurement, such as "flaky", included.
+  For a removed test, or a check removed with it, the cause may also be what made the test needless,
+  such as the removed code it tested or the test that now covers it.
+- `uncaused` otherwise, any other cause that is no measurement, such as "flaky", included.
 
 ## Step 3 — Write the judgement
 
@@ -100,7 +102,7 @@ files:
       - test: <the test holding the check>
         loosened: <what was loosened>
         ruling: caused  # or: uncaused
-        cause: <the measured cause from the trailer; only under caused>
+        cause: <the cause from the trailer; only under caused>
         reason: <why>
 ```
 

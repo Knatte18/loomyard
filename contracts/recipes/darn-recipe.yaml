@@ -4,6 +4,7 @@
 # one gated writer reads the board entry, edits, tests and commits, Drift-Verify
 # checks the writer's code against the sealed expectation and has a judge rule on each expected change, the Code-Review perch reviews the committed diff,
 # Drift-Recheck checks again the code the perch's fixes committed,
+# Lost-Checks holds on a test the whole change removed or skipped with no Loosened-Check trailer,
 # Describe rewrites the change description from the final diff, then PR-Review and Finalize land it,
 # or, for a run that studied something and changed no code, Dossier-File puts its report on the board.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
@@ -20,9 +21,9 @@
 # gates, so a human is the only thing that can fix them.
 # Finalize fixes its own merge and test failures in its merge fixer, and a failure the fixer cannot
 # fix halts the run for the orch.
-# Record-Write, Drift-Baseline, Drift-Await, Drift-Expect, Darn-Write, Drift-Verify, Drift-Recheck and Describe carry none either:
+# Record-Write, Drift-Baseline, Drift-Await, Drift-Expect, Darn-Write, Drift-Verify, Drift-Recheck, Lost-Checks and Describe carry none either:
 # an exhausted writer gate halts the run for the parent, which resumes it with a fresh budget,
-# and a Stuck of a Drift row halts it with the ways forward in its reason.
+# and a Stuck of a Drift row or Lost-Checks halts it with the ways forward in its reason.
 # Drift-Verify checks the code the writer committed, and the Code-Review perch reviews it.
 # Drift-Recheck runs the same check on the code the perch's fixes changed, so a Stuck of either row
 # halts the run with the fix route and the parent's amendment in its reason.
@@ -303,12 +304,18 @@ producers:
   - name: Drift-Recheck
     engine: DriftVerify
     entry_gate: drift.enabled
-    on_done: Describe
+    on_done: Lost-Checks
     config:
       subject: decision-record
       gates:
         - name: judgement
           attempts: 3
+
+  # Lost-Checks is a Go row: it compares the tests of the whole committed change with those of its base, with no agent.
+  # It follows the perch, so a test the review's fixer removed or skipped counts too.
+  - name: Lost-Checks
+    engine: LostChecks
+    on_done: Describe
 
   # Describe writes the change description from the final diff, replacing the writer's own.
   - name: Describe

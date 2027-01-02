@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lostchecks"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -374,6 +375,9 @@ type Env struct {
 	// TaskChangedPaths returns the repository paths the task branch changes against its branch point.
 	// Only the NoChangeCheck entry reads it.
 	TaskChangedPaths func() ([]string, error)
+	// LostChecks returns what the task's committed change takes away from the repository's tests.
+	// Only the LostChecks entry reads it.
+	LostChecks func() (lostchecks.Report, error)
 	// PlanIndex is the code index the "plan" gate resolves plan refs against,
 	// and the loom "discussion" gate resolves the symbols a decision record cites.
 	// It arrives as an interface so this package, and the recipe packages built on it, link no tree-sitter grammar.

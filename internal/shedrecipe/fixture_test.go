@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lostchecks"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/partsparser"
@@ -392,6 +393,7 @@ func newTestEnv(t *testing.T) Env {
 		},
 
 		TaskChangedPaths: func() ([]string, error) { return nil, nil },
+		LostChecks:       func() (lostchecks.Report, error) { return lostchecks.Report{}, nil },
 
 		Slug:       "test-slug",
 		ScratchDir: mustMkdir("scratch"),

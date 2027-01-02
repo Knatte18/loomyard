@@ -339,7 +339,7 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NamePlanBurlerReview, PhasePlan},
 	{loomshed.NamePlanBurlerFix, PhasePlan},
 	{loomshed.NameDriftVerify, PhaseReview},
-	{loomshed.NameDriftRecheck, PhaseReview},
+	{loomshed.NameLostChecks, PhaseReview},
 	{legacyParentAlignRow, PhaseMerge},
 	{legacyParentAlignRow, PhaseMerge},
 	{loomshed.NameCodeBouncer, PhaseReview},
@@ -366,8 +366,8 @@ var darnRowPhases = []struct{ row, phase string }{
 	{loomshed.NameCodeBurlerFix, PhaseReview},
 	{loomshed.NameCodeBouncer, PhaseReview},
 	{loomshed.NameCodeBurlerReview, PhaseReview},
-	{loomshed.NameCodeBurlerFix, PhaseReview},
 	{loomshed.NameDriftRecheck, PhaseReview},
+	{loomshed.NameLostChecks, PhaseReview},
 	{loomshed.NameDescribe, PhaseWrite},
 	{loomshed.NameDossierFile, PhasePublishFinalize},
 	{loomshed.NameNoChangeCheck, PhasePublishFinalize},
@@ -385,6 +385,7 @@ var hardenerRowPhases = []struct{ row, phase string }{
 	{loomshed.NameHardenBouncer, PhaseReview},
 	{loomshed.NameHardenBurlerReview, PhaseReview},
 	{loomshed.NameHardenBurlerFix, PhaseReview},
+	{loomshed.NameLostChecks, PhaseReview},
 	{loomshed.NameDescribe, PhaseWrite},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
@@ -793,7 +794,7 @@ func TestComputeTiming(t *testing.T) {
 				if hardened.Recipe != shedrun.RecipeHardener {
 					t.Errorf("recipe = %s; want %s", hardened.Recipe, shedrun.RecipeHardener)
 				}
-				wantPhases(t, hardened, map[string]int64{PhaseSetup: 660, PhaseReview: 180, PhaseWrite: 60, PhasePublishFinalize: 180})
+				wantPhases(t, hardened, map[string]int64{PhaseSetup: 660, PhaseReview: 240, PhaseWrite: 60, PhasePublishFinalize: 180})
 				if len(got.Findings) != 0 {
 					t.Errorf("findings = %+v; want none, since every row names a phase", got.Findings)
 				}

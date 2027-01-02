@@ -14,9 +14,9 @@ import (
 // LoosenedCheckTrailerKey is the commit trailer key that names a loosened check and the measured cause behind it.
 const LoosenedCheckTrailerKey = "Loosened-Check"
 
-// loosenedTrailerLines returns the Loosened-Check trailer lines of the last paragraph of each message.
+// LoosenedTrailerLines returns the Loosened-Check trailer lines of the last paragraph of each message, key included.
 // The lines are trimmed, sorted and without duplicates.
-func loosenedTrailerLines(messages []string) []string {
+func LoosenedTrailerLines(messages []string) []string {
 	prefix := LoosenedCheckTrailerKey + ":"
 	var lines []string
 	for _, message := range messages {
@@ -99,7 +99,7 @@ func (p *DriftVerify) listFiles(rec Records) (listedFiles, error) {
 		return listedFiles{}, fmt.Errorf("drift: %s: read the diff since %s: %w", p.name, base, err)
 	}
 
-	trailers := loosenedTrailerLines(messages)
+	trailers := LoosenedTrailerLines(messages)
 	listed := listedFiles{messages: messages, rangeKey: rangeRulingKey(rangeDiff)}
 	for _, file := range files {
 		key := fileRulingKey(file.Diff, trailers)

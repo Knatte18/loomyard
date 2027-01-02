@@ -55,6 +55,7 @@ var registry = map[string]Constructor{
 	"RaddleFile":          raddleFileEntry,
 	"DossierFile":         dossierFileEntry,
 	"NoChangeCheck":       noChangeCheckEntry,
+	"LostChecks":          lostChecksEntry,
 }
 
 // Engine names of the registry.

@@ -6,7 +6,7 @@
 #
 # The main line is Preflight, Discussion-Write, the Discussion-Review ring,
 # Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write, the Plan-Review ring, Drift-Await, Drift-Expect, Weave, the
-# Drift-Verify, the Code-Review ring, Drift-Recheck, Describe, PR-Review and Finalize.
+# Drift-Verify, the Code-Review ring, Drift-Recheck, Lost-Checks, Describe, PR-Review and Finalize.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
 # each of them Skipped and spawns or runs nothing for them.
 # Parts-Write and Parts-Plan-Write carry entry_gate: tapestry.plan.split, and Plan-Write carries entry_gate: tapestry.plan.split != true.
@@ -26,7 +26,7 @@
 # Those are not the whole escalate-to-a-human set, and the difference matters when auditing
 # routing from this header.
 # These PRODUCER rows also carry no on_stuck -- Discussion-Write, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write,
-# Drift-Await, Drift-Expect, Weave, Drift-Verify, Drift-Recheck, Describe and PR-Review -- and their Stuck halts the whole run just
+# Drift-Await, Drift-Expect, Weave, Drift-Verify, Drift-Recheck, Lost-Checks, Describe and PR-Review -- and their Stuck halts the whole run just
 # as a gate's does.
 # PR-Review carries no entry_gate either: whether it opens a pull request follows beam.pull_request,
 # GitHub's rules for the parent branch and the origin, which the row reads in its own call.
@@ -579,12 +579,16 @@ producers:
   - name: Drift-Recheck
     engine: DriftVerify
     entry_gate: drift.enabled
-    on_done: Describe
+    on_done: Lost-Checks
     config:
       subject: decision-record
       gates:
         - name: judgement
           attempts: 3
+
+  - name: Lost-Checks
+    engine: LostChecks
+    on_done: Describe
 
   - name: Describe
     engine: Describe

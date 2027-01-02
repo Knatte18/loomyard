@@ -215,6 +215,10 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("TaskChangedPaths", func(e *Env) { e.TaskChangedPaths = nil }),
 			keyFailure("gates"),
 		}},
+		"LostChecks": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
+			envFailure("LostChecks", func(e *Env) { e.LostChecks = nil }),
+			keyFailure("gates"),
+		}},
 		"Finalize": {env: withLanding, cfg: emptyConfig},
 		"Implementer": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures(
 			"ConfigDirs.Anchor", "WeaverRun", "WeaverDeps.Runner", "WeaverDeps.Fixer",

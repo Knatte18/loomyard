@@ -314,7 +314,7 @@ func inReviewGroup(cmd *cobra.Command) bool {
 // so it keeps the full wiring and its early config refusal.
 func verbUsesLightweightWiring(name string) bool {
 	switch name {
-	case "status", "pause", "goto", "validate-discussion", "validate-plan", "validate-parts", validateDescriptionVerb, "lint-comments", "lint-pattern", "lint-tiers", "lint-limits", "strip-notebooks", "commit-records", "insert-card", "remove-card", "restore-renumber", "raddle-propose", "raddle-approve", "goal-propose", "goal-approve":
+	case "status", "pause", "goto", "validate-discussion", "validate-plan", "validate-parts", validateDescriptionVerb, "lint-comments", "lint-pattern", "lint-tiers", "lint-limits", lostChecksVerb, "strip-notebooks", "commit-records", "insert-card", "remove-card", "restore-renumber", "raddle-propose", "raddle-approve", "goal-propose", "goal-approve":
 		return true
 	default:
 		return false
@@ -506,7 +506,7 @@ Example:
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 
-	parent.AddCommand(c.startCmd(), c.resumeCmd(), stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.setAsideCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prCommentsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
+	parent.AddCommand(c.startCmd(), c.resumeCmd(), stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.setAsideCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.lostChecksCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prCommentsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
 
 	return parent
 }

@@ -70,6 +70,9 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 	t.Parallel()
 	var shellGuard, buildNames, buildExtensions, codeFiles []string
 	for _, row := range langtable.Shipped().Rows() {
+		if hasSource := len(row.Files.SourceExtensions) > 0; hasSource != (row.TestForms != nil) {
+			t.Errorf("shipped row %q has test forms = %t; want %t, since the row names source files = %t", row.Name, row.TestForms != nil, hasSource, hasSource)
+		}
 		for _, file := range []string{"a.go", "testdata/a.go", "a.cs", "a.fs", "a.py", ".venv/lib/a.py", "a.ts", "a.js", "node_modules/a/a.js", "a.rs", "a.md"} {
 			if row.IsCodeFile(file) {
 				codeFiles = append(codeFiles, row.Name+" "+file)
@@ -512,6 +515,8 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AGlyphAlphabetNamedAsAnotherRow", "languages:\n" + validRow + "    plan: {glyph_alphabet: other}\n" +
 			strings.ReplaceAll(strings.Replace(validRow, "name: extra", "name: other", 1), ".ex", ".ey"),
 			`its glyph alphabet "other" is another row's name`},
+		{"ATestDeclarationWithNoNameGroup", "languages:\n" + validRow + "    test_forms: {declaration: 'def test'}\n", `its test_forms declaration "def test" has no group name`},
+		{"ASkipPatternThatDoesNotCompile", "languages:\n" + validRow + "    test_forms: {declaration: 'def (?P<name>test)', skips: ['(']}\n", `its test_forms skips pattern "(" does not compile`},
 		{"APresetThatIsNoMapping", "languages:\n" + validRow + "    preset: [gate]\n", "its preset is no mapping"},
 		{"APresetModuleWithNoKey", "languages:\n" + validRow + "    preset: {gate: {}}\n", "its preset module gate holds no mapping of keys"},
 		{"APresetModuleNamedTwice", "languages:\n" + validRow + "    preset:\n      gate: {a: 1}\n      gate: {b: 2}\n", "its preset names the module gate twice"},

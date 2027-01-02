@@ -1,5 +1,6 @@
 # hardener-recipe.yaml is the hardener task recipe: Record-Write writes the decision record from the board entry,
 # the Harden ring drives a live-substrate module on the substrate hardener.substrate names, round after round,
+# Lost-Checks holds on a test the ring removed or skipped with no Loosened-Check trailer,
 # Describe rewrites the change description from the final diff, then PR-Review and Finalize land it.
 # It is embedded into the binary by the sibling recipes.go rather than read from disk. The row names below are the
 # durable on-disk identities pinned against internal/loomshed's Name* constants.
@@ -23,7 +24,7 @@
 #
 # Preflight and Finalize carry no on_stuck: nothing in the list produces what each of them gates,
 # so a human is the only thing that can fix them.
-# Record-Write and Describe carry none either, and a Stuck of one halts the run for the parent.
+# Record-Write, Lost-Checks and Describe carry none either, and a Stuck of one halts the run for the parent.
 # PR-Review carries no on_stuck because its Stuck halts the run, and no entry_gate:
 # whether it opens a pull request follows beam.pull_request, GitHub's rules for the parent branch and the origin,
 # which the row reads in its own call.
@@ -52,7 +53,7 @@ producers:
     engine: Bouncer
     segment: Harden-Review
     on_stuck: Harden-Burler-Review
-    on_done: Describe
+    on_done: Lost-Checks
     config:
       run_subdir: harden
       subject: code
@@ -168,6 +169,11 @@ producers:
         # The round fixes code, so its seat loads the hub's language skills after its own.
         # A run narrows them to the languages its task touches.
         language-skills: true
+
+  # Lost-Checks is a Go row: it compares the tests of the whole committed change with those of its base, with no agent.
+  - name: Lost-Checks
+    engine: LostChecks
+    on_done: Describe
 
   # Describe writes the change description from the final diff, replacing the earlier one.
   - name: Describe

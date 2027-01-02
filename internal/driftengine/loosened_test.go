@@ -31,8 +31,8 @@ func TestLoosenedTrailerLines(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := loosenedTrailerLines(tt.messages); !slices.Equal(got, tt.want) {
-				t.Errorf("loosenedTrailerLines(%q) = %q; want %q", tt.messages, got, tt.want)
+			if got := LoosenedTrailerLines(tt.messages); !slices.Equal(got, tt.want) {
+				t.Errorf("LoosenedTrailerLines(%q) = %q; want %q", tt.messages, got, tt.want)
 			}
 		})
 	}

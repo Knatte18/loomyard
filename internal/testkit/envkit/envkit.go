@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lostchecks"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -728,6 +729,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		Harden:      hardenCampaign(dir),
 
 		TaskChangedPaths: func() ([]string, error) { return nil, nil },
+		LostChecks:       func() (lostchecks.Report, error) { return lostchecks.Report{}, nil },
 
 		Drift:     driftDeps(mustMkdir(t, filepath.Join(dir, "drift"))),
 		PlanIndex: noFindingsIndex{},

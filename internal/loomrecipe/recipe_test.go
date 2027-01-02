@@ -196,7 +196,7 @@ func TestRecipeVariants(t *testing.T) {
 				loomshed.NamePreflight, loomshed.NameRecordWrite,
 				loomshed.NameDriftBaseline, loomshed.NameDriftAwait, loomshed.NameDriftExpect,
 				loomshed.NameDarnWrite, loomshed.NameDriftVerify, loomshed.NameCodeBouncer, loomshed.NameDriftRecheck,
-				loomshed.NameDescribe, loomshed.NameDossierFile, loomshed.NameNoChangeCheck, loomshed.NamePRReview, loomshed.NameFinalize,
+				loomshed.NameLostChecks, loomshed.NameDescribe, loomshed.NameDossierFile, loomshed.NameNoChangeCheck, loomshed.NamePRReview, loomshed.NameFinalize,
 			),
 			onStuck:    codePerch,
 			engineRows: map[string]string{"SamplerSession": ""},
@@ -214,11 +214,11 @@ func TestRecipeVariants(t *testing.T) {
 			rows: []string{
 				loomshed.NamePreflight, loomshed.NameRecordWrite,
 				loomshed.NameHardenBouncer, loomshed.NameHardenBurlerReview, loomshed.NameHardenBurlerFix,
-				loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
+				loomshed.NameLostChecks, loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
 			},
 			onDone: chainEdges(
 				loomshed.NamePreflight, loomshed.NameRecordWrite, loomshed.NameHardenBouncer,
-				loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
+				loomshed.NameLostChecks, loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
 			),
 			onStuck: ringEdges(hardenRing...),
 			check:   assertHardenerRingSettings,
@@ -341,13 +341,13 @@ func samplerVariant(name string, codePerch map[string]string, options map[string
 			loomshed.NameDriftBaseline, loomshed.NameDriftAwait, loomshed.NameDriftExpect,
 			loomshed.NameSamplerSession, loomshed.NameDriftVerify,
 			loomshed.NameCodeBouncer, loomshed.NameCodeBurlerReview, loomshed.NameCodeBurlerFix,
-			loomshed.NameDriftRecheck, loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
+			loomshed.NameDriftRecheck, loomshed.NameLostChecks, loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
 		},
 		onDone: chainEdges(
 			loomshed.NamePreflight, loomshed.NameRecordWrite,
 			loomshed.NameDriftBaseline, loomshed.NameDriftAwait, loomshed.NameDriftExpect,
 			loomshed.NameSamplerSession, loomshed.NameDriftVerify, loomshed.NameCodeBouncer, loomshed.NameDriftRecheck,
-			loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
+			loomshed.NameLostChecks, loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
 		),
 		onStuck:    codePerch,
 		engineRows: map[string]string{"SamplerSession": loomshed.NameSamplerSession},
@@ -363,7 +363,7 @@ func samplerVariant(name string, codePerch map[string]string, options map[string
 		check: func(t *testing.T, _ shedrecipe.Env, shed *shedengine.Shed) {
 			for row, want := range map[string]bool{
 				loomshed.NameCodeBouncer: perch, loomshed.NameCodeBurlerReview: perch, loomshed.NameCodeBurlerFix: perch,
-				loomshed.NameDescribe: land, loomshed.NamePRReview: land, loomshed.NameFinalize: land,
+				loomshed.NameLostChecks: land, loomshed.NameDescribe: land, loomshed.NamePRReview: land, loomshed.NameFinalize: land,
 			} {
 				def := producerDef(t, shed, row)
 				if def.EntryGate == nil {
@@ -831,14 +831,14 @@ func TestEntryNumbers(t *testing.T) {
 			"Drift-Await":      16, "Drift-Expect": 17,
 			"Weave": 18, "Drift-Verify": 19,
 			"Code-Bouncer": 20, "Code-Burler-Review": 20, "Code-Burler-Fix": 20,
-			"Drift-Recheck": 21, "Describe": 22, "PR-Review": 23, "Finalize": 24,
+			"Drift-Recheck": 21, "Lost-Checks": 22, "Describe": 23, "PR-Review": 24, "Finalize": 25,
 		}},
 		{"motif", shedrun.RecipeMotif, map[string]int{
 			"Discussion-Write": 1, "Discussion-Bouncer": 2, "Discussion-Burler-Review": 2, "Discussion-Burler-Fix": 2,
 			"Goal-Approval": 3,
 		}},
 		{"batten", shedrun.RecipeBatten, map[string]int{"Run-Shed": 6, "Close-Window": 7, "Land": 8}},
-		{"darn", shedrun.RecipeDarn, map[string]int{"Record-Write": 2, "Drift-Baseline": 3, "Drift-Await": 4, "Drift-Expect": 5, "Darn-Write": 6, "Drift-Verify": 7, "Code-Bouncer": 8, "Code-Burler-Review": 8, "Code-Burler-Fix": 8, "Drift-Recheck": 9, "Describe": 10, "Dossier-File": 11, "No-Change-Check": 12, "PR-Review": 13, "Finalize": 14}},
+		{"darn", shedrun.RecipeDarn, map[string]int{"Record-Write": 2, "Drift-Baseline": 3, "Drift-Await": 4, "Drift-Expect": 5, "Darn-Write": 6, "Drift-Verify": 7, "Code-Bouncer": 8, "Code-Burler-Review": 8, "Code-Burler-Fix": 8, "Drift-Recheck": 9, "Lost-Checks": 10, "Describe": 11, "Dossier-File": 12, "No-Change-Check": 13, "PR-Review": 14, "Finalize": 15}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := numbersOf(t, tt.recipe)

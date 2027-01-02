@@ -108,6 +108,9 @@ var loomshedAllowedImports = []string{
 	// internal/markdownquote fences the entry body the decision record quotes.
 	// It imports only the standard library and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/markdownquote",
+	// internal/lostchecks is the report the Lost-Checks row halts on.
+	// It is pure and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/lostchecks",
 }
 
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {

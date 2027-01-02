@@ -53,7 +53,7 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 	})
 
-	t.Run("the tail after Weave runs Drift-Verify, the Code-Review perch, Drift-Recheck, Describe, PR-Review and Finalize", func(t *testing.T) {
+	t.Run("the tail after Weave runs Drift-Verify, the Code-Review perch, Drift-Recheck, Lost-Checks, Describe, PR-Review and Finalize", func(t *testing.T) {
 		t.Parallel()
 		rows := map[string]struct{ done, stuck, reroute string }{}
 		for _, def := range routing.Producers {
@@ -63,7 +63,8 @@ func TestRouting_ProgressAt(t *testing.T) {
 			{loomshed.NameWeave, loomshed.NameDriftVerify, "", loomshed.NamePlanBurlerReview},
 			{loomshed.NameDriftVerify, loomshed.NameCodeBouncer, "", ""},
 			{loomshed.NameCodeBouncer, loomshed.NameDriftRecheck, loomshed.NameCodeBurlerReview, ""},
-			{loomshed.NameDriftRecheck, loomshed.NameDescribe, "", ""},
+			{loomshed.NameDriftRecheck, loomshed.NameLostChecks, "", ""},
+			{loomshed.NameLostChecks, loomshed.NameDescribe, "", ""},
 			{loomshed.NameDescribe, loomshed.NamePRReview, "", ""},
 			{loomshed.NamePRReview, loomshed.NameFinalize, "", ""},
 			{loomshed.NameFinalize, "", "", ""},

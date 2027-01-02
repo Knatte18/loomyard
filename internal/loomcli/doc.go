@@ -218,10 +218,13 @@
 // It commits the removal once the build steps of those files' languages pass without them.
 // Else it puts the files back and notes it.
 //
-// `lint-comments` and `lint-limits` run from the anchored directory, any directory below it, or the records sibling.
+// `lint-comments`, `lint-limits` and `lost-checks` run from the anchored directory or any directory below it.
+// They run from the records sibling too.
 // From each they act on the same worktree's code checkout.
 // `lint-limits` checks a help text's byte cap and a package's test count against the merge base with the parent branch.
 // It reads both from the source and runs no test.
+// `lost-checks` lists the tests, skips and assertions by which the branch's commits weaken the tests.
+// It fails on what the run's Lost-Checks row would hold on, from the same merge base.
 // `validate-description` runs from any directory of the worktree or its records sibling, above a subdirectory anchor too.
 // From each it checks the same change description.
 //

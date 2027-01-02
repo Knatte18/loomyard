@@ -92,6 +92,7 @@ func historyDriftStep(t *testing.T, location *lymcwd.Location) {
 // The branch work's scratch directory is the anchor's `.scratch`.
 // The No-Change-Check row halts on the task's changed paths and leaves out the merged tip's.
 // It passes once the removal of those paths is committed.
+// The Lost-Checks row halts on the removed test that no trailer of the removal names, and on that one alone.
 func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
 	const slug = hubforge.TemplatePairSlug
 	forkPoint, mergedTip, parentFile := mergeUnreachedParentTip(t, hub, slug)
@@ -192,7 +193,8 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 	t.Run("DarnDepsBranchWork", func(t *testing.T) {
 		// The merge base substep left the record naming the merged tip; it is written again so this one does not rely on that.
 		writeMergeRecordNaming(t, location, mergedTip)
-		sha := gitkit.CommitFile(t, hub.PairCodeWorktree(slug), "solver.txt", "branch table\n", "solver: add the branch table")
+		const solverTests = "package solver\n\nfunc TestSolves(t *testing.T) {\n\tcheckSolution(t, solve())\n}\n\nfunc TestDrains(t *testing.T) {\n\tcheckEmpty(t, queue())\n}\n"
+		sha := gitkit.CommitFile(t, hub.PairCodeWorktree(slug), "solver_test.go", solverTests, "solver: add the branch table")
 
 		deps := darnDeps(location, shedrun.SelfRunID, shedrun.RecipeDarn)
 
@@ -212,7 +214,7 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		if err != nil || outcome != shedengine.Stuck || !pointer.Halt {
 			t.Errorf("No-Change-Check Call() on a changed branch = %q, halt %v, %v; want Stuck with a halt", outcome, pointer.Halt, err)
 		}
-		for _, want := range []string{"task-after-merge.txt", "solver.txt", "way forward:", "lym loom resume"} {
+		for _, want := range []string{"task-after-merge.txt", "solver_test.go", "way forward:", "lym loom resume"} {
 			if !strings.Contains(pointer.Reason, want) {
 				t.Errorf("No-Change-Check reason = %q; want it to hold %q", pointer.Reason, want)
 			}
@@ -220,10 +222,30 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		if strings.Contains(pointer.Reason, parentFile) {
 			t.Errorf("No-Change-Check reason = %q; want it to leave out %q, which the merged parent tip brought", pointer.Reason, parentFile)
 		}
-		gitkit.Git(t, hub.PairCodeWorktree(slug), "rm", "solver.txt", "task-after-merge.txt")
-		gitkit.Git(t, hub.PairCodeWorktree(slug), "commit", "-m", "task: remove the task's changes")
+		gitkit.Git(t, hub.PairCodeWorktree(slug), "rm", "solver_test.go", "task-after-merge.txt")
+		gitkit.Git(t, hub.PairCodeWorktree(slug), "commit", "-m", "task: remove the task's changes", "-m", "Loosened-Check: TestSolves — removed — the solver is gone")
 		if outcome, pointer, err := check.Call(context.Background()); err != nil || outcome != shedengine.Done {
 			t.Errorf("No-Change-Check Call() on a branch with its changes removed = %q, %+v, %v; want Done", outcome, pointer, err)
+		}
+
+		// From the commit that added the tests, the removal is what the range holds.
+		lost := loomshed.NewLostChecks(loomshed.NameLostChecks, lostChecksReader(location, func() (string, error) { return sha, nil }), driftengine.LoosenedCheckTrailerKey)
+		outcome, pointer, err = lost.Call(context.Background())
+		if err != nil || outcome != shedengine.Stuck || !pointer.Halt {
+			t.Errorf("Lost-Checks Call() on a removed test = %q, halt %v, %v; want Stuck with a halt", outcome, pointer.Halt, err)
+		}
+		for _, want := range []string{`"TestDrains" in solver_test.go is removed`, "way forward:", "Loosened-Check: <test>", "lym loom resume"} {
+			if !strings.Contains(pointer.Reason, want) {
+				t.Errorf("Lost-Checks reason = %q; want it to hold %q", pointer.Reason, want)
+			}
+		}
+		if strings.Contains(pointer.Reason, "TestSolves") {
+			t.Errorf("Lost-Checks reason = %q; want it to leave out TestSolves, which a trailer names", pointer.Reason)
+		}
+		// From the task's own merge base, the tests came and went within the branch.
+		lost = loomshed.NewLostChecks(loomshed.NameLostChecks, lostChecksReader(location, taskMergeBase(location)), driftengine.LoosenedCheckTrailerKey)
+		if outcome, pointer, err := lost.Call(context.Background()); err != nil || outcome != shedengine.Done {
+			t.Errorf("Lost-Checks Call() on tests the branch added and removed = %q, %+v, %v; want Done", outcome, pointer, err)
 		}
 	})
 }

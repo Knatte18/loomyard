@@ -965,9 +965,9 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		slug:               seedSlug(location.WorktreeName),
 		decisionRecordPath: loomengine.DiscussionDecisionRecord(location),
 	})
-	// One value feeds both, so Drift lists the range the Code-Review rubric reads, from the same base.
+	// One value feeds all three, so Drift and Lost-Checks read the range the Code-Review rubric reads, from the same base.
 	// It is nil for a standalone run, which records no parent branch and lists no file.
-	c.env.Drift.ReviewBase = verifyMergeBase
+	c.env.Drift.ReviewBase, c.env.LostChecks = verifyMergeBase, lostChecksReader(location, verifyMergeBase)
 
 	// c.shedPaths holds the values shedengine.Shed itself reads and no shedrecipe.Env registry entry reads.
 	// StatusPath and StatusLockPath are set twice, here and in c.env.

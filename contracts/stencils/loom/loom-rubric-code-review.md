@@ -123,6 +123,14 @@ Do not flag any of the following as a finding:
 - **Loosened checks.**
   An assertion, tolerance or limit the diff widens or removes in a test that exists at the review base is a finding, unless a `Loosened-Check:` trailer on any commit of the review range names it and a measured cause.
   A cause that is no measurement, such as "flaky" or "to make it pass", is a finding too.
+  For a removed test, the cause is what made it needless, such as the removed code it tested or the test that now covers it.
+  Run `lym loom lost-checks` once, which lists what the range's commits take away from the tests:
+  - `lost_tests` and `new_skips` are removed tests and new skips, and each with `named` false is a finding;
+  - `dropped_assertions` are lines to judge by this bullet, a reworded assertion among them, which is no finding;
+  - `kept_tests` pairs a removed test with the test that took its place, judged by likeness alone:
+    a pair whose tests check different behaviour is a removed test.
+
+  The list misses a widened limit and a removed table row, so read the diff for those.
   A removed assertion that another test still holds, on the same behaviour and no looser, is not removed:
   a test the diff renames or splits the old test into, in the same file, or a test in another file.
   The fix text of such a finding asks only for evidence the fixer can reach from the branch:

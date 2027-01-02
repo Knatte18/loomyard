@@ -44,6 +44,18 @@ languages:
       kind: go
       formatter: go-format
       comments: go
+    test_forms:
+      reader: go
+      # A test, fuzz test or example function, and a test method of a suite type.
+      declaration: '^func\s+(?:\(\s*\w*\s*\*?\w*Suite\w*\s*\)\s*)?(?P<name>(?:Test|Fuzz|Example)(?:[A-Z0-9_]\w*)?)\s*\(\s*(?:\w+\s+\*testing\.[TF]\s*)?\)'
+      # The call of a test value, so that a method of the same name on anything else is no skip.
+      skips: ['(?:\b(?:t|tt|tb|st|sub|f|c)|\bT\(\))\.Skip(?:f|Now)?\(']
+      # Go has no skip of a group of tests.
+      group_skips: []
+      assertions:
+        - '\b(?:t|tb|b|f|c)\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\('
+        - '\b(?:assert|require)\.\w+\('
+        - '\.(?:Assert|Require)\(\)\.\w+\('
     raw_runs:
       example_target: ./internal/x
     session:
@@ -157,6 +169,26 @@ languages:
       formatter: dotnet-whitespace
       comments: csharp
       import_remover: dotnet-style
+    test_forms:
+      reader: csharp
+      in_any_source_file: true
+      # A method under an xUnit, NUnit or MSTest attribute, or under one that ends as theirs do, such as SkippableFact.
+      # Further attributes may follow before the method, each with brackets nested once.
+      declaration: '\[\s*(?:[\w.]+(?:\([^()]*\))?\s*,\s*)*(?:\w+\.)*\w*(?:Fact|Theory|TestMethod|TestCase|TestCaseSource|Test)(?:Attribute)?\s*(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*)?(?:,[^\]]*)?\]\s*(?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)*(?:(?:public|private|protected|internal|static|async|virtual|override|sealed|new|unsafe)\s+)*[\w.]+(?:\s*<[^(){};]*>)?[\[\]?]*\s+(?P<name>\w+)\s*(?:<[^<>(){};]*>\s*)?\('
+      # The three assignments count inside an attribute alone, so that an option of the same name in a body is no skip.
+      skips:
+        - '\[\s*(?:(?:[^\[\]{};]|\[[^\[\]]*\]|\{[^{}]*\})*[\s,(])?Skip(?:When|Unless)?\s*=[^=>]'
+        - '\[\s*(?:(?:[^\[\]{};]|\[[^\[\]]*\]|\{[^{}]*\})*[\s,(])?Ignore(?:Reason)?\s*=[^=>]'
+        - '\[\s*(?:(?:[^\[\]{};]|\[[^\[\]]*\]|\{[^{}]*\})*[\s,(])?Explicit\s*=\s*true\b'
+        - '\[\s*(?:[^\[\]]*,\s*)?(?:\w+\.)*(?:Ignore|Explicit)(?:Attribute)?\s*[(\],]'
+        - '\bAssert\.(?:Ignore|Inconclusive|Skip\w*)\s*\('
+        - '\bSkip\.(?:If|IfNot|When|Unless)\s*\('
+      group_skips: ['\[\s*(?:[^\[\]]*,\s*)?(?:\w+\.)*(?:Ignore|Explicit)(?:Attribute)?\s*[(\],]']
+      assertions:
+        - '\b\w*Assert\.\w+'
+        - '\.Should\w*\('
+        - '\bExpect\('
+        - '\.Verify\w*\('
     raw_runs:
       example_target: tests/X.Tests/X.Tests.csproj
     session:
@@ -252,6 +284,27 @@ languages:
       kind: python
       formatter: ruff-format
       comments: python
+    test_forms:
+      reader: python
+      declaration: '^[ \t]*(?:async[ \t]+)?def[ \t]+(?P<name>test\w*)\s*\('
+      # An expected failure fails no run, so it takes the check away as a skip does.
+      skips:
+        - '\bpytest\.(?:skip|xfail|importorskip)\('
+        - '\bmark\.(?:skip|skipif|xfail)\b'
+        - '\bunittest\.(?:skip\w*|expectedFailure)\b'
+        - '^[ \t]*@(?:skip|skipIf|skipUnless|expectedFailure)\b'
+        - '\bself\.skipTest\('
+        - '\braise\s+(?:unittest\.)?SkipTest\b'
+      group_skips:
+        - '^[ \t]*@(?:pytest\.)?mark\.(?:skip|skipif|xfail)\b'
+        - '^[ \t]*@(?:unittest\.)?(?:skip|skipIf|skipUnless|expectedFailure)\b'
+        - '^[ \t]*pytestmark\s*=\s*(?:\[[^\]]*)?(?:pytest\.)?mark\.(?:skip|skipif|xfail)\b'
+        - '^[ \t]*(?:pytest\.)?skip\([^)]*\ballow_module_level\b'
+        - '^[ \t]*(?:\w+\s*=\s*)?pytest\.importorskip\('
+      assertions:
+        - '^[ \t]*assert\b'
+        - '\bpytest\.(?:raises|warns)\('
+        - '\bself\.(?:assert\w+|fail)\('
     raw_runs:
       launchers: [uv run, poetry run]
       # Those of uv's options and `uv run`'s, then poetry's and python's own.
@@ -388,6 +441,31 @@ languages:
       kind: none
       formatter: node-package
       comments: typescript
+    test_forms:
+      reader: typescript
+      # The test files vitest runs under the runner_extensions.
+      file_suffixes: [.test.js, .spec.js, .test.jsx, .spec.jsx, .test.mjs, .spec.mjs, .test.cjs, .spec.cjs]
+      # A call that opens its line, with modifiers such as .only, or .each and its table, before the quoted name.
+      # The table's parentheses may nest three deep.
+      declaration: '^[ \t]*(?:it|test|xit|xtest|fit)(?:\.(?:skip|only|concurrent|sequential|shuffle|fails|failing|fixme|todo|each|for|skipIf|runIf)(?:<[^()]*>)?(?:\s*(?:\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)|`[^`]*`))?)*\s*\(\s*["''`](?P<name>[^"''`]*)["''`]'
+      # A test declared to fail passes while its check fails, so that takes the check away as a skip does.
+      skips:
+        - '\b(?:it|test)(?:\.\w+)*\.(?:skip|skipIf|runIf|todo|fails|failing|fixme)\b'
+        - '\b(?:xit|xtest)\b'
+        - '\b(?:ctx|context|t)\.skip\('
+        # The context's skip takes no argument, a quoted note, or a condition and a quoted note; an operator's takes a count.
+        - '(?:^|[^.\w])skip\(\s*(?:(?:(?:[^()]|\((?:[^()]|\([^()]*\))*\))*,\s*)?["''`][^"''`]*["''`]\s*)?\)'
+        # A condition with no note is one no count can be: true, a negation, a comparison or a logical expression.
+        - '(?:^|[^.\w])skip\(\s*(?:true\b|!|(?:[^()"''`]|\((?:[^()]|\([^()]*\))*\))*(?:[=!]=|[<>]|&&|\|\|))'
+        - '(?:^|[^.\w])(?:it|test)(?:\.\w+(?:\((?:[^()]|\([^()]*\))*\))?)*\s*\(\s*["''`][^"''`]*["''`]\s*,\s*\{[^{}]*\b(?:skip|todo|fails)\s*:\s*true\b'
+      group_skips:
+        - '\b(?:describe|suite)(?:\.\w+)*\.(?:skip|skipIf|runIf|todo)\b'
+        - '\bxdescribe\b'
+        - '\b(?:describe|suite)(?:\.\w+(?:\((?:[^()]|\([^()]*\))*\))?)*\s*\(\s*["''`][^"''`]*["''`]\s*,\s*\{[^{}]*\b(?:skip|todo)\s*:\s*true\b'
+      assertions:
+        - '\bexpect(?:TypeOf)?\s*[(<]'
+        - '\bexpect\.\w+\('
+        - '\bassert(?:\.\w+|Type)?\s*[(<]'
     raw_runs:
       launchers: [npx, npm exec, pnpm exec, pnpm, yarn exec, yarn]
       value_options: [--package, -p, --workspace, -w, --prefix, --loglevel, --filter, -F, --dir, -C, --cwd]
@@ -504,6 +582,21 @@ languages:
       kind: none
       formatter: rustfmt
       comments: rust
+    test_forms:
+      reader: rust
+      in_any_source_file: true
+      # A function under an attribute that ends in test or test_case, such as #[test], #[tokio::test] or #[rstest],
+      # or under a cfg_attr that applies one.
+      declaration: '#\s*\[\s*(?:cfg_attr\s*\([^\]]*,\s*)?(?:\w+\s*::\s*)*\w*test(?:_case)?\s*(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*)?\)?\s*\]\s*(?:#\s*\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)*(?:pub(?:\s*\([^()]*\))?\s+)?(?:(?:async|const|unsafe)\s+)*fn\s+(?P<name>\w+)'
+      skips:
+        - '#\s*\[\s*ignore\b'
+        - '#\s*\[\s*cfg_attr\s*\([^\]]*,\s*ignore\b'
+      # Rust has no skip of a group of tests.
+      group_skips: []
+      assertions:
+        - '\b(?:debug_|prop_)?assert\w*!'
+        - '\b(?:panic|unreachable)!'
+        - '#\s*\[\s*should_panic\b'
     raw_runs:
       launchers: []
       value_options: [--color, --config, --config-file, --manifest-path, --profile, --tool-config-file, --user-config-file, -C, -P, -Z]

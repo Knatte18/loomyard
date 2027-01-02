@@ -412,6 +412,7 @@ var intentionallyNil = map[string]string{
 	"DossierFile.ChangedPaths":            "darn-only seam, batten runs no DossierFile row",
 	"DossierFile.MakeDossier":             "darn-only seam, batten runs no DossierFile row",
 	"TaskChangedPaths":                    "darn-only seam, batten runs no NoChangeCheck row",
+	"LostChecks":                          "seam of the recipes that review code, batten runs no LostChecks row",
 	"Drift.Config":                        "loom- and darn-only seam, batten has no Drift row",
 	"Drift.Status":                        "loom- and darn-only seam, batten has no Drift row",
 	"Drift.Head":                          "loom- and darn-only seam, batten has no Drift row",

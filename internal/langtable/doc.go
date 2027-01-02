@@ -2,6 +2,7 @@
 // A row holds a language's files facts, gate facts and plan facts.
 // Among the files facts are the build folders that work only in the place they were built in.
 // A row names the launchers and options by which a test run typed by hand is known.
+// Its test forms are the patterns by which a test, a skip and an assertion are found in the language's source.
 // It also holds the environment settings every agent session of a hub of the language exports.
 // Beside them it names the skills that serve the language alone.
 // It names one adapter kind per concern for what data cannot say.

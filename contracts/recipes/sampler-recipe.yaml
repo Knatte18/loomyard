@@ -1,7 +1,8 @@
 # sampler-recipe.yaml is the sampler task recipe: Record-Write writes the decision record from the board entry,
 # Sampler-Session keeps one interactive agent session in the run's worktree that works with the operator and
 # commits as it goes until the operator ends it with `lym loom sampler-done`, the Code-Review perch reviews the
-# committed diff, Describe writes the change description from the final diff, then PR-Review and Finalize land it.
+# committed diff, Lost-Checks holds on a test it removed or skipped with no Loosened-Check trailer,
+# Describe writes the change description from the final diff, then PR-Review and Finalize land it.
 # It is embedded into the binary by the sibling recipes.go rather than read from disk. The row names below are the
 # durable on-disk identities pinned against internal/loomshed's Name* constants -- a rename here
 # without a matching constant rename breaks resume for any in-flight task.
@@ -19,10 +20,11 @@
 # The build row runs no verify gate; Finalize's gate checks any code the run lands.
 #
 # The three Code-Review perch rows carry entry_gate: sampler.code_review, so with that key false each of them is
-# recorded Skipped and spawns nothing, and the run goes on from Code-Bouncer's on_done to Describe.
+# recorded Skipped and spawns nothing,
+# and the run goes on from Code-Bouncer's on_done through Drift-Recheck and Lost-Checks to Describe.
 # Describe runs with the perch on or off, since the agent writes no description and Finalize parses one.
 #
-# Describe, PR-Review and Finalize carry entry_gate: sampler.land, which lym answers itself, false in the pair of a task
+# Lost-Checks, Describe, PR-Review and Finalize carry entry_gate: sampler.land, which lym answers itself, false in the pair of a task
 # that reviews a branch origin already holds: that branch is another author's, so the run describes and lands nothing
 # and ends at the skipped Finalize.
 #
@@ -41,7 +43,7 @@
 # gates, so a human is the only thing that can fix them.
 # Finalize fixes its own merge and test failures in its merge fixer, and a failure the fixer cannot
 # fix halts the run for the orch.
-# Record-Write, the Drift rows, Sampler-Session and Describe carry none either: a Stuck of each halts the run for the parent
+# Record-Write, the Drift rows, Sampler-Session, Lost-Checks and Describe carry none either: a Stuck of each halts the run for the parent
 # with the ways forward in its reason.
 # PR-Review carries no on_stuck because its Stuck halts the run, and no on_reroute, since its session fixes findings in place.
 # Code-Bouncer keeps its sampler.code_review entry gate, so with the review off the verb answers fix-here.
@@ -242,12 +244,18 @@ producers:
     entry_gate:
       - drift.enabled
       - drift.scope == full
-    on_done: Describe
+    on_done: Lost-Checks
     config:
       subject: decision-record
       gates:
         - name: judgement
           attempts: 3
+
+  # Lost-Checks is darn's row of that name, under the gate of the rows that land.
+  - name: Lost-Checks
+    engine: LostChecks
+    entry_gate: sampler.land
+    on_done: Describe
 
   # Describe writes the change description from the final diff; the agent writes none.
   - name: Describe

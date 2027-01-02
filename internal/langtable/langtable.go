@@ -316,6 +316,8 @@ type Row struct {
 	Preset Preset
 	// Machine is the programs a machine needs for a hub of the language; nil for a row that states none.
 	Machine *Machine
+	// TestForms are how the language's source spells tests, skips and assertions; nil for a row that states none.
+	TestForms *TestForms
 }
 
 // Session are the facts about the agent sessions of a hub that has the language among its own.
@@ -669,6 +671,8 @@ type rowFile struct {
 	Preset yaml.Node `yaml:"preset"`
 	// Machine is the row's machine block, absent for a row that states none and empty for a language that needs no program.
 	Machine *[]machineProgramFile `yaml:"machine"`
+	// TestForms is the row's test_forms group, absent for a row without source files.
+	TestForms *testFormsFile `yaml:"test_forms"`
 }
 
 // sessionFile is a row's session facts as they are spelled, each setting a NAME=value entry.
@@ -730,7 +734,8 @@ var interpreterPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 // A row's session settings must be of the form NAME=value too, each name once.
 // A row's preset must map module names to dotted keys and their values, each name once.
 // The before_path of a row's path_bound_build must compile as a regular expression.
-// So must the inline_test_pattern of its fix_cap.
+// So must the inline_test_pattern of its fix_cap and every pattern of its test_forms.
+// The declaration of the test forms must hold the group TestNameGroup, and the test forms must name a test reader kind.
 // A row's machine block, which a row may leave out, must name each program's docs and a route or the fact it requires.
 // Its probe_env entries must be of the form NAME=value too.
 func Parse(data []byte) (Table, error) {
@@ -861,6 +866,10 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
+	testForms, err := parseTestForms(spelled.TestForms)
+	if err != nil {
+		return Row{}, refusal("%w", err)
+	}
 	row := Row{
 		Name:  spelled.Name,
 		Files: spelled.Files,
@@ -869,11 +878,12 @@ func parseRow(spelled rowFile) (Row, error) {
 			RedFirst: redFirst, RedFirstSharedBuild: spelled.Gate.RedFirstSharedBuild, BuildCache: buildCache, Extras: extras,
 			Narrowing: spelled.Gate.Narrowing, Counters: counters,
 		},
-		Plan:    plan,
-		RawRuns: spelled.RawRuns,
-		Session: session,
-		Preset:  preset,
-		Machine: machine,
+		Plan:      plan,
+		RawRuns:   spelled.RawRuns,
+		Session:   session,
+		Preset:    preset,
+		Machine:   machine,
+		TestForms: testForms,
 	}
 	if spelled.Farm == nil {
 		return row, nil

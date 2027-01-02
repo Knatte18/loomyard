@@ -389,7 +389,8 @@ func wiringWeaverParentBranch(t *testing.T) {
 	}
 }
 
-// wiringArmWorktreeFileVerbs arms lint-comments and lint-limits over hub, from the template pair's records sibling.
+// wiringArmWorktreeFileVerbs arms lint-comments, lint-limits and lost-checks over hub.
+// It arms them from the template pair's records sibling.
 // Each verb acts on the code checkout beside it and names the checkout as its worktree.
 // It also arms validate-description from a folder below the checkout's root.
 // From there the verb checks the same change description it checks from the root.
@@ -412,7 +413,9 @@ func wiringArmWorktreeFileVerbs(t *testing.T, hub *hubforge.Hub) {
 	}
 
 	c := newLoomCLI()
-	for verb, build := range map[string]func() *cobra.Command{"lint-comments": c.lintCommentsCmd, "lint-limits": c.lintLimitsCmd} {
+	for verb, build := range map[string]func() *cobra.Command{
+		"lint-comments": c.lintCommentsCmd, "lint-limits": c.lintLimitsCmd, "lost-checks": c.lostChecksCmd,
+	} {
 		if _, err := c.arm(sibling, verb, nil); err != nil {
 			t.Fatalf("arm(%s, %s) = %v; want nil", sibling, verb, err)
 		}

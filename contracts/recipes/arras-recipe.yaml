@@ -10,8 +10,8 @@
 # Its Record-Seed row stands for the record row, since the recipe writes no record of its own.
 #
 # The main line is Preflight, Record-Seed, Ahead-Check, Ahead-Await, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write,
-# the Plan-Review ring, Dependency-Await, Drift-Await, Drift-Expect, Weave, the Drift-Verify, the Code-Review ring, Drift-Recheck, Describe,
-# PR-Review and Finalize.
+# the Plan-Review ring, Dependency-Await, Drift-Await, Drift-Expect, Weave, the Drift-Verify, the Code-Review ring, Drift-Recheck, Lost-Checks,
+# Describe, PR-Review and Finalize.
 # Record-Seed writes the board entry's stored decision record when the run has no record,
 # and writes nothing over a record the run's Discussion approved.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
@@ -33,7 +33,7 @@
 # Those are not the whole escalate-to-a-human set, and the difference matters when auditing
 # routing from this header.
 # These PRODUCER rows also carry no on_stuck -- Record-Seed, Ahead-Check, Ahead-Await, Drift-Baseline, Parts-Write, Parts-Plan-Write,
-# Plan-Write, Dependency-Await, Drift-Await, Drift-Expect, Weave, Drift-Verify, Drift-Recheck, Describe and PR-Review -- and their Stuck halts the whole run just
+# Plan-Write, Dependency-Await, Drift-Await, Drift-Expect, Weave, Drift-Verify, Drift-Recheck, Lost-Checks, Describe and PR-Review -- and their Stuck halts the whole run just
 # as a gate's does.
 # PR-Review carries no entry_gate either: whether it opens a pull request follows beam.pull_request,
 # GitHub's rules for the parent branch and the origin, which the row reads in its own call.
@@ -59,6 +59,7 @@
 # does not match, is a Stuck for the parent.
 # Drift-Recheck follows the perch and runs the same engine over the code its fixes committed; it carries
 # no on_stuck, so its Stuck halts the run as Drift-Verify's does.
+# Lost-Checks then holds on a test the whole change removed or skipped with no Loosened-Check trailer, with no agent.
 # Drift-Await holds the run until the baseline capture passed or the parent deferred it.
 # Drift-Expect has an agent write the expectation of the task's changes against the counted capture's real cases, and seals it before Weave starts.
 # A run parked before Drift-Expect reaches it, and one already past it has no seal and is checked against an empty expectation.
@@ -529,12 +530,16 @@ producers:
   - name: Drift-Recheck
     engine: DriftVerify
     entry_gate: drift.enabled
-    on_done: Describe
+    on_done: Lost-Checks
     config:
       subject: decision-record
       gates:
         - name: judgement
           attempts: 3
+
+  - name: Lost-Checks
+    engine: LostChecks
+    on_done: Describe
 
   - name: Describe
     engine: Describe

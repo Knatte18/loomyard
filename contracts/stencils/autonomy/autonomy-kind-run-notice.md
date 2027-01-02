@@ -28,5 +28,7 @@ accept the drift with `lym drift amend <slug> --entries <file>`,
 or have the next attempt fix the code with `lym drift amend <slug> --reject <why>`, then resume the run.
 A stop from Drift-Recheck follows Code-Review, so it takes no decision:
 fix the code toward what the record already asks, and file anything beyond it as a board note.
+A stop from Lost-Checks names each test the change removed or skipped with no word of why:
+have each put back, or a `Loosened-Check:` trailer committed that gives its true cause, then resume the run.
 A notice that ends with a cold agent's question or reason was handed on by that agent:
 weigh the reason, and settle the stop again yourself when you would take another call.

@@ -126,8 +126,11 @@ func TestNewDarn_Routing(t *testing.T) {
 		if bouncer.OnDone != loomshed.NameDriftRecheck || bouncer.OnStuck != loomshed.NameCodeBurlerReview || review.OnStuck != loomshed.NameCodeBurlerFix || fix.OnStuck != loomshed.NameCodeBouncer {
 			t.Errorf("Code-Bouncer OnDone/OnStuck = %q/%q, review OnStuck = %q, fix OnStuck = %q; want %q/%q, %q, %q", bouncer.OnDone, bouncer.OnStuck, review.OnStuck, fix.OnStuck, loomshed.NameDriftRecheck, loomshed.NameCodeBurlerReview, loomshed.NameCodeBurlerFix, loomshed.NameCodeBouncer)
 		}
-		if recheck := rows[loomshed.NameDriftRecheck]; recheck.OnDone != loomshed.NameDescribe || recheck.OnStuck != "" || recheck.Segment != "" {
-			t.Errorf("Drift-Recheck OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", recheck.OnDone, recheck.OnStuck, recheck.Segment, loomshed.NameDescribe)
+		if recheck := rows[loomshed.NameDriftRecheck]; recheck.OnDone != loomshed.NameLostChecks || recheck.OnStuck != "" || recheck.Segment != "" {
+			t.Errorf("Drift-Recheck OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", recheck.OnDone, recheck.OnStuck, recheck.Segment, loomshed.NameLostChecks)
+		}
+		if lost := rows[loomshed.NameLostChecks]; lost.OnDone != loomshed.NameDescribe || lost.OnStuck != "" || lost.Segment != "" {
+			t.Errorf("Lost-Checks OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", lost.OnDone, lost.OnStuck, lost.Segment, loomshed.NameDescribe)
 		}
 		describe := rows[loomshed.NameDescribe]
 		if describe.OnDone != loomshed.NameDossierFile || describe.OnStuck != "" {

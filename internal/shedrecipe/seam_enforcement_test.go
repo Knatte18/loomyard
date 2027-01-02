@@ -61,6 +61,8 @@ var shedrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/logger",
 	// internal/langtable is imported for the PlanDefault type of Env.PlanDefault; it is a leaf and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/langtable",
+	// internal/lostchecks is imported for the Report type of Env.LostChecks; it is pure and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/lostchecks",
 }
 
 // shedrecipeDeniedLymcwdImport is the exact import path the told-geometry rule excludes

@@ -29,9 +29,10 @@ const (
 	RulingNone Ruling = "none"
 	// RulingLoosened says a file's diff loosens at least one check in a test.
 	RulingLoosened Ruling = "loosened"
-	// RulingCaused says a loosened check has a measured cause that a Loosened-Check trailer names.
+	// RulingCaused says a Loosened-Check trailer names a loosened check's cause:
+	// a measurement, or for a removed test what made it needless.
 	RulingCaused Ruling = "caused"
-	// RulingUncaused says a loosened check has no measured cause.
+	// RulingUncaused says a loosened check has no such cause.
 	RulingUncaused Ruling = "uncaused"
 )
 

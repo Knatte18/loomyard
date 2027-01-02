@@ -61,6 +61,8 @@ const (
 	NameDossierFile = "Dossier-File"
 	// NameNoChangeCheck is the darn recipe's Go row that halts a run whose task branch changes a repository path.
 	NameNoChangeCheck = "No-Change-Check"
+	// NameLostChecks is the Go row that halts a run whose change removes a test or adds a skip no trailer names.
+	NameLostChecks = "Lost-Checks"
 
 	NameDriftBaseline = "Drift-Baseline"
 	NameDriftAwait    = "Drift-Await"

@@ -229,7 +229,7 @@ when it lies where one of those rows would place it.
 ## What a row holds
 
 A row has a `name`, a `files` group, a `gate` group, an optional `plan` group, an optional `raw_runs` group,
-an optional `session` group, an optional `preset`, a `machine` block,
+an optional `test_forms` group, an optional `session` group, an optional `preset`, a `machine` block,
 and either a `farm` block, a `farm_from` naming the row whose block it uses, or neither.
 `internal/langtable` parses it and refuses an unknown key.
 Every extension is a dot followed by lowercase letters and digits.
@@ -326,6 +326,35 @@ A plan may change code of several rows; `contracts/specs/loom-plan-spec.md` says
   [dotnet-hub.md](dotnet-hub.md#unused-imports) sets it up.
 - `comments`: tells comments from code for `lym rewrite`.
 
+## The test_forms group
+
+A run lists the tests a change removes, the skips it adds and the assertions it drops,
+and holds on a removed test or a new skip that no `Loosened-Check:` trailer names.
+This group says how the language spells them, in regular expressions that match line by line
+over source whose comments and string contents are blanked and whose quotes stand.
+A row with source files has the group.
+
+- `reader`: the test reader kind, which tells the code apart from comments and strings and finds where a test ends.
+- `in_any_source_file`: the test runner finds a test in any source file, as xUnit and cargo do.
+  Without it, only the files `test_files` and `file_suffixes` name are read.
+- `file_suffixes`, optional: how the paths of further test files end, whose extensions `source_extensions` does not hold,
+  such as `.test.js` for TypeScript.
+- `declaration`: the head of a test, with its name in the group `name`.
+- `skips`: what keeps one test from running or from failing, inside the test or among its attributes or decorators.
+- `group_skips`: what does so for a class, a module or a `describe` block; every test in it counts as skipped.
+- `assertions`: what fails a test.
+
+Files under a `fixture_dirs` directory of any row are not read, nor those under a `tool_paths` directory of their own row.
+
+What the patterns do not see:
+
+- A table row, a `t.Run` subtest or a `[InlineData]` case that goes while its test stays.
+- A test file that neither `source_extensions` nor `file_suffixes` holds, such as F#, Visual Basic or `.razor`.
+- A skip in a helper or fixture the test calls, a build constraint that leaves the file out,
+  and a skip whose condition widens.
+- A bare Go `Skip()` on a test value of another name than `t`, `tt`, `tb`, `st`, `sub`, `f` or `c`.
+- A TypeScript context `skip` taken out of the context, whose only argument is a bare name or a call, such as `skip(isCI)`.
+
 ## The raw_runs group
 
 The shell guard refuses an agent each command `gate.refuse_raw` lists, and this group says how else such a command is typed.
@@ -420,6 +449,7 @@ and the package that owns the concern holds one registry of the code behind each
 | formatter | `none`, `go-format`, `ruff-format`, `node-package` (prettier, else `biome format`, whichever `package.json` declares), `dotnet-whitespace`, `rustfmt` | `formatters` in `internal/sourceformat/format.go` |
 | import remover | `none`, `dotnet-style` | `removers` in `internal/unusedimports/remover.go` |
 | comments | `none`, `go`, `csharp`, `python`, `typescript`, `rust` | `commentReaders` in `internal/rewriteengine/comments.go` |
+| test reader | `go`, `csharp`, `python`, `typescript`, `rust` | `syntaxes` in `internal/lostchecks/mask.go` |
 | farm dependencies | `none`, `go-sum`, `nuget-lock`, `uv-lock`, `npm-lock`, `cargo-lock` | `dependencyLayouts` in `lymnet/farmlang/layout.go`; `hubDependencyKinds` in `lymnet/farmcaller/language.go`; `serverDependencyKinds` in `lymnet/farmserve/language.go` |
 | counter | `go-json`, `vstest`, `pytest`, `vitest`, `nextest`, `junit` (any command's JUnit XML file at `{results_file}`), `exit-code` (counts no test) | `counterKinds` in `internal/gatecli/counterkinds.go` |
 
@@ -434,7 +464,7 @@ and the package that owns the concern holds one registry of the code behind each
 5. A lens set under `internal/lenses/sets/`, named for the row or its glyph alphabet, which `lenses.lens_set` picks.
 6. A hub doc under `docs/languages/` covering the scoper, build step, tiers, red-first and farm.
 7. The row's `preset`, holding the doc's config, named in `TestApplyPreset` in `internal/configcli`.
-8. The row's `machine` block and `session.skills`.
+8. The row's `machine` block, `session.skills` and `test_forms`, with a case per form in `internal/lostchecks`' tests.
 9. For a farm language, a `farm` block and its facts in `ShippedFarmLanguages` in `lymnet/testkit/netkit/languages.go`.
 
 ## Adding a kind
