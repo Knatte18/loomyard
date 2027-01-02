@@ -141,6 +141,7 @@
 // so the parent reads what halted the run also when no agent wrote a question for the stop.
 // No notice is queued when no orch strand is recorded.
 // While a batten watches the run, the driver leaves the notice of a plain stop to the batten.
+// A pause an agent asked for sends no notice of a plain stop either way.
 // The driver still names a blocked stop the tackler or the arbiter was asked to judge,
 // so the parent hears both at such a stop.
 // An arbiter call that fails, as when the arbiter does not start, hands back with a question to the parent.

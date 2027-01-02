@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -86,6 +87,17 @@ func decideChildStop(facts childFacts) childStop {
 		return childRestep
 	}
 	return childError
+}
+
+// PauseAskedByAgent reports whether reason is that of a paused run an agent asked to pause:
+// a pause request or a fired pause condition whose label names neither the operator, lym itself nor a piecer.
+func PauseAskedByAgent(reason string) bool {
+	label, found := strings.CutPrefix(reason, "pause requested by ")
+	if !found && IsConditionReason(reason) {
+		_, label, found = strings.Cut(reason, ", as requested by ")
+	}
+	return found && label != agentname.CallerOperator && label != shedengine.CallerShed &&
+		!agentname.MatchesRole(label, agentname.RolePiecer)
 }
 
 // IsConditionReason reports whether reason is the one a fired pause_before or pause_after condition gives.

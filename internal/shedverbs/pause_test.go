@@ -79,6 +79,19 @@ func TestPauseCmd_SetsPauseRequested(t *testing.T) {
 	if st.PauseRequestedBy != "operator" {
 		t.Errorf("PauseRequestedBy = %q after a repeat bare pause; want the earlier request's operator", st.PauseRequestedBy)
 	}
+
+	spec.Caller = "orch"
+	seedStatus(t, paths, "Only")
+	if _, code = execEnvelope(t, pauseCmd(pauseTexts(), spec), nil); code != 0 {
+		t.Fatalf("exit code of a pause by a caller = %d; want 0", code)
+	}
+	st, _, err = state.ReadJSON[shedengine.Status](paths.StatusPath, paths.StatusLockPath)
+	if err != nil {
+		t.Fatalf("re-read status after the caller's pause: %v", err)
+	}
+	if st.PauseRequestedBy != "orch" {
+		t.Errorf("PauseRequestedBy = %q without --by; want the caller's label orch", st.PauseRequestedBy)
+	}
 }
 
 func TestPauseCmd_AbsentFile(t *testing.T) {

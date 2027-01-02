@@ -22,7 +22,8 @@ type pauseFlags struct {
 	after  string
 	// clear removes both recorded conditions.
 	clear bool
-	// by is the caller label stored beside the request the pause records, empty when the flag is absent.
+	// by is the caller label stored beside the request the pause records.
+	// It is empty when the flag is absent, until the verb fills in the label of its own caller.
 	by string
 }
 
@@ -111,6 +112,11 @@ func pauseCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 				}
 			}
 
+			labelled := flags
+			if labelled.by == "" {
+				labelled.by = spec.Caller
+			}
+
 			var extras map[string]any
 			err := state.UpdateJSON(spec.StatusPath, spec.StatusLockPath, func(cur shedengine.Status, found bool) (shedengine.Status, error) {
 				if !found {
@@ -122,12 +128,12 @@ func pauseCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 					}
 					// A repeat request without --by keeps the label the earlier request recorded.
 					if flags.by != "" || !cur.PauseRequested {
-						cur.PauseRequestedBy = flags.by
+						cur.PauseRequestedBy = labelled.by
 					}
 					cur.PauseRequested = true
 					return cur, nil
 				}
-				applied, added, err := applyPauseConditions(cur, flags, spec.Routing.Producers)
+				applied, added, err := applyPauseConditions(cur, labelled, spec.Routing.Producers)
 				extras = added
 				return applied, err
 			})
@@ -147,6 +153,6 @@ func pauseCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 	cmd.Flags().StringVar(&flags.before, "before", "", "pause before this producer runs")
 	cmd.Flags().StringVar(&flags.after, "after", "", "pause after this producer returns a routed running outcome")
 	cmd.Flags().BoolVar(&flags.clear, "clear", false, "remove both recorded pause conditions and their labels")
-	cmd.Flags().StringVar(&flags.by, "by", "", "free-text label of the caller, such as operator, recorded beside the pause and shown in the paused run's pause_reason; "+shedengine.CallerShed+" is reserved")
+	cmd.Flags().StringVar(&flags.by, "by", "", "label of the caller, by default the calling strand's role or operator, shown in the paused run's pause_reason; "+shedengine.CallerShed+" is reserved")
 	return cmd
 }

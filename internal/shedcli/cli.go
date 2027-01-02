@@ -79,9 +79,9 @@ routed running outcome, at the row it routed to. Either replaces a recorded
 one. --clear removes both conditions, and refuses beside --before or
 --after.
 
---by <label> records a free-text caller label, such as operator, beside the
-request it accompanies. The label is recorded in the paused run's
-pause_reason; shed is reserved for lym's own automatic steps and refused.
+--by <label> records a caller label beside the request it accompanies, by
+default the calling strand's role or operator. The label is recorded in the
+paused run's pause_reason; shed is reserved for lym's own steps and refused.
 
 A bare pause, with no flag, requests a pause at the next producer boundary
 for a recipe that allows it, and refuses for a run lym loom drives, naming "lym tender

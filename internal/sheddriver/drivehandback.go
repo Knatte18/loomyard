@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 )
 
 // driveNoticeTail ends every message the driver sends its parent.
@@ -52,6 +53,7 @@ type driveHandBack struct {
 // The parent notice and a question are sent, watched or not.
 // When neither applies, a line naming the run-id and the stop report is sent for a stop that is not done,
 // if the run is unwatched or the stop is a blocked one the tackler or the arbiter was asked to judge.
+// A stop that is a pause an agent asked for sends no such line.
 // A question and a run-id line also carry reason, the stop's own, on one line.
 // Every notice ends with h.Stamp.
 func driveNotices(h driveHandBack, reason string, watched bool) []string {
@@ -65,7 +67,8 @@ func driveNotices(h driveHandBack, reason string, watched bool) []string {
 	}
 	done := h.Stop.Key().State == string(shedengine.StateDone)
 	judgedBlocked := h.Judged && h.Stop.Key().State == string(shedengine.StateBlocked)
-	if (!watched || judgedBlocked) && len(notices) == 0 && !done {
+	askedPause := h.Stop.Key().State == string(shedengine.StatePaused) && shedverbs.PauseAskedByAgent(h.Stop.Reason)
+	if (!watched || judgedBlocked) && len(notices) == 0 && !done && !askedPause {
 		notices = append(notices, fmt.Sprintf("Run %s stopped; stop report %s. Reason: %s. %s", h.RunID, h.ReportPath, reason, driveNoticeTail))
 	}
 	for i := range notices {

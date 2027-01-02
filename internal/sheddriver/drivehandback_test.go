@@ -39,7 +39,19 @@ func TestDriveHandBack(t *testing.T) {
 		wantErr string
 		// noFrictionDir leaves the report's friction directory empty.
 		noFrictionDir bool
+		// unwatched says no batten watches the run.
+		unwatched bool
 	}{
+		{
+			name:         "an unwatched pause an agent asked for sends no line",
+			h:            driveHandBack{RunID: "run-1", Stop: Stop{OK: true, State: "paused", LoopState: "paused", Reason: "pause requested by orch"}},
+			orchRecorded: true, unwatched: true,
+		},
+		{
+			name:         "an unwatched pause the operator asked for says the run stopped",
+			h:            driveHandBack{RunID: "run-1", Stop: Stop{OK: true, State: "paused", LoopState: "paused", Reason: "paused after Weave, as requested by operator"}},
+			orchRecorded: true, unwatched: true, wantSent: 1,
+		},
 		{
 			name: "report holds the run, reason, rules, attempts, question and directories", h: baseHandBack, orchRecorded: true,
 			wantReport: []string{
@@ -116,7 +128,7 @@ func TestDriveHandBack(t *testing.T) {
 				report.FrictionDir = ""
 			}
 
-			err := handBackRun(deps, h, report, true)
+			err := handBackRun(deps, h, report, !tt.unwatched)
 
 			if tt.wantErr == "" && err != nil {
 				t.Fatalf("handBackRun() error = %v; want nil", err)
