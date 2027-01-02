@@ -41,6 +41,12 @@
 // NewRunner serves hub geometry, where the anchor is the worktree root or a subdirectory of it.
 // NewDetachedRunner serves standalone geometry, where the anchor is outside the worktree root it names.
 //
+// # Run directories
+//
+// Each run has a directory of its own under the root that `shuttle.run_dir` names, marked as made for a run.
+// A start removes the old directories of runs whose strand is gone.
+// It leaves every directory that neither the marker nor a run record shows to be a run's, whatever the root is.
+//
 // # Run outcomes
 //
 // A turn end without every output file never ends a run: Wait holds it on the same agent.

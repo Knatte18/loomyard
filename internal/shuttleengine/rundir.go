@@ -25,6 +25,10 @@ import (
 // runStateFileName is the run.json file name inside a per-run directory.
 const runStateFileName = "run.json"
 
+// runDirMarkerFileName is the file inside a per-run directory that shows the directory was made for a run.
+// It holds the run id, which is also the directory's name.
+const runDirMarkerFileName = "shuttle-run-dir"
+
 // runEndStampFileName names the file at the run-directory root.
 // Its modification time records when that run was last finalized.
 // The file outlives the run directory that a done run's cleanup removes,
@@ -297,7 +301,7 @@ func (rs RunState) relaunching(now time.Time, bound time.Duration) (within, past
 	return false, true
 }
 
-// createRunDir mints a fresh run id, creates <root>/<runID>, and returns both.
+// createRunDir mints a fresh run id, creates <root>/<runID> marked as a run directory, and returns both.
 // The directory is created before its strand exists,
 // so a sweep must treat a directory this fresh as a run still starting, never as an orphan.
 func createRunDir(root string) (runID, runDir string, err error) {
@@ -309,7 +313,41 @@ func createRunDir(root string) (runID, runDir string, err error) {
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		return "", "", fmt.Errorf("create run dir: %w", err)
 	}
+	if err := markRunDir(runDir); err != nil {
+		_ = os.RemoveAll(runDir)
+		return "", "", fmt.Errorf("mark run dir: %w", err)
+	}
 	return runID, runDir, nil
+}
+
+// markRunDir writes the marker that shows runDir was made for a run.
+func markRunDir(runDir string) error {
+	return os.WriteFile(filepath.Join(runDir, runDirMarkerFileName), []byte(filepath.Base(runDir)), 0o644)
+}
+
+// madeForRun reports whether runDir was made for a run: its marker, or its run record, names the directory itself.
+// A directory whose files cannot show that reads as foreign.
+func madeForRun(runDir string) bool {
+	runID := filepath.Base(runDir)
+	if marker, err := os.ReadFile(filepath.Join(runDir, runDirMarkerFileName)); err == nil && string(marker) == runID {
+		return true
+	}
+	// Loading a record creates its lock file, which a foreign directory with no record must not get.
+	if _, err := os.Lstat(filepath.Join(runDir, runStateFileName)); err != nil {
+		return false
+	}
+	rs, found, err := loadRunState(runDir)
+	return err == nil && found && rs.RunID == runID && rs.StrandGUID != ""
+}
+
+// removeRunDir removes runDir and everything in it.
+// A directory it can remove only in part still reads as made for a run.
+func removeRunDir(runDir string) error {
+	err := os.RemoveAll(runDir)
+	if err != nil {
+		_ = markRunDir(runDir)
+	}
+	return err
 }
 
 // saveRunState writes rs to <runDir>/run.json atomically.
@@ -443,13 +481,14 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 
 // sweepOrphans removes every run directory under root whose run.json names a StrandGUID that none of strands has.
 // strands is the strand table of reed state.
+// A directory that nothing in it shows to be made for a run is never removed, since root may be any configured path.
 // A directory younger than minAge is never removed, live guid or not.
 // The age guard exists because a starting run creates its directory and run.json before its strand is persisted.
 // An unguarded sweep could delete a run that is still starting up.
 // strands comes from one worktree's reed.json, so the configured shuttle.run_dir must stay worktree-local:
 // under a root shared across worktrees, every other worktree's runs look like orphans,
 // and their kept diagnosis directories would be swept once past the age guard.
-// A directory without a run.json counts as an orphan, under the same age guard.
+// A run directory without a run.json counts as an orphan, under the same age guard.
 // One whose run.json fails to read is kept, since the read may succeed later.
 // One whose run.json does not decode is kept only while the launch line of a strand names the directory.
 // Only then may its run still be live.
@@ -492,6 +531,9 @@ func sweepOrphans(root string, strands []reedengine.Strand, minAge time.Duration
 			// identical to an orphan from here.
 			continue
 		}
+		if !madeForRun(runDir) {
+			continue
+		}
 
 		rs, found, err := loadRunStateLogged(runDir)
 		if err != nil && keepsUnreadRecord(runDir, err, strands) {
@@ -506,7 +548,7 @@ func sweepOrphans(root string, strands []reedengine.Strand, minAge time.Duration
 			}
 		}
 		if !found || !strandGUIDs[rs.StrandGUID] {
-			if rerr := os.RemoveAll(runDir); rerr != nil {
+			if rerr := removeRunDir(runDir); rerr != nil {
 				// Returning on the first failure would leave every later orphan in place.
 				// Causes of a failed removal include a file held open on Windows,
 				// a permission-denied subtree, and an NFS .nfs* stub.

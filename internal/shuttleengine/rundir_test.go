@@ -1,6 +1,6 @@
 // rundir_test.go covers the run-dir lifecycle: default and configured root resolution, the run-state round-trip,
 // strand lookup hits and misses, and the orphan sweep,
-// which keeps young orphans and live-guid dirs and removes old orphans.
+// which keeps young orphans, live-guid dirs and foreign folders and removes old orphans.
 
 package shuttleengine
 
@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -259,7 +260,17 @@ func setDirMTime(t *testing.T, dir string, referenceNow time.Time, age time.Dura
 	}
 }
 
-//testtiming:keep pins the age guard over orphans, a live strand guid keeping its dir, and a dir with no run.json being removed only when old
+// newRunDir creates a run directory with no run.json under root, as a start does, and returns its path.
+func newRunDir(t *testing.T, root string) string {
+	t.Helper()
+	_, runDir, err := createRunDir(root)
+	if err != nil {
+		t.Fatalf("createRunDir() error: %v", err)
+	}
+	return runDir
+}
+
+//testtiming:keep pins the age guard over orphans, a live strand guid keeping its dir, a run dir with no run.json being removed only when old, and a foreign folder being kept
 func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	tiergate.Require(t, 0)
 	root := t.TempDir()
@@ -267,18 +278,32 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	minAge := 90 * time.Second
 
 	// A young dir with no run.json at all (unreadable state) must be kept.
-	youngNoState := filepath.Join(root, "young-no-state")
-	if err := os.MkdirAll(youngNoState, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	youngNoState := newRunDir(t, root)
 	setDirMTime(t, youngNoState, now, 10*time.Second)
 
 	// Same shape, but old: must be removed.
-	oldNoState := filepath.Join(root, "old-no-state")
-	if err := os.MkdirAll(oldNoState, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	oldNoState := newRunDir(t, root)
 	setDirMTime(t, oldNoState, now, 10*time.Minute)
+
+	// Old folders that no run made must be kept:
+	// one with files of its own, and those whose run.json is another program's.
+	var foreign []string
+	for name, file := range map[string]struct{ name, content string }{
+		"foreign-documents":     {"letter.txt", "dear reader"},
+		"foreign-other-record":  {runStateFileName, `{"status": "ok"}`},
+		"foreign-same-id-field": {runStateFileName, `{"runId": "foreign-same-id-field"}`},
+		"foreign-not-json":      {runStateFileName, "plain text"},
+	} {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.content), 0o644); err != nil {
+			t.Fatalf("write foreign file: %v", err)
+		}
+		setDirMTime(t, dir, now, 10*time.Minute)
+		foreign = append(foreign, dir)
+	}
 
 	// A young orphan (StrandGUID not live, but the dir is younger than minAge) must survive the sweep.
 	// It may be mid-startup.
@@ -329,19 +354,19 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	died := seedEnded("died-run", string(OutcomeDied), false)
 
 	// Of two old dirs whose run.json does not decode, the one a strand's launch line names is kept.
-	seedDamaged := func(id string) string {
-		runDir := seedRun(t, root, id, "strand-damaged")
+	seedDamaged := func() string {
+		runDir := newRunDir(t, root)
 		if err := os.WriteFile(filepath.Join(runDir, runStateFileName), []byte(`{"strandGuid": "strand-da`), 0o644); err != nil {
 			t.Fatalf("truncate run.json: %v", err)
 		}
 		setDirMTime(t, runDir, now, 10*time.Minute)
 		return runDir
 	}
-	damagedNamed := seedDamaged("damaged-named")
-	damagedEnded := seedDamaged("damaged-ended")
+	damagedNamed := seedDamaged()
+	damagedEnded := seedDamaged()
 
 	// A run.json that fails to read for another reason than its content is kept: here it is a directory.
-	unread := filepath.Join(root, "unread-run")
+	unread := newRunDir(t, root)
 	if err := os.MkdirAll(filepath.Join(unread, runStateFileName), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
@@ -356,9 +381,16 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 		t.Fatalf("sweepOrphans() error: %v", err)
 	}
 
-	// os.ReadDir hands the dirs back sorted by name, so the removed ones come back in that order.
-	if want := []string{damagedEnded, died, oldNoState, oldOrphan, relaunchingPast}; !reflect.DeepEqual(removed, want) {
+	want := []string{damagedEnded, died, oldNoState, oldOrphan, relaunchingPast}
+	slices.Sort(want)
+	slices.Sort(removed)
+	if !reflect.DeepEqual(removed, want) {
 		t.Errorf("removed = %v, want %v", removed, want)
+	}
+	for _, dir := range foreign {
+		if _, err := os.Stat(dir); err != nil {
+			t.Errorf("foreign folder was removed, want kept: %v", err)
+		}
 	}
 	for _, kept := range []string{damagedNamed, unread} {
 		if _, err := os.Stat(kept); err != nil {
@@ -397,9 +429,10 @@ func TestSweepOrphans_OneUndeletableDirDoesNotAbandonTheRest(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	// "a-stuck" sorts before "b-sweepable", so os.ReadDir hands the undeletable one back first.
-	stuck := filepath.Join(root, "a-stuck")
-	sweepable := filepath.Join(root, "b-sweepable")
+	// The undeletable directory sorts first, so os.ReadDir hands it back first.
+	runDirs := []string{newRunDir(t, root), newRunDir(t, root)}
+	slices.Sort(runDirs)
+	stuck, sweepable := runDirs[0], runDirs[1]
 	for _, dir := range []string{stuck, sweepable} {
 		if err := os.MkdirAll(filepath.Join(dir, "child"), 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) error = %v", dir, err)
