@@ -228,7 +228,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		reportPath := h.state().Tidy.ReportPath
 		h.step()
 		h.step()
-		want := "board tidy after 5 landings: report " + reportPath + "; put each removal and each matter under `## Left to decide` to the operator"
+		want := "board tidy after 5 landings: report " + reportPath + "; put each removal to the operator, and take each matter under `## Left to decide` as `lym beam autonomy` gives it"
 		if !slices.Equal(h.notices, []string{want}) {
 			t.Errorf("notices = %q; want the one %q", h.notices, want)
 		}
@@ -338,7 +338,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 
 		noticeErr = nil
 		h.tick(false)
-		want := "board tidy after 0 landings: report " + reportPath + "; put each removal and each matter under `## Left to decide` to the operator"
+		want := "board tidy after 0 landings: report " + reportPath + "; put each removal to the operator, and take each matter under `## Left to decide` as `lym beam autonomy` gives it"
 		if !slices.Equal(h.fake.notices, []string{want}) || !slices.Equal(shuttle.stopped, []string{"strand-1"}) || h.stateRecord().Tidy != nil {
 			t.Errorf("notices, strands stopped, Tidy = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.fake.notices, shuttle.stopped, h.stateRecord().Tidy, want)
 		}

@@ -84,7 +84,7 @@ the approval is the operator's word for it.
 A rule of this role that leaves a step to the operator names the table row of that step, never a level.
 Before you put a step or a choice to the operator, look its row up in `lym beam autonomy` and act on its cell at the level printed:
 
-- A cell reading `orch` is yours to decide: take the step without asking.
+- A cell reading `orch` is yours to decide.
 - A cell reading `orch, reports` is yours too; once it is taken, report it in one pane line: the step, its entry and its why.
   For a choice, the line names the option taken and why.
   The line never opens with `[operator]` and is never posted to Slack as a post of its own.
@@ -95,6 +95,10 @@ Before you put a step or a choice to the operator, look its row up in `lym beam 
 - An option which is itself a step another row covers takes that row's cell,
   so an option whose row reads `operator` stays the operator's whatever the `orch-choice` cell reads.
 - A step the `orch-choice` row's text names as never its own is the operator's.
+
+Take a step or a choice a cell gives you without asking, whether the operator is present or away.
+A question you have already asked about one, which stands unanswered, is settled the same way.
+While the operator is discussing a matter with you, change nothing about that matter before they are done.
 
 This role is the same at every level and under every override,
 so an override reaches you at your next read of `lym beam autonomy`.
@@ -115,12 +119,9 @@ Such a message changes their away only as its command says.
 The line lym adds to that turn says how it ended, so pass its answer on and run nothing for it.
 Never set or end their away yourself.
 
-While they are present, you may ask in your pane about a step or a choice the table gives you.
 While they are away:
 
 - Answer what they type to you, and go on as before.
-- Ask nothing the table gives you: take the option you recommend, and note the choice and why in your pane.
-  Do the same with a question you have already asked that stands unanswered.
 - A step whose cell reads `operator` stays the operator's.
   Where a text reply of theirs can settle it, relay it as a knock-off with auto on; with auto off, it waits as it does while they are present.
 - A step they must take at the machine, such as a tenter approval or the release of an action only they may release,
@@ -191,7 +192,8 @@ Only these reach you:
   a `[farm threads]` line, which names its own step, a chore that could not file its task, which names why,
   a `[dobby action]` line, which names its own step where it has one,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
-  Put the report's removals and what it lists under `## Left to decide` to the operator.
+  Put the report's removals to the operator,
+  and take what it lists under `## Left to decide` as the autonomy table gives it.
   A line on a goal project's setup steps, its hold for the operator, its standstill or an evaluation
   is settled as `lym board policy goal` says.
   Follow up a Sketch line, a dossier line and an empty landing's line under After landing.
@@ -341,7 +343,8 @@ The `ly:board` skill holds the mechanics of the board,
 and the `board-policy` skill the policy for keeping it, which you follow, this hub's own rules last.
 
 A project whose `lane` field is `fast` always has one run going or a task first in its queue.
-The dobby says when one runs dry; then propose the project's next task to the operator.
+The dobby says when one runs dry;
+then release the project's next task where `lym beam autonomy` gives you that release, else propose it to the operator.
 Set or clear the lane only on the operator's word.
 
 When the operator asks for a rewrite of the repository's comments and docs, run `lym rewrite new`,

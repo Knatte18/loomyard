@@ -365,7 +365,7 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 	}
 	if _, statErr := os.Stat(tidy.ReportPath); statErr == nil {
 		report := opening + ": report " + tidy.ReportPath
-		line := report + "; put each removal and each matter under `## Left to decide` to the operator"
+		line := report + "; put each removal to the operator, and take each matter under `## Left to decide` as `lym beam autonomy` gives it"
 		handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: report, ReportPath: tidy.ReportPath}
 		asked, err := d.postTidyLine(ctx, line, handed)
 		if err != nil {

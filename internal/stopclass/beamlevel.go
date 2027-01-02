@@ -15,7 +15,7 @@ type BeamLevel string
 const (
 	// BeamManual has auto off: the operator chooses.
 	BeamManual BeamLevel = "manual"
-	// BeamAuto has auto on while the operator is present: important stops are taken with them.
+	// BeamAuto has auto on while the operator is present.
 	BeamAuto BeamLevel = "auto"
 	// BeamFullAuto has auto on while the operator is away: the orch asks nothing.
 	BeamFullAuto BeamLevel = "full auto"

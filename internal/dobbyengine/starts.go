@@ -474,7 +474,7 @@ func (d *daemon) dryLaneLine(tasks []TaskView, project string) string {
 	} else {
 		clauses = append(clauses, "no other released task can start")
 	}
-	return fmt.Sprintf("%s: %s; way forward: propose the next task to the operator", project, strings.Join(clauses, "; "))
+	return fmt.Sprintf("%s: %s; way forward: release the next task where `lym beam autonomy` gives you that release, else propose it to the operator", project, strings.Join(clauses, "; "))
 }
 
 // holdReadyBeam reports whether the beam of this dobby is flagged ready, so the tick starts no task under it.

@@ -10,7 +10,7 @@ Every worktree with an orch, the prime included, stands at one of three levels, 
 | Level | Auto | Away | Who chooses |
 |---|---|---|---|
 | manual | off | on or off | the operator |
-| auto | on | off | the orch and the autonomy module, while important stops, such as a change of scope, are taken with the operator |
+| auto | on | off | the orch and the autonomy module make every choice the table of `lym beam autonomy` gives them, without asking |
 | full auto | on | on | the orch and the agents of the autonomy module make every choice the table of `lym beam autonomy` gives them, and ask nothing |
 
 No key stores the level itself: it follows from the worktree's auto and away.

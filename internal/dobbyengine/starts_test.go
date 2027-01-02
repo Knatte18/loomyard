@@ -1176,8 +1176,8 @@ func TestStartReady_FastLaneSpawnRefused(t *testing.T) {
 func TestStartReady_DryFastLane(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const want = "p1: held waits on dep; no other released task can start; way forward: propose the next task to the operator"
-	const wantRunning = "p1: held runs; waiter waits on held, dep; no other released task can start; way forward: propose the next task to the operator"
+	const want = "p1: held waits on dep; no other released task can start; way forward: release the next task where `lym beam autonomy` gives you that release, else propose it to the operator"
+	const wantRunning = "p1: held runs; waiter waits on held, dep; no other released task can start; way forward: release the next task where `lym beam autonomy` gives you that release, else propose it to the operator"
 	held := memberTask("held", "p1")
 	held.PendingDependencies = []string{"dep"}
 	// The released task of p2 waits on no dependency, so p2 gets no dry notice.
