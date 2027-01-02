@@ -82,11 +82,13 @@ func machineUnder(t *testing.T, base, name string) peerengine.Dirs {
 	return dirs
 }
 
-// portsHandedOut holds each port freePort has tried in this process.
-var portsHandedOut sync.Map
+// reservationHost is the loopback address whose ports stand for the same port at every machine of these tests.
+// No machine of these tests takes it.
+const reservationHost = "127.0.0.10"
 
 // freePort returns a TCP port that no one listens on at the loopback addresses the machines of these tests take.
-// No other call in this process returns the same port, so parallel tests never reach each other's machines.
+// No other call on this host returns the same port before t ends, whichever process makes it,
+// so parallel tests and test runs never take a port from each other's machines.
 func freePort(t *testing.T) int {
 	t.Helper()
 	// Linux by default gives a dialling socket a port above this range,
@@ -94,7 +96,7 @@ func freePort(t *testing.T) int {
 	const first, count = 20000, 10000
 	for range count {
 		port := first + mathrand.IntN(count)
-		if _, tried := portsHandedOut.LoadOrStore(port, true); !tried && listensOnEveryMachine(port) {
+		if reservePort(t, port) {
 			return port
 		}
 	}
@@ -102,19 +104,27 @@ func freePort(t *testing.T) int {
 	return 0
 }
 
-// listensOnEveryMachine reports whether port can be listened on at the loopback address of every machine of these tests.
-func listensOnEveryMachine(port int) bool {
+// reservePort reserves port until t ends, and reports false when another test has it reserved.
+// It also reports false when port is in use at the loopback address of any machine of these tests.
+func reservePort(t *testing.T, port int) bool {
+	t.Helper()
 	// A child forked while a listener is open holds it until the child runs its program.
 	// The port would then still be in use when its machine binds it, so no process forks before the listeners close.
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
+	reservation, err := net.Listen("tcp", net.JoinHostPort(reservationHost, strconv.Itoa(port)))
+	if err != nil {
+		return false
+	}
 	for _, host := range []string{"127.0.0.2", "127.0.0.3", "127.0.0.4"} {
 		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if err != nil {
+			_ = reservation.Close()
 			return false
 		}
 		defer listener.Close()
 	}
+	t.Cleanup(func() { _ = reservation.Close() })
 	return true
 }
 
