@@ -290,6 +290,10 @@ func (m *fakeReed) CapturePane(guid string) (string, error) {
 	return m.capture("CapturePane")
 }
 
+func (m *fakeReed) PaneSize(guid string) (width, height int, err error) {
+	return 53, 50, nil
+}
+
 // CapturePaneStyled answers from the same capture queues, logging its own name.
 func (m *fakeReed) CapturePaneStyled(guid string) (string, error) {
 	return m.capture("CapturePaneStyled")

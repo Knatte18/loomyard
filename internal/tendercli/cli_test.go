@@ -275,7 +275,7 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 		t.Fatalf("pause: ok=%v code=%d error=%q", first.OK, code, first.Error)
 	}
 	body := report(t, first, "pause")
-	for _, list := range []string{"interrupted", "no_running_turn", "background", "still_busy", "net_ops", "go_producers"} {
+	for _, list := range []string{"interrupted", "no_running_turn", "turn_not_shown", "background", "still_busy", "net_ops", "go_producers"} {
 		items, isArray := body[list].([]any)
 		if !isArray || len(items) != 0 {
 			t.Errorf("pause %s = %v; want an empty array with nothing running", list, body[list])

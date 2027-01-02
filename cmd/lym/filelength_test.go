@@ -27,14 +27,14 @@ var fileLengthRoots = scankit.SourceRoots()
 var fileLengthRatchet = map[string]int{
 	"internal/battencli/wire.go":              1357,
 	"internal/boardcli/cli.go":                1243,
-	"internal/creelengine/verbs.go":           1289,
+	"internal/creelengine/verbs.go":           1175,
 	"internal/driftengine/verify.go":          1268,
 	"internal/fabricengine/destroy.go":        2420,
 	"internal/fabricengine/pushclassified.go": 1031,
 	"internal/loomcli/checklist.go":           1027,
 	"internal/loomcli/decision.go":            1816,
 	"internal/loomcli/wiring.go":              1151,
-	"internal/orchengine/watcher.go":          1050,
+	"internal/orchengine/watcher.go":          1014,
 	"internal/planparser/validate.go":         1394,
 	"internal/shedadapters/bouncer.go":        1783,
 }

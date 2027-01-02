@@ -11,12 +11,24 @@ import (
 
 // Interrupt stops run's in-progress turn without killing its pane or session.
 // The interrupt goes only into a pane showing a running turn: a pane with none gets no key and ErrNoRunningTurn.
+// A pane that shows none while the session's state says a turn runs gets no key and ErrTurnNotShown.
 // An open rewind picker is closed with one key and the call fails with ErrRewindPickerOpen.
 // It is safe to call while another goroutine is blocked waiting on the run.
 // Text sent right after the interrupt is still delivered,
 // but a wait already in progress may return from the interrupted turn's Stop event first and not observe it.
 func (run *Run) Interrupt() error {
-	return guardedInterrupt(run.runner.reed, run.engine, run.clock, run.record().StrandGUID)
+	record := run.record()
+	return guardedInterrupt(run.runner.reed, run.engine, run.clock, record.StrandGUID, run.runner.turnReading(record, run.engine))
+}
+
+// turnReading returns a function that reports whether the files of record's run say that a turn runs.
+// The function reads the files at each call.
+// It reports false for a record that is not of a running run.
+func (r *Runner) turnReading(record RunState, engine Engine) func() bool {
+	return func() bool {
+		return record.Outcome == runOutcomeRunning &&
+			readRecordedRunSessionState(record, engine, r.clock.Now(), relaunchBound(r.cfg)).State.RunningTurn()
+	}
 }
 
 // Send types text as run's next turn.
@@ -36,13 +48,14 @@ func (run *Run) Send(text string) error {
 // Interrupt stops the in-progress turn of the run identified by guid.
 // It needs no handle on the run from this process, so it can reach a run another process started.
 // The interrupt goes only into a pane showing a running turn: a pane with none gets no key and ErrNoRunningTurn.
+// A pane that shows none while the session's state says a turn runs gets no key and ErrTurnNotShown.
 // An open rewind picker is closed with one key and the call fails with ErrRewindPickerOpen.
 func (r *Runner) Interrupt(guid string) error {
-	engine, err := r.interruptEngine(guid)
+	engine, record, err := r.interruptTarget(guid)
 	if err != nil {
 		return err
 	}
-	return guardedInterrupt(r.reed, engine, r.clock, guid)
+	return guardedInterrupt(r.reed, engine, r.clock, guid, r.turnReading(record, engine))
 }
 
 // InterruptRestoring interrupts the run identified by guid and leaves its input box empty.
@@ -58,7 +71,7 @@ func (r *Runner) Interrupt(guid string) error {
 // The cleared text is the stopped turn's own prompt, already in the transcript.
 // A failure after the key wraps ErrInterruptClearFailed, and a caller then treats the interrupt as sent.
 func (r *Runner) InterruptRestoring(guid string) error {
-	engine, err := r.interruptEngine(guid)
+	engine, record, err := r.interruptTarget(guid)
 	if err != nil {
 		return err
 	}
@@ -67,7 +80,7 @@ func (r *Runner) InterruptRestoring(guid string) error {
 		return fmt.Errorf("shuttle: capture strand %q's pane before the interrupt: %w", guid, err)
 	}
 	before := readBox(engine, beforeCapture)
-	if err := guardedInterrupt(r.reed, engine, r.clock, guid); err != nil {
+	if err := guardedInterrupt(r.reed, engine, r.clock, guid, r.turnReading(record, engine)); err != nil {
 		return err
 	}
 	if !before.read || strings.TrimSpace(before.text) != "" {
@@ -76,24 +89,25 @@ func (r *Runner) InterruptRestoring(guid string) error {
 	return clearRestoredPrompt(r.reed, engine, r.clock, guid)
 }
 
-// interruptEngine resolves the engine of the strand guid names:
-// its run record's engine, or for a strand with no run record, the live strand's provider.
-func (r *Runner) interruptEngine(guid string) (Engine, error) {
+// interruptTarget resolves the engine of the strand guid names, and its run record:
+// the engine is the record's, or for a strand with no run record, the live strand's provider.
+// Such a strand's record names that provider alone.
+func (r *Runner) interruptTarget(guid string) (Engine, RunState, error) {
 	if r.toldErr != nil {
-		return nil, r.toldErr
+		return nil, RunState{}, r.toldErr
 	}
 	state, _, err := FindRun(r.cfg, r.anchorPath, guid)
 	if errors.Is(err, ErrNoRunRecord) {
 		strand, liveErr := liveStrand(r.reed, guid)
 		if liveErr != nil {
-			return nil, notShuttleOrLiveStrandError(guid, liveErr)
+			return nil, RunState{}, notShuttleOrLiveStrandError(guid, liveErr)
 		}
 		state = RunState{Engine: strand.Provider}
 	} else if err != nil {
-		return nil, fmt.Errorf("shuttle: %q is not a shuttle strand: %w", guid, err)
+		return nil, RunState{}, fmt.Errorf("shuttle: %q is not a shuttle strand: %w", guid, err)
 	}
 	engine, _, err := r.engineFor(state)
-	return engine, err
+	return engine, state, err
 }
 
 // InterruptSettle returns how long the pane of the run identified by guid needs after an interrupt key.

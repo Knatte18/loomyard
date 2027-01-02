@@ -1051,13 +1051,24 @@ func TestRun_Interrupt_PlaysEscape(t *testing.T) {
 		script      []StartupState
 		viaRunner   bool
 		recordless  bool
+		events      string // The events of a run whose record reads running, none when empty.
 		captures    []string
 		captureErrs []error
 		wantKeys    int
 		wantErr     error
 		wantMsg     string
 		wantRunning bool
+		wantLogged  []string
 	}{
+		{
+			name: "a turn the state says runs and the pane does not show gets no key and its pane logged", script: []StartupState{StartupReady}, viaRunner: true,
+			events: "START@2026-01-01T00:00:00Z|session-1\n", captures: []string{"a pane with no hint"}, wantErr: ErrTurnNotShown,
+			wantLogged: []string{"a pane with no hint", "width=53", "height=50", "strand-1"},
+		},
+		{
+			name: "a turn the state says ended and the pane does not show is no running turn", script: []StartupState{StartupReady}, viaRunner: true,
+			events: "START@2026-01-01T00:00:00Z|session-1\nEND@2026-01-01T00:00:01Z|session-1\n", captures: []string{"idle"}, wantErr: ErrNoRunningTurn,
+		},
 		{name: "recordless strand showing a running turn gets one Escape", script: []StartupState{StartupReady}, viaRunner: true, recordless: true, captures: []string{"RUNNING"}, wantKeys: 1},
 		{name: "recordless strand showing no running turn gets no key", script: []StartupState{StartupReady}, viaRunner: true, recordless: true, captures: []string{"idle"}, wantErr: ErrNoRunningTurn, wantMsg: "lym creel post"},
 		{name: "ready pane showing a running turn", script: []StartupState{StartupReady}, captures: []string{"RUNNING"}, wantKeys: 1, wantRunning: true},
@@ -1073,9 +1084,21 @@ func TestRun_Interrupt_PlaysEscape(t *testing.T) {
 			stubInputSleep(t)
 			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: tt.captures, CaptureErrQueue: tt.captureErrs}
 			engine := &fakeEngine{StartupScript: tt.script, Settle: 2 * time.Second}
+			logs := logcapture.Capture(t)
 			var err error
 			var runner *Runner
-			if tt.recordless {
+			if tt.events != "" {
+				fx := newFixture(t, reed, &readEngine{fakeEngine: engine}, withConfig(Config{}), withStrand("strand-1"))
+				record := RunState{RunID: "run-1", StrandGUID: "strand-1", SessionID: "session-1", EventsPath: fx.EventsPath, Outcome: runOutcomeRunning}
+				if err := saveRunState(filepath.Dir(fx.EventsPath), record); err != nil {
+					t.Fatalf("saveRunState: %v", err)
+				}
+				if err := os.WriteFile(fx.EventsPath, []byte(tt.events), 0o644); err != nil {
+					t.Fatalf("seed events: %v", err)
+				}
+				runner = fx.Runner
+				err = runner.Interrupt("strand-1")
+			} else if tt.recordless {
 				runner = newFixture(t, reed, engine, withConfig(Config{})).Runner
 				err = runner.Interrupt("strand-1")
 			} else if tt.viaRunner {
@@ -1091,8 +1114,13 @@ func TestRun_Interrupt_PlaysEscape(t *testing.T) {
 			if tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Interrupt() error = %v; want it to wrap %v", err, tt.wantErr)
 			}
-			if tt.wantErr == boom && errors.Is(err, ErrNoRunningTurn) {
-				t.Errorf("Interrupt() error = %v; a failed capture must not read as no running turn", err)
+			if tt.wantErr != ErrNoRunningTurn && errors.Is(err, ErrNoRunningTurn) {
+				t.Errorf("Interrupt() error = %v; want it not to read as no running turn", err)
+			}
+			for _, want := range tt.wantLogged {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("log = %q; want it to contain %q", logs.String(), want)
+				}
 			}
 			if tt.wantMsg != "" && !strings.Contains(err.Error(), tt.wantMsg) {
 				t.Errorf("Interrupt() error = %v; want it to contain %q", err, tt.wantMsg)

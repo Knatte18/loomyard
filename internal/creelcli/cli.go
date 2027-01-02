@@ -356,23 +356,23 @@ parent's, and from a beam or the prime its own, even when down.
 A stopped or unstarted one passes it to a live orch above, else the prime's.
 A run's post goes to its dobby's run relay while the relay tends it.
 
---interrupt needs a receiver shuttle launched with creel's hooks, and the answer
-says whether it stopped a turn.
+--interrupt needs a receiver shuttle launched with creel's hooks, not one on
+another hub or machine, and the answer says whether it stopped a turn. It fails,
+posting nothing, if the pane hides the running turn.
 
 A post to a strand or the Slack relay, ly:SLACK, answers receiver_live (and
 delivered for the relay); one not live gets a "creel: warning:" line.
 The relay takes a post only from an orch whose slack button is on.
 
 A receiver may be a strand of another hub, by its full name from lym creel
-hubs; --interrupt is refused. The daemon delivers such a post, so --wait-reply
+hubs. The daemon delivers such a post, so --wait-reply
 may wait up to an hour, and an undeliverable one returns with a CREEL notice.
 One unread there brings a warning or a notice.
 A question that ends there unanswered ends its wait and brings a notice.
 
 A receiver may be an orch of another machine, as laptop::ly:orch; the hub's
-orch or a beam's orch posts to one, over a peer link that carries mail to that
-machine without Slack, and otherwise with its slack button on and Slack set up.
---interrupt is refused.
+orch or a beam's orch posts to one, over a peer link without Slack, else with its
+slack button on and Slack set up.
 
 Example:
   lym creel post ly:impl "the schema changed, rebase before you go on"
@@ -502,8 +502,9 @@ with an argument included, is typed under its sender and does not run.
 With --interrupt, a receiver a pause covers is claimed into the pause and
 interrupted, so "lym tender resume" gives it its resume line, and the inject is
 held until the resume; an unreadable pause record and another sender's hold still
-refuse it. With --wait it exits 0 when injected, 2 when typed but unconfirmed,
-3 when expired.
+refuse it. When the session's state says a turn runs and its pane shows none,
+--interrupt fails and nothing is queued. With --wait it exits 0 when injected,
+2 when typed but unconfirmed, 3 when expired.
 
 Example:
   lym creel inject ly:impl "stop and run the tests" --interrupt --wait`,
@@ -556,7 +557,9 @@ func interruptCmd() *cobra.Command {
 		Long: `Can be used to stop an agent that is working on the wrong thing before it goes further.
 
 It prints whether it stopped a turn; a receiver with none running is sent
-nothing. EXTERNAL callers, programs and orch strands may inject into and
+nothing. When the session's state says a turn runs and the pane shows none, it
+sends nothing and fails, since the turn may go on; lym's log then holds the
+pane's text. EXTERNAL callers, programs and orch strands may inject into and
 interrupt any strand, any other strand its own only.
 
 A receiver a pause covers is claimed into it first, so "lym tender resume" gives

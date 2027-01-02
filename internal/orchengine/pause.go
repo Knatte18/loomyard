@@ -155,6 +155,7 @@ func (w *Watcher) handleHubEntry(entry pauserecord.Entry, record pauserecord.Rec
 // pauseInterrupt sends the orch one guarded interrupt and reports whether the key went.
 // A pane with no running turn reads as an idle orch and is logged at Info.
 // An open rewind picker is closed and logged at Warn.
+// Any other failure, a turn the pane does not show included, is logged at Warn and does not read as an idle orch.
 func (w *Watcher) pauseInterrupt(st State) (sent bool) {
 	err := w.session.Interrupt(st.Strand)
 	switch {

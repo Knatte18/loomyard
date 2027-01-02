@@ -46,6 +46,7 @@ type Pair interface {
 	Live(guid string) (bool, error)
 	// Interrupt sends the provider's interrupt key.
 	// shuttleengine.ErrNoRunningTurn means the pane shows no running turn.
+	// shuttleengine.ErrTurnNotShown means the same of a session whose state says a turn runs.
 	// shuttleengine.ErrRewindPickerOpen means it closed an open rewind picker.
 	Interrupt(guid string) error
 	// Send types text into the session and submits it.

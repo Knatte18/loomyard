@@ -107,9 +107,13 @@ type PauseReport struct {
 	// Interrupted holds the strands an Esc stopped, when a later reading showed no running turn.
 	// They are recorded, so resume gives each a line.
 	Interrupted []string `json:"interrupted"`
-	// NoRunningTurn holds the strands whose state read a running turn but whose guarded first key found none on the pane.
+	// NoRunningTurn holds the strands whose turn ended by itself before the guarded first key, which was not sent.
 	// They are recorded, so resume gives each a line.
 	NoRunningTurn []string `json:"no_running_turn"`
+	// TurnNotShown holds the strands whose state says a turn runs while their pane shows none, so no further key was sent.
+	// Their turn may still be running.
+	// They are recorded, so resume gives each a line.
+	TurnNotShown []string `json:"turn_not_shown"`
 	// AlreadyIdle holds the strands that read no running turn and no background work when the grace ended.
 	// They are not recorded, so resume gives them no line.
 	AlreadyIdle []string `json:"already_idle"`
@@ -158,7 +162,7 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 	}
 	report := PauseReport{
 		Scope:       scope,
-		Interrupted: []string{}, NoRunningTurn: []string{}, AlreadyIdle: []string{}, Background: []BackgroundSession{}, StillBusy: []string{},
+		Interrupted: []string{}, NoRunningTurn: []string{}, TurnNotShown: []string{}, AlreadyIdle: []string{}, Background: []BackgroundSession{}, StillBusy: []string{},
 		Refused: []SessionNote{}, Skipped: []SessionNote{},
 	}
 	if req.HoldReason != "" && req.Slug == "" {
@@ -386,7 +390,7 @@ const (
 	keySent keyOutcome = iota
 	// keyNoRunningTurn: the guard found no running turn on the pane and sent no key.
 	keyNoRunningTurn
-	// keyRefused: the session was refused or skipped, and report says why.
+	// keyRefused: no key was sent, and report already says why.
 	keyRefused
 	// keyEntryGone: the entry was no longer live, which ends the interrupt step.
 	keyEntryGone
@@ -453,10 +457,25 @@ func interruptSession(deps Deps, entry pauserecord.Entry, sessions []session, re
 		case running:
 			report.StillBusy = append(report.StillBusy, s.Strand)
 		default:
-			report.Interrupted = append(report.Interrupted, s.Strand)
+			noteHiddenTurn(s, report)
 		}
 	}
 	return false
+}
+
+// noteHiddenTurn records a keyed session whose pane shows no running turn.
+// It lists the session under TurnNotShown while its state says a turn runs, and otherwise under Interrupted.
+// A failed busy reading is recorded as Refused.
+func noteHiddenTurn(s session, report *PauseReport) {
+	busy, err := s.pair.Busy(s.GUID)
+	switch {
+	case err != nil:
+		report.Refused = append(report.Refused, SessionNote{s.Strand, s.Slug, "busy reading failed: " + err.Error()})
+	case busy:
+		report.TurnNotShown = append(report.TurnNotShown, s.Strand)
+	default:
+		report.Interrupted = append(report.Interrupted, s.Strand)
+	}
 }
 
 // noteNotRunning records a session that reads no running turn.
@@ -491,6 +510,8 @@ func guardedKey(deps Deps, entry pauserecord.Entry, s session, report *PauseRepo
 		return keySent
 	case errors.Is(err, shuttleengine.ErrNoRunningTurn):
 		return keyNoRunningTurn
+	case errors.Is(err, shuttleengine.ErrTurnNotShown):
+		report.TurnNotShown = append(report.TurnNotShown, s.Strand)
 	case errors.Is(err, shuttleengine.ErrPaneNotReady):
 		report.Refused = append(report.Refused, SessionNote{s.Strand, s.Slug, "the pane is not ready: " + err.Error()})
 	default:

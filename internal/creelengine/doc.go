@@ -289,6 +289,8 @@
 // A strand a pause covers is claimed into that pause and then interrupted,
 // so `lym tender resume` gives it its resume line.
 // An unreadable pause record, a pause lifted before the key and another sender's hold refuse it.
+// A receiver whose pane shows no turn while its session's state says one runs is sent nothing.
+// Then interrupt, inject --interrupt and post --interrupt fail with ErrTurnNotShown, and nothing is queued or posted.
 //
 // post --interrupt stops the receiver's running turn and then posts, as one request,
 // so a scope change lands as the input of the next turn.

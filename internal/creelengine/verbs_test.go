@@ -666,6 +666,22 @@ func TestStore_Mail(t *testing.T) {
 			}
 			wantBodies(t, e.readBodies(t, strand(beta), ""), "idle already")
 		}},
+		{"Interrupt_ATurnThePaneDoesNotShowFailsEveryInterruptAndStoresNothing", func(t *testing.T, e *env) {
+			e.del.SetStrands(creelfake.HookStrand(beta))
+			e.del.SetInterruptError(creelengine.ErrTurnNotShown)
+			_, interruptErr := e.store.Interrupt(program(batten), beta)
+			_, injectErr := e.store.Inject(program(batten), beta, "/clear", 0, true)
+			_, _, _, postErr := e.store.PostInterrupt(program(batten), beta, "stop", false)
+			for verb, err := range map[string]error{"Interrupt": interruptErr, "Inject": injectErr, "PostInterrupt": postErr} {
+				if !errors.Is(err, creelengine.ErrTurnNotShown) {
+					t.Errorf("%s = %v; want ErrTurnNotShown", verb, err)
+				}
+			}
+			wantErr(t, postErr, "nothing was posted", "without --interrupt")
+			if got := eventsOf(e.store.Log(creelengine.LogFilter{To: beta})); len(got) != 0 {
+				t.Errorf("events = %v; want none", got)
+			}
+		}},
 		{"PostInterrupt_RefusalsSendNoKeyAndStoreNothing", func(t *testing.T, e *env) {
 			refusals := []struct {
 				name     string
