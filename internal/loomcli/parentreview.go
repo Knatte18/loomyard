@@ -42,6 +42,7 @@ const (
 	parentReviewWayRetry         = "way forward: re-run the verb; nothing was answered"
 	parentReviewWayAwaitNoAsk    = "way forward: no ask went out for this run, so consolidate the round without a parent review"
 	parentReviewWayAwaitRetry    = "way forward: re-run the verb"
+	parentReviewWayAwaitRecord   = "way forward: take the way forward the message names when it names one, and otherwise re-run the verb once; when it fails the same way, report the error to your parent"
 )
 
 // parentReviewDeps holds every side effect of a parent-review verb, injected so that tests can supply fakes.
@@ -238,7 +239,7 @@ func parentReviewAwaitVerb(ctx context.Context, out io.Writer, deps parentReview
 	for {
 		ask, found, err := burlerengine.ExpireParentAsk(deps.files, deps.now())
 		if err != nil {
-			return refuse("%s; %s", err, parentReviewWayAwaitRetry)
+			return refuse("%s; %s", err, parentReviewWayAwaitRecord)
 		}
 		if !found {
 			return refuse("the run has no parent-review ask to wait on; %s", parentReviewWayAwaitNoAsk)

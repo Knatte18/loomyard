@@ -44,6 +44,9 @@ func rawIORefusal(what string, err error) error {
 	return fmt.Errorf("%w: %s: %w", errRenumberRawIO, what, err)
 }
 
+// renumberWayRawIO is the step of a failed read, write or lease, which a second call clears only when the cause has gone.
+const renumberWayRawIO = "re-run the verb once, and when it fails the same way, clear what the message names or ask your parent; nothing is mutated"
+
 // begunBoundError marks a position at or before the last begun card.
 type begunBoundError struct {
 	position int
@@ -172,10 +175,10 @@ var renumberWaysForward = []struct {
 	{planparser.ErrRenumberIntent, "pass a non-empty one-line --intent"},
 	{planparser.ErrRenumberNoJournal, "nothing to restore, lym loom insert-card or lym loom remove-card is the verb to run"},
 	{planparser.ErrRenumberJournalInvalid, "delete the named journal file, then run lym loom validate-plan, whose findings name any card left inconsistent"},
-	{planparser.ErrRenumberRestoreFailed, "transient, re-run lym loom restore-renumber, the journal is kept"},
-	{planparser.ErrRenumberIOFailed, "transient, re-run the refused verb; nothing is mutated"},
+	{planparser.ErrRenumberRestoreFailed, "re-run lym loom restore-renumber once, and when it fails the same way, clear what the message names or ask your parent; the journal is kept"},
+	{planparser.ErrRenumberIOFailed, renumberWayRawIO},
 	{weaverengine.ErrStateRefused, "take the way forward the message names, then re-run the verb"},
-	{errRenumberRawIO, "transient, re-run the refused verb; nothing is mutated"},
+	{errRenumberRawIO, renumberWayRawIO},
 }
 
 // renumberRefusal words one refusal of a card verb as `loom: <verb>: <cause>; way forward: <step>`.

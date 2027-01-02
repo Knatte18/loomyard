@@ -47,7 +47,8 @@ The operator turns it on, from a shell outside any lym session.
 
 An agent in a tent writes the same `lym` commands as anywhere.
 Most run in the tent.
-Those that write the board, run a gate or land code cannot, and `lym` then has them run outside.
+Those that write the board or `lym`'s own records of a run, run a gate, read tmux or land code cannot,
+and `lym` then has them run outside.
 Add this to let it:
 
 1. Write `_tenter/packs/lym-door.yaml`, and put `lym-door` under `packs` in the policy:

@@ -7,6 +7,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
@@ -105,6 +107,12 @@ var (
 	intakeAlone = roleRule{named: []string{intakeagent.Role}}
 	arbiter     = roleRule{named: []string{loomengine.ArbiterRole, agentname.RoleOrch}}
 	sampler     = roleRule{named: []string{samplerengine.Role}}
+	raddle      = roleRule{named: []string{agentname.RoleRaddle}}
+	costReaders = roleRule{named: []string{agentname.RoleRaddle, agentname.RoleOrch}}
+	// planWriters write the cards of a plan: its authors, the fixer of its review and the fixer of its gate.
+	planWriters = roleRule{named: []string{
+		loomengine.PlanRole, loomengine.PartsPlanRole, burlerengine.FixChairRole(loomengine.PlanRole), gatefixer.RoleGateFixer,
+	}}
 )
 
 // The flags that several commands share.
@@ -138,6 +146,7 @@ var table = slices.Concat(agentRows, orchRows)
 var agentRows = []Row{
 	{Command: "shuttle hook-web", roles: everyAgent, Argument: Word, ReadsInput: true},
 	{Command: "loom output-paths", roles: everyAgent},
+	{Command: "shuttle await-forks", roles: runAgents, Flags: []Flag{{Name: "cap", Kind: Word}}},
 
 	{Command: "gate test", roles: builders, Argument: OwnPath, RunsCode: true, Flags: []Flag{
 		{Name: "all", Kind: Switch}, {Name: "base", Kind: Word}, {Name: "card", Kind: Word}, {Name: "copies", Kind: Word},
@@ -153,6 +162,9 @@ var agentRows = []Row{
 	{Command: "gate status", roles: everyAgent},
 	{Command: "drift check", roles: builders, RunsCode: true},
 	{Command: "rewrite check", roles: sampler, Argument: Word, RunsCode: true},
+	{Command: "rewrite divide", roles: sampler, Argument: Word, Flags: []Flag{
+		{Name: "exclude", Kind: Word}, {Name: "include", Kind: Word}, {Name: "model", Kind: Word}, {Name: "rate", Kind: Word}, {Name: "target", Kind: Word},
+	}},
 
 	{Command: "board upsert", roles: everyAgent, Argument: Entry, Flags: []Flag{
 		bodyFile,
@@ -171,7 +183,13 @@ var agentRows = []Row{
 		{Name: "lens-review", Kind: Switch}, {Name: "overlay", Kind: InputSwitch}, {Name: "part", Kind: Word}, {Name: "require-approved", Kind: Switch},
 	}},
 	{Command: "loom join-parts", roles: roleRule{named: []string{loomengine.PartsPlanRole}}, RunsCode: true},
+	{Command: "loom insert-card", roles: planWriters, Argument: Word, Flags: []Flag{{Name: "intent", Kind: Text}}},
+	{Command: "loom remove-card", roles: planWriters, Argument: Word},
+	{Command: "loom restore-renumber", roles: planWriters},
+	{Command: "loom parent-review await", roles: runAgents, Argument: OwnSlug},
 	{Command: "loom goal-approve", roles: roleRule{named: []string{loomengine.GoalApprovalRole}}},
+	{Command: "loom raddle-propose", roles: raddle},
+	{Command: "loom raddle-approve", roles: raddle},
 	{Command: "loom pr-comments", roles: roleRule{anyAgent: true, inRun: true, but: runAgents.but, named: orch.named}},
 	{Command: "loom pr-continue", roles: roleRule{named: []string{string(agentconfig.RolePRReviewer), agentname.RoleOrch}}},
 	{Command: "loom decision add", roles: roleRule{named: []string{loomengine.ArbiterRole, samplerengine.Role, agentname.RoleAnswerer, agentname.RoleOrch}}, Argument: OwnSlug, Flags: []Flag{
@@ -184,6 +202,12 @@ var agentRows = []Row{
 	{Command: "loom circling continue", roles: arbiter, Argument: OwnSlug, Flags: []Flag{{Name: "extra-round", Kind: Switch}, {Name: "in-scope", Kind: Word}, whyFlag}},
 
 	{Command: "loom sampler-done", roles: sampler},
+
+	{Command: "report cost", roles: costReaders, Flags: []Flag{{Name: "format", Kind: Word}, {Name: "since", Kind: Word}}},
+	{Command: "report timing", roles: costReaders, Flags: []Flag{{Name: "by", Kind: Word}, {Name: "format", Kind: Word}, {Name: "since", Kind: Word}}},
+	{Command: "report stretch", roles: roleRule{named: []string{string(agentconfig.RoleDarn), agentname.RoleOrch}}, Flags: []Flag{
+		{Name: "format", Kind: Word}, {Name: "since", Kind: Word}, {Name: "until", Kind: Word},
+	}},
 
 	{Command: "fabric merge-in", roles: sampler, Argument: Word},
 	{Command: "fabric merge", roles: sampler, Flags: []Flag{{Name: "abort", Kind: Switch}, {Name: "continue", Kind: Switch}}},

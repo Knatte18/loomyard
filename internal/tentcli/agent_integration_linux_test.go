@@ -4,6 +4,7 @@ package tentcli_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,9 +18,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -156,7 +159,10 @@ func TestAnAgentInATentWritesOnlyWhatItsKindMay(t *testing.T) {
 
 	const script = `for path in "$@"; do if touch "$path" 2> /dev/null; then echo "open $path"; else echo "closed $path"; fi; done
 echo "$CLAUDE_ENV_FILE $LYM_STRAND_NAME ${NOT_FOR_THE_TENT-unset} ${LYM_TENT_RUN-unset}"
-"$LYM_BIN" loom output-paths`
+"$LYM_BIN" loom output-paths && "$LYM_BIN" loom parent-review await`
+	// The deadline of the run's ask has passed, so the first wait for it writes a record that is closed in the tent.
+	filekit.Write(t, burlerengine.ParentReviewFilesOf(own).Record,
+		`{"asks":[{"number":1,"round":1,"state":"open","asked_at":"2026-01-01T00:00:00Z","deadline":"2026-01-01T00:01:00Z"}]}`)
 	paths := []string{
 		"_lym/reviews/code/round-1/reviewer/review.md", ".scratch/note", "main.go", "_lym/status.yaml", "_lym/reviews/code/round-1/x",
 		".lym/shuttle/x", "../mine-other", "../" + lymdirs.BoltDirName + "/x",
@@ -179,9 +185,75 @@ echo "$CLAUDE_ENV_FILE $LYM_STRAND_NAME ${NOT_FOR_THE_TENT-unset} ${LYM_TENT_RUN
 			want += state + path + "\n"
 		}
 		want += "/an/env/file " + label + " unset unset\n"
-		if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "review.md") {
-			t.Errorf("%s in a tent = exit %d, %s%s\nwant exit 0, %sand its output path", tt.kind, code, stdout, stderr, want)
+		if code != 0 || !strings.HasPrefix(stdout, want) || !strings.Contains(stdout, "review.md") || !strings.Contains(stdout, `"state":"timeout"`) {
+			t.Errorf("%s in a tent = exit %d, %s%s\nwant exit 0, %sits output path and an ask in the state timeout", tt.kind, code, stdout, stderr, want)
 		}
+	}
+
+	// The worktree and its scratch folder are separate mounts in the tent, which no rename crosses.
+	stray := filepath.Join(own, "stray")
+	filekit.WriteTree(t, stray, map[string]string{"tool": "kept", "locked/file": "kept too"})
+	// A directory that refuses writes goes along whole, and is opened again for the test's own cleanup.
+	if err := os.Chmod(filepath.Join(stray, "locked"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(stray, "tool"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("tool", filepath.Join(stray, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(stray, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	startRecord := loomengine.LoomUntrackedAtStart(location)
+	filekit.Write(t, startRecord, `{"paths":[],"ignored":[]}`)
+	filekit.Write(t, startRecord+".lock", "")
+	var listing struct {
+		Untracked []struct{ ID, Path string }
+	}
+	stdout, stderr, code, err := lymbin.RunWithEnvSplit(lym, own, env, callTimeout, "loom", "set-aside")
+	if err != nil || code != 0 || json.Unmarshal([]byte(stdout), &listing) != nil {
+		t.Fatalf("set-aside = exit %d, %s%s (%v); want a listing", code, stdout, stderr, err)
+	}
+	var id string
+	for _, entry := range listing.Untracked {
+		if entry.Path == "stray/" {
+			id = entry.ID
+		}
+	}
+	var result struct {
+		Moved []struct {
+			MovedTo string `json:"moved_to"`
+		}
+	}
+	stdout, stderr, code, err = lymbin.RunWithEnvSplit(lym, own, env, callTimeout, words("burler-fixer", `"$LYM_BIN" loom set-aside "$1"`, id)...)
+	if err != nil || code != 0 || json.Unmarshal([]byte(stdout), &result) != nil || len(result.Moved) != 1 {
+		t.Fatalf("set-aside %q in a tent = exit %d, %s%s (%v); want one path moved", id, code, stdout, stderr, err)
+	}
+	moved := filepath.Join(result.Moved[0].MovedTo, "stray")
+	locked := filepath.Join(moved, "locked")
+	lockedInfo, lockedErr := os.Stat(locked)
+	if lockedErr != nil || lockedInfo.Mode().Perm() != 0o500 {
+		t.Fatalf("the moved read-only folder = %v, %v; want it with mode 0500", lockedInfo, lockedErr)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(locked, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	content, readErr := os.ReadFile(filepath.Join(moved, "tool"))
+	toolInfo, statErr := os.Stat(filepath.Join(moved, "tool"))
+	link, linkErr := os.Readlink(filepath.Join(moved, "link"))
+	emptyInfo, emptyErr := os.Stat(filepath.Join(moved, "empty"))
+	if err := errors.Join(readErr, statErr, linkErr, emptyErr); err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "kept" || toolInfo.Mode().Perm() != 0o750 || link != "tool" || !emptyInfo.IsDir() {
+		t.Errorf("the moved folder holds %q with mode %v, a link to %q; want %q with mode 0750 and a link to tool", content, toolInfo.Mode(), link, "kept")
+	}
+	if _, err := os.Lstat(stray); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder after set-aside: %v; want it gone from the worktree", err)
 	}
 
 	// What runs outside for a tent follows the agent's name, so no other kind of agent starts under an orch's.

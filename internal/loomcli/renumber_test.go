@@ -447,18 +447,18 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 		{name: "insert: run record unreadable", prepare: func(_ *testing.T, d renumberDeps) renumberDeps {
 			d.loadState = func() (*runplan.State, error) { return nil, errors.New("state.json is malformed") }
 			return d
-		}, run: runInsert("2"), want: []string{"state.json is malformed", "way forward: transient, re-run the refused verb; nothing is mutated"}, untouched: true},
+		}, run: runInsert("2"), want: []string{"state.json is malformed", "way forward: re-run the verb once, and when it fails the same way, clear what the message names or ask your parent; nothing is mutated"}, untouched: true},
 		{name: "insert: run state refused", prepare: func(_ *testing.T, d renumberDeps) renumberDeps {
 			d.loadState = func() (*runplan.State, error) {
 				return nil, fmt.Errorf("%w: state.json does not decode; way forward: run lym weaver reset", weaverengine.ErrStateRefused)
 			}
 			return d
-		}, run: runInsert("2"), want: []string{"state.json does not decode; way forward: run lym weaver reset", "way forward: take the way forward the message names, then re-run the verb"}, absent: []string{"transient", "raw I/O"}, untouched: true},
+		}, run: runInsert("2"), want: []string{"state.json does not decode; way forward: run lym weaver reset", "way forward: take the way forward the message names, then re-run the verb"}, absent: []string{"re-run the verb once", "raw I/O"}, untouched: true},
 		{name: "remove: lease unavailable", prepare: func(_ *testing.T, d renumberDeps) renumberDeps {
 			d.acquireLease = func() (func() error, error) { return nil, errors.New("lock held") }
 			return d
-		}, run: runRemove("2"), want: []string{"lock held", "way forward: transient, re-run the refused verb; nothing is mutated"}, untouched: true},
-		{name: "insert: journal unreadable", prepare: withJournalRead("ReadFile", "renumber-journal.json", 1), run: runInsert("2"), want: []string{"way forward: transient, re-run the refused verb; nothing is mutated"}, untouched: true},
+		}, run: runRemove("2"), want: []string{"lock held", "way forward: re-run the verb once, and when it fails the same way, clear what the message names or ask your parent; nothing is mutated"}, untouched: true},
+		{name: "insert: journal unreadable", prepare: withJournalRead("ReadFile", "renumber-journal.json", 1), run: runInsert("2"), want: []string{"way forward: re-run the verb once, and when it fails the same way, clear what the message names or ask your parent; nothing is mutated"}, untouched: true},
 		{name: "insert: journal present", prepare: interruptInsert, run: runInsert("2"), want: []string{"a renumber journal already exists", "way forward: run lym loom restore-renumber, then re-run the verb"}},
 		{name: "insert: failed reversal", prepare: func(t *testing.T, d renumberDeps) renumberDeps {
 			d.ops = failingOps(d.ops, "WriteFile", "00-overview.md", 2)
@@ -487,7 +487,7 @@ func TestRenumberVerbs_Refusals(t *testing.T) {
 			interruptInsert(t, d)
 			d.ops = failingOps(d.ops, "WriteFile", "03-gamma.md", 1)
 			return d
-		}, run: runRestore, want: []string{"way forward: transient, re-run lym loom restore-renumber, the journal is kept"}},
+		}, run: runRestore, want: []string{"way forward: re-run lym loom restore-renumber once, and when it fails the same way, clear what the message names or ask your parent; the journal is kept"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
