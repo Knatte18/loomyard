@@ -17,11 +17,15 @@ import (
 )
 
 // completionSignalScannedFiles are the files that own every run-outcome verdict in this package:
-// wait.go finalizes a live run's outcome, attach.go decides whether a persisted one is reconstructed
-// or respawned over, and stop.go records a stop over a run that has not finished.
+// wait.go and the files of its steps, from gateboundary.go to finalize.go, finalize a live run's outcome;
+// attach.go decides whether a persisted one is reconstructed or respawned over;
+// stop.go records a stop over a run that has not finished.
 // apierrorretry.go ends a run on API errors, and accountrelaunch.go ends one whose relaunch under another account fails.
 // A future file that grows a third kind of verdict belongs in this list, and the failure message says so.
-var completionSignalScannedFiles = []string{"wait.go", "attach.go", "stop.go", "apierrorretry.go", "accountrelaunch.go"}
+var completionSignalScannedFiles = []string{
+	"wait.go", "gateboundary.go", "startup.go", "liveness.go", "turnendpoll.go", "shellwait.go", "finalize.go",
+	"attach.go", "stop.go", "apierrorretry.go", "accountrelaunch.go",
+}
 
 // negativeVerdictMarkers are the identifiers whose appearance anywhere in a return statement's
 // results makes that return a negative answer to "did this run finish".
@@ -160,7 +164,8 @@ var auditedNegativeVerdictReturns = map[string]int{
 // auditedFileContractCallSites is the audited set of allOutputFilesExist call sites, keyed by enclosing function.
 //
 // The sites are:
-//   - in wait.go: pollEventsTick, classifyDeadlineExpiry, finishedDespiteMechanismFailure;
+//   - in turnendpoll.go: pollEventsTick;
+//   - in wait.go: classifyDeadlineExpiry, finishedDespiteMechanismFailure;
 //   - checkLivenessTick, two of its three sites;
 //   - in attach.go: dispositionCandidate and leftoverThenAgeVerdict;
 //   - soleFinishedCandidate;
@@ -193,9 +198,9 @@ var auditedFileContractCallSites = map[string]int{
 }
 
 // TestCompletionSignal_NegativeVerdictReturnSites trips when a negative-verdict return is added or removed.
-// The scan covers the return sites in wait.go and attach.go.
+// The scan covers the return sites in completionSignalScannedFiles.
 //
-//testtiming:keep scans wait.go and attach.go for the negative-verdict return sites, catching an unguarded new exit, which no other test reads
+//testtiming:keep scans completionSignalScannedFiles for the negative-verdict return sites, catching an unguarded new exit, which no other test reads
 func TestCompletionSignal_NegativeVerdictReturnSites(t *testing.T) {
 	tiergate.Require(t, 0)
 	got := scanNegativeVerdictReturns(t)
@@ -207,7 +212,7 @@ func TestCompletionSignal_NegativeVerdictReturnSites(t *testing.T) {
 }
 
 // TestCompletionSignal_FileContractCallSites trips when an allOutputFilesExist call is added or removed.
-// The scan covers the call sites in wait.go and attach.go.
+// The scan covers the call sites in completionSignalScannedFiles.
 //
 //testtiming:keep scans the allOutputFilesExist call sites, catching a guard deleted from an exit that already has one, which the return-site scan cannot see
 func TestCompletionSignal_FileContractCallSites(t *testing.T) {
