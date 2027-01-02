@@ -103,17 +103,10 @@ func TestFindNewWrappedBreaks(t *testing.T) {
 		{"a colon passes", "", source("// the cases are:", "// one, two."), nil},
 		{"a semicolon passes", "", source("// first clause;", "// second clause."), nil},
 		{"a comma before a conjunction and a clause passes", "", source("// one thing happens,", "// but it does not."), nil},
-		{"a comma before yet and a clause passes", "", source("// one thing happens,", "// yet the other does not."), nil},
-		{"a comma before so and a clause passes", "", source("// one thing happens,", "// so it does too."), nil},
-		{"a comma before and and a pronoun subject passes", "", source("// the gate runs,", "// and it returns the value."), nil},
-		{"a comma before but and a determiner subject passes", "", source("// the gate runs,", "// but the gate refuses it."), nil},
-		{"a comma before and and a backticked subject passes", "", source("// the gate runs,", "// and `Foo` returns the value."), nil},
-		{"a comma before a conjunction and a compound predicate is flagged", "", source("// the gate runs,", "// and returns the value."), []int{3}},
-		{"a comma before a conjunction and a lone backticked identifier is flagged", "", source("// the gate runs,", "// and `Foo`."), []int{3}},
-		{"a comma before a conjunction and a subject with no verb is flagged", "", source("// the gate runs,", "// and the value."), []int{3}},
-		{"a comma before a conjunction and a subject the opener set misses is flagged", "", source("// the gate runs,", "// and nothing runs."), []int{3}},
-		{"an untouched legacy comma-conjunction break is not checked", source("// the gate runs,", "// and returns the value."), source("// the gate runs,", "// and returns the value."), nil},
-		{"a comma before anything else is flagged", "", source("// one thing, then", "// another."), []int{3}},
+		{"a comma before a conjunction and a compound predicate passes", "", source("// the gate runs,", "// and returns the value."), nil},
+		{"a comma before a phrase with no conjunction passes", "", source("// when the gate runs,", "// nothing else does."), nil},
+		{"a break before a conjunction with no comma is flagged", "", source("// it posts the answer", "// or to the sender."), []int{3}},
+		{"a break one word after a comma is flagged", "", source("// one thing, then", "// another."), []int{3}},
 		{"a block's blank separator line ends the paragraph", "", source("// first paragraph without a stop", "//", "// second paragraph."), nil},
 		{"a directive line ends its block, so the prose above it is still checked", "", source("// a wrapped", "// line", "//lym:guard"), []int{3}},
 		{"an indented code paragraph is never flagged", "", source("// a wrapped", "// line", "//\tcode"), nil},
@@ -223,9 +216,13 @@ func TestFindingString(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	finding := Finding{File: "a/b.go", Line: 7, Rule: RuleLineLength, Text: "// text"}
-	if got, want := finding.String(), "a/b.go:7: line length: // text"; got != want {
-		t.Errorf("Finding.String() = %q; want %q", got, want)
+	for rule, want := range map[Rule]string{
+		RuleLineLength:   "a/b.go:7: line length: // text",
+		RuleWrappedBreak: "a/b.go:7: wrapped break (end the line at a sentence end, colon, semicolon or comma, or join the next line to it, or write shorter sentences): // text",
+	} {
+		if got := (Finding{File: "a/b.go", Line: 7, Rule: rule, Text: "// text"}).String(); got != want {
+			t.Errorf("Finding.String() = %q; want %q", got, want)
+		}
 	}
 }
 

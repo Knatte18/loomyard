@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// renderCommentFindings renders each finding as `file:line: rule: text`.
+// renderCommentFindings renders each finding as one line, file and line first.
 func renderCommentFindings(findings []commentlint.Finding) []string {
 	rendered := make([]string, 0, len(findings))
 	for _, f := range findings {
@@ -36,9 +36,9 @@ files included: against HEAD without
 --base, and against that commit with --base. It reads the source files of the
 hub's language that takes Go's gate extras, and none on a hub with no such language; a clean
 answer that read no file carries a "linted" field saying so. A finding is
-a line of a // comment block that a new break leaves ending in the middle of
-a sentence, or a new or changed line whose text reaches the comment
-line-length limit; the envelope lists each as file:line: rule: text.
+a line of a // comment block that a new break leaves ending at no sentence
+end, colon, semicolon or comma, or a new or changed line whose text reaches
+the comment line-length limit; the envelope lists each, file:line first.
 It runs from the worktree's anchored directory, any
 directory below it, or anywhere in the worktree's records sibling, and lints
 the same worktree from each, which a clean answer and a findings answer name in

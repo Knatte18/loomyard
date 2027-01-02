@@ -16,11 +16,15 @@ type Rule string
 
 // The comment line rules Lint checks.
 const (
-	// RuleWrappedBreak is a line that ends at a fixed-column wrap instead of a sentence or clause boundary.
+	// RuleWrappedBreak is a line that ends at a fixed-column wrap:
+	// not at a sentence end, a colon, a semicolon or a comma.
 	RuleWrappedBreak Rule = "wrapped break"
 	// RuleLineLength is a line whose text reaches LineLengthLimit characters.
 	RuleLineLength Rule = "line length"
 )
+
+// wrappedBreakFix names the line ends RuleWrappedBreak accepts, and the fixes that need none of them.
+const wrappedBreakFix = "end the line at a sentence end, colon, semicolon or comma, or join the next line to it, or write shorter sentences"
 
 // Finding is one line of a `//` comment block that breaks a comment line rule.
 type Finding struct {
@@ -35,30 +39,21 @@ type Finding struct {
 }
 
 // String renders the finding as `file:line: rule: text`.
+// After the rule of a wrapped break it names, in parentheses, the line ends that pass.
 func (f Finding) String() string {
+	if f.Rule == RuleWrappedBreak {
+		return fmt.Sprintf("%s:%d: %s (%s): %s", f.File, f.Line, f.Rule, wrappedBreakFix, f.Text)
+	}
 	return fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Text)
 }
 
 var (
-	generatedPattern   = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.?\s*$`)
-	directivePattern   = regexp.MustCompile(`^(go:|lym:|testtiming:|nolint\b)`)
-	headingPattern     = regexp.MustCompile(`^#(\s|$)`)
-	listItemPattern    = regexp.MustCompile(`^([-*]\s|[0-9]{1,3}[.)]\s)`)
-	sentenceEndPattern = regexp.MustCompile("[.!?:][)\"'`]*$")
-	conjunctions       = map[string]bool{"and": true, "but": true, "or": true, "nor": true, "yet": true, "so": true}
-	subjectPronouns    = wordSet("it", "they", "we", "he", "she", "i", "you", "this", "that", "these", "those", "there")
-	determiners        = wordSet("the", "a", "an", "its", "their", "our", "his", "her", "my", "your", "each", "every", "any", "some", "no", "another", "both", "all")
-	auxiliaries        = wordSet("is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "can", "could", "will", "would", "shall", "should", "may", "might", "must")
+	generatedPattern     = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.?\s*$`)
+	directivePattern     = regexp.MustCompile(`^(go:|lym:|testtiming:|nolint\b)`)
+	headingPattern       = regexp.MustCompile(`^#(\s|$)`)
+	listItemPattern      = regexp.MustCompile(`^([-*]\s|[0-9]{1,3}[.)]\s)`)
+	semanticBreakPattern = regexp.MustCompile("[.!?:;,][)\"'`]*[ \t]*$")
 )
-
-// wordSet returns a set that holds words.
-func wordSet(words ...string) map[string]bool {
-	set := make(map[string]bool, len(words))
-	for _, word := range words {
-		set[word] = true
-	}
-	return set
-}
 
 // Lint returns the comment line findings of the source files in worktree's working tree that differ from base,
 // uncommitted edits and untracked files included:
@@ -286,71 +281,9 @@ func countEqualPositions(first, second []string) int {
 }
 
 // IsSemanticBreak reports whether a prose comment line may end where it does:
-// at a sentence end, a semicolon, or a comma before a coordinating conjunction that opens a clause.
-// before and after are the texts of the line and of the next line, without `//` and its one space;
-// after holds at least one word.
-func IsSemanticBreak(before, after string) bool {
-	trimmed := strings.TrimRight(before, " \t")
-	if sentenceEndPattern.MatchString(trimmed) || strings.HasSuffix(trimmed, ";") {
-		return true
-	}
-	if strings.HasSuffix(trimmed, ",") {
-		words := strings.Fields(after)
-		return conjunctions[strings.ToLower(words[0])] && opensClause(clauseWords(words[1:]))
-	}
-	return false
-}
-
-// clauseWords returns the words up to and including the first one that ends with `,`, `;`, `:` or a sentence end.
-// It returns all the words when none does.
-func clauseWords(words []string) []string {
-	for i, word := range words {
-		if strings.HasSuffix(word, ",") || strings.HasSuffix(word, ";") || sentenceEndPattern.MatchString(word) {
-			return words[:i+1]
-		}
-	}
-	return words
-}
-
-// opensClause reports whether the words after a coordinating conjunction open an independent clause:
-// they start with a subject and hold a finite-verb candidate after the subject's head word.
-// The subject is a subject or demonstrative pronoun, a determiner followed by a word, or a backticked identifier.
-// The verb candidate is a closed set of auxiliaries and modals, or a word ending in `s` or `ed`.
-// An uncertain case reads as no clause, since joining the two lines always passes.
-func opensClause(words []string) bool {
-	if len(words) == 0 {
-		return false
-	}
-	first := strings.ToLower(trimWordPunctuation(words[0]))
-	headIndex := 0
-	switch {
-	case strings.HasPrefix(words[0], "`"):
-	case subjectPronouns[first]:
-	case determiners[first]:
-		headIndex = 1
-	default:
-		return false
-	}
-	if headIndex+1 > len(words) {
-		return false
-	}
-	for _, word := range words[headIndex+1:] {
-		if isFiniteVerbCandidate(strings.ToLower(trimWordPunctuation(word))) {
-			return true
-		}
-	}
-	return false
-}
-
-// trimWordPunctuation removes the punctuation and backticks around a word.
-func trimWordPunctuation(word string) string {
-	return strings.Trim(word, ".,;:!?()\"'`")
-}
-
-// isFiniteVerbCandidate reports whether a lower-case word may be a finite verb:
-// an auxiliary or modal, or a word ending in `s` or `ed`.
-func isFiniteVerbCandidate(word string) bool {
-	return auxiliaries[word] || strings.HasSuffix(word, "s") || strings.HasSuffix(word, "ed")
+// at a sentence end, a colon, a semicolon or a comma, each optionally followed by closing punctuation.
+func IsSemanticBreak(line string) bool {
+	return semanticBreakPattern.MatchString(line)
 }
 
 // findNewWrappedBreaks returns the lines of path's new text that end at a break:
@@ -365,7 +298,7 @@ func findNewWrappedBreaks(path, baseText, newText string) []Finding {
 			}
 			for i := 0; i+1 < len(paragraph); i++ {
 				before, after := paragraph[i], paragraph[i+1]
-				if IsSemanticBreak(before.content, after.content) || known.carriesOver(before, after) {
+				if IsSemanticBreak(before.content) || known.carriesOver(before, after) {
 					continue
 				}
 				findings = append(findings, Finding{File: path, Line: before.number, Rule: RuleWrappedBreak, Text: strings.TrimSpace(before.literal)})
