@@ -149,6 +149,7 @@ func Run(deps RunDeps) (RunResult, error) {
 	if !locked {
 		return RunResult{}, fmt.Errorf("%w: %q (%s held); way forward: wait for the running row to stop, then %s", ErrRunBusy, geom.ScratchDir, runLockName, stepOrDefault(deps.ReentryStep))
 	}
+	runLock.MarkLasting()
 	defer func() { _ = runLock.Release() }()
 
 	if err := runplan.RemoveConflictRecord(runplan.ConflictDir(geom.AnchorRoot)); err != nil {

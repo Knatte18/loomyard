@@ -20,4 +20,3 @@
   it depends on every task released before it, and every task made before it lands depends on it.
 - Under an approved goal, `lym board policy goal` says which notes become tasks,
   and what the body of a task that makes the program runnable, or changes how it starts, asks for.
-- A full body is no reason to lower a task's Discussion rounds.

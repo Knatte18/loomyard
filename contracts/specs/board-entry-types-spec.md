@@ -61,31 +61,87 @@ Never change raddle's choice of a part's recipe, arras or darn, on your own judg
 
 ## Profiles
 
-Read the change's size in the code before choosing a profile, and set it before the task's run starts.
-A part that looks large raises the task's profile and stays in it.
+A profile sets how much review a task's run gets, and for some work which model writes.
+Choose it from the list of the task's recipe, and set it before the task's run starts.
+Read the change's size in the code before choosing.
 `lym board profiles` lists what each profile sets, those a hub added in its own `profiles.yaml` included.
-The shipped profiles are:
+A run does not start on a profile that holds no block for its recipe.
+Hand-write `run_settings` review bounds only when no profile fits.
+
+A part of a discussed Sketch takes `light`, since its Discussion already reviewed the design
+and more review of it would be spent twice.
+The part's size, the packages it touches and the lines it changes are no reason for more.
+It takes another profile in two cases only:
+
+- A `darn` part takes `speed` where the rule for `speed` under [darn](#darn) fits it.
+- An `arras` part takes `solid` where its change crosses a trust or process boundary, such as release or the farm.
+
+### darn
+
+Work in the task that looks large raises the task's profile and stays in the task.
+When in doubt, take `light`.
 
 - `speed`: a change whose entry names the file and the change itself, with nothing left to find out,
   and whose wrong result would show at once or do no harm.
   Examples are a typing error, the words of a message, a comment, or a default value the entry states.
-  A change of behaviour, a race and anything that can lose data never take it,
-  since a `darn` run on `speed` has no review.
-  When in doubt, take `light`.
-- `light`: an ordinary change.
+  A change of behaviour, a race and anything that can lose data never take it, since the run has no review.
+- `light`: an ordinary change, such as a new flag on a command or a bug with one cause.
 - `solid`: data risk, a wide change, a bundle, several bugs, or any change that needs more review.
+  Examples are a change to how a record is written, or one signature changed across many packages.
 - `wide`: a change whose errors would cost the most, which needs more review than `solid` gives.
-- `docs`: documentation that writes no report.
+  Examples are a move of stored data to a new format, or a change to who may log in.
+- `docs`: documentation that writes no report, such as a guide or a README.
 - `research`: a study, bench, spike or measurement, or the analysis of a driver's report, whose writer commits a report.
-  Its report keeps its value after the decision it serves.
-- `groundwork`: a study of whether something can and should be built, whose report answers that and no more.
+  Its report keeps its value after the decision it serves, such as a comparison of two models on the same tasks.
+- `groundwork`: a study of whether something can and should be built, whose report answers that and no more,
+  such as whether a cache would pay for itself.
   It lands no code, and its entry becomes a dossier that holds the report.
   When in doubt between the two, take `research`.
 - `driver`: work that runs things against a real hub, such as trials, walks and test drives,
   whose writer commits its own report of what it ran and recorded.
 - `evaluation`: never chosen by hand. lym sets it on the tasks it files to evaluate a project's approved goal.
 
-Hand-write `run_settings` review bounds only when no profile fits.
+### motif
+
+The profile sets how many rounds review the Discussion's decision record.
+When in doubt, take `solid`.
+A full body is no reason for a profile with fewer rounds.
+
+- `speed`: no review round, for a design with one open question that is cheap to change later, such as the name of a command.
+- `light`: a design that follows a pattern the code already has, such as one more report beside the existing ones.
+- `solid`: an ordinary new design, such as a module that several others will call.
+- `wide`: a design whose errors would cost the most, such as a record format that other machines read.
+
+### arras
+
+An `arras` run builds a part of a discussed Sketch from a plan, so it takes the profile of such a part, as said above:
+
+- `light`: a part that crosses no such boundary, such as a large change inside one program.
+- `solid`: a part that crosses one, such as a new message between two machines.
+
+### tapestry
+
+A `tapestry` run is large work with a Discussion and a plan of its own.
+When in doubt, take `solid`.
+
+- `light`: large work of a known shape, such as moving many callers to an interface that exists.
+- `solid`: large work with new design, such as a new module and the changes its callers need.
+- `wide`: large work whose design errors would cost the most, such as a new format for stored data.
+
+### sampler
+
+The operator shapes the work live, and the profile sets the review of the code afterwards.
+When in doubt, take `light`.
+
+- `speed`: no review, for a result the operator judges by eye alone, such as a figure or a layout.
+- `light`: a result with ordinary code behind it, such as a page that reads existing data.
+- `solid`: code that carries data risk or reaches many packages, such as a form that writes records.
+- `wide`: code whose errors would cost the most, such as a page that deletes stored data.
+
+### raddle
+
+Name no profile: `speed`, `light`, `solid` and `wide` set the same for a `raddle` run,
+and no other shipped profile holds a block for it.
 
 ## Bundling
 

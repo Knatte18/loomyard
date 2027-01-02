@@ -4,6 +4,7 @@
 The hub keeps its folder name, and its agents' sessions can be resumed in the new place.
 
 1. Let every run finish, or end one for good with `lym batten cancel <slug>`.
+   Let a running action end too, or stop it with `lym action stop <slug>`.
 2. Stop the hub: run `lym beam stop --all` in its prime worktree.
    When the hub has a `_tenter` folder, run `tenter down` in the hub's folder too.
 3. Close the editors and terminals that work in the hub's folder, and the pages of [the hub view](hub-view.md).
@@ -25,7 +26,8 @@ The hub keeps its folder name, and its agents' sessions can be resumed in the ne
 6. Start the hub: run `lym s` in the prime worktree in its new place.
    Claude asks once more whether you trust the folder.
 
-Repeat the command with the same arguments when it was cut off.
+Repeat the command with the same arguments when it was cut off or one of its steps failed.
+Until it has finished, `lym s` refuses to start the hub and names the command to run.
 When you already moved the folder by hand, run it with the folder the hub stood in and the folder it is in now.
 
 ## What it leaves

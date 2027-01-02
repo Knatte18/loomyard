@@ -6,6 +6,7 @@ package loomcli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -13,10 +14,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
@@ -159,10 +162,103 @@ func moveAside(l *lymcwd.Location, entry loomcore.UntrackedPath) (string, error)
 		return "", err
 	}
 	rel := strings.TrimSuffix(entry.Path, "/")
-	if err := os.Rename(filepath.Join(l.WorktreePath(), filepath.FromSlash(rel)), filepath.Join(holder, path.Base(rel))); err != nil {
+	source, target := filepath.Join(l.WorktreePath(), filepath.FromSlash(rel)), filepath.Join(holder, path.Base(rel))
+	err = os.Rename(source, target)
+	// The two lie on different mounts when each folder is bound on its own, also within one filesystem.
+	if errors.Is(err, syscall.EXDEV) {
+		err = moveByCopy(source, target, holder)
+	}
+	if err != nil {
 		return "", err
 	}
 	return holder, nil
+}
+
+// moveByCopy moves the file, symbolic link or directory at source to target, a new path in the directory holder.
+// A failed copy removes holder and leaves source as it was.
+// A failed removal of source keeps the copy.
+func moveByCopy(source, target, holder string) error {
+	if err := copyEntry(source, target); err != nil {
+		return errors.Join(fmt.Errorf("copy %s to %s: %w", source, target, err), removeTree(holder))
+	}
+	if err := removeTree(source); err != nil {
+		return fmt.Errorf("remove %s, which is copied whole to %s: %w", source, target, err)
+	}
+	return nil
+}
+
+// removeTree removes path and all below it, also below a directory of the caller's that refuses writes.
+// It follows no link.
+func removeTree(path string) error {
+	err := filepath.WalkDir(path, func(below string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		// A rename takes such a directory along, but its entries cannot be removed one by one.
+		return os.Chmod(below, info.Mode()|0o700)
+	})
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(path)
+}
+
+// copyEntry copies the file, symbolic link or directory at source to the new path target.
+// It keeps each file's and directory's mode, copies a link as a link and follows none.
+func copyEntry(source, target string) error {
+	info, err := os.Lstat(source)
+	if err != nil {
+		return err
+	}
+	switch mode := info.Mode(); {
+	case mode&fs.ModeSymlink != 0:
+		destination, err := os.Readlink(source)
+		if err != nil {
+			return err
+		}
+		return fslink.CreateFileLink(target, destination)
+	case mode.IsDir():
+		if err := os.Mkdir(target, 0o700); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(source)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if err := copyEntry(filepath.Join(source, entry.Name()), filepath.Join(target, entry.Name())); err != nil {
+				return err
+			}
+		}
+		// The mode comes last, since a directory that refuses writes takes no entries.
+		return os.Chmod(target, mode)
+	case mode.IsRegular():
+		return copyRegularFile(source, target, mode)
+	default:
+		return fmt.Errorf("%s is no file, link or directory, so it cannot be copied", source)
+	}
+}
+
+// copyRegularFile copies the content of the file at source to the new file target and gives it mode.
+func copyRegularFile(source, target string, mode fs.FileMode) (err error) {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, out.Close()) }()
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+	return out.Chmod(mode)
 }
 
 // readUntrackedFacts reads what git lists in the worktree at l and the record of what was there when its run started.

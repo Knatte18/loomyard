@@ -105,7 +105,14 @@ func PushPrimeTip(prime *lymcwd.Location) error {
 
 // HubLock returns the advisory lock at lockPath, whose directory an attempt creates.
 func HubLock(lockPath string) battenshed.PrimeLock {
-	return battenshed.PrimeLock{Path: lockPath, Holder: holderNoteOf(lockPath), Acquire: tryWriteLock(lockPath)}
+	return battenshed.PrimeLock{Path: lockPath, Holder: holderNoteOf(lockPath), Acquire: tryWriteLock(lockPath, func(*lock.FileLock) {})}
+}
+
+// HubLandLock returns the land lock of the hub of l, marked as lasting once taken.
+// A landing and an action's script run keep it through a command that may run for many minutes.
+func HubLandLock(l *lymcwd.Location) battenshed.PrimeLock {
+	lockPath := LandLock(l)
+	return battenshed.PrimeLock{Path: lockPath, Holder: holderNoteOf(lockPath), Acquire: tryWriteLock(lockPath, (*lock.FileLock).MarkLasting)}
 }
 
 // holderNoteOf returns the closure that names the holder of the lock at lockPath.
@@ -114,8 +121,9 @@ func holderNoteOf(lockPath string) func() string {
 }
 
 // tryWriteLock returns the closure that takes the write lock at lockPath without blocking, creating its directory.
+// It hands a lock it took to taken before it answers.
 // It answers a nil release and false for a lock held elsewhere.
-func tryWriteLock(lockPath string) func() (release func() error, ok bool, err error) {
+func tryWriteLock(lockPath string, taken func(*lock.FileLock)) func() (release func() error, ok bool, err error) {
 	return func() (func() error, bool, error) {
 		if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 			return nil, false, err
@@ -127,6 +135,7 @@ func tryWriteLock(lockPath string) func() (release func() error, ok bool, err er
 		if !acquired {
 			return nil, false, nil
 		}
+		taken(fl)
 		return fl.Release, true, nil
 	}
 }

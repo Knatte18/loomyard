@@ -50,9 +50,9 @@ A part holds:
   Raddle-File files the part with its `type` and these labels, and the project with its `type` and every label its parts carry.
 - `recipe` — `arras` or `darn`.
   A part is filed with its decision record, so a part that needs a plan names `arras`, which builds from that record, and never `tapestry`.
-- `profile` — a profile of `profiles.yaml` that holds a block for that recipe: `light`, since the Sketch's Discussion already reviewed the design.
-  An `arras` part whose change crosses a trust or process boundary, such as release or the farm, takes `solid` instead,
-  and its `cost_line` names the boundary as `crosses the <name> boundary`.
+- `profile` — a profile of `profiles.yaml` that holds a block for that recipe,
+  chosen as the section `## Profiles` of the text `lym board entry-types` prints says for a part of a discussed Sketch.
+  The `cost_line` of an `arras` part with profile `solid` names the boundary as `crosses the <name> boundary`.
 - `decisions` — the Sketch decision ids the part builds, such as `D3`.
 - `packages` — a list of `{path, size}`, `size` the rough number of changed lines.
 - `contract` — `{takes, delivers, exports}`, each a text.
@@ -124,7 +124,8 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `packages-shared` — two parts with no `depends_on` path between them that list a common package.
 - `recipe-invalid` — a recipe that is neither `arras` nor `darn`; for a part naming `tapestry` the finding names `arras` as the recipe of a part filed from a Sketch.
 - `profile-unknown` — a profile that `profiles.yaml` does not hold, or holds without a block for the part's recipe.
-- `profile-not-allowed` — a `darn` part's profile other than `light`, or an `arras` part's profile other than `light` and `solid`.
+- `profile-not-allowed` — a profile that section `## Profiles` gives no part of the recipe:
+  for a `darn` part one other than `light` and `speed`, for an `arras` part one other than `light` and `solid`.
 - `profile-boundary-unnamed` — an `arras` part with profile `solid` whose `cost_line` names no boundary as `crosses the <name> boundary`.
 - `arras-unreasoned` — an `arras` part whose `cost_line` states no `not four darns: <why>`.
 - `type-invalid` — a part's or the project's type that is not in the board's vocabulary, or is `sketch`, `user`, `dossier` or `chore`.

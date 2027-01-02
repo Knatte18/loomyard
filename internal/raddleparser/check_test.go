@@ -145,6 +145,11 @@ func TestCheck(t *testing.T) {
 			p.Parts[0].Recipe = RecipeDarn
 			p.Parts[0].CostLine = "10 changed lines"
 		}, nil},
+		{"DarnPartTakingTheSmallChangeProfilePasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Recipe = RecipeDarn
+			p.Parts[0].Profile = "speed"
+			p.Parts[0].CostLine = "10 changed lines"
+		}, nil},
 		{"DarnPartTakingTheBoundaryProfile", func(p *Proposal, _ *BoardContext) {
 			p.Parts[0].Recipe = RecipeDarn
 			p.Parts[0].Profile = "solid"

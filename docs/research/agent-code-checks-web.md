@@ -8,7 +8,7 @@ status: open
 outcome: >-
   open; the fix cap's miss of Rust's inline tests is fixed by `fix-cap-misses-rust-tests`,
   choice 1 is done by the `Fuzz` tests and `TestGateTest_NarrowedRunFailsEveryTestTheWholeRunFails`,
-  and the other choices are not yet acted on.
+  choices 3 and 7 are in the .NET hub guide, and the other choices are not yet acted on.
 ```
 
 This study sets published measurements of code checks beside what lym runs today.

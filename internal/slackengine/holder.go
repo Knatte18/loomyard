@@ -114,6 +114,7 @@ func (h *socketHolder) run(ctx context.Context) {
 	if !ok {
 		return
 	}
+	held.MarkLasting()
 	defer releaseSocketLock(h.geom.SocketLockPath, held)
 
 	wait := reconnectFloor

@@ -115,7 +115,8 @@ func resolveCall(ctx context.Context) (location, prime *lymcwd.Location, err err
 }
 
 // movedHubCause returns why the worktree of the command did not resolve.
-// A hub moved or copied by hand that holds the working directory gives its refusal, headed by verb.
+// A hub that holds the working directory gives its refusal, headed by verb, when it was moved or copied by hand.
+// So does one whose move did not finish.
 // Every other call gets err back.
 func movedHubCause(ctx context.Context, verb string, err error) error {
 	cwd, cwdErr := lymcwd.CwdFrom(ctx)

@@ -941,8 +941,11 @@ func TestDecideHubBaseFile_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 		lightDarnOwnModel    = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"sonnet[high]\"}}\n"
 		lightSamplerReview   = "    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n    sampler: {code_review: true}\n"
 		lightSamplerNoReview = "    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n"
+		wideTapestryTail     = "    motif: {discussion: {max_bounces: 3, hard_max_bounces: 4}}\n    arras: {plan: {max_bounces: 2, hard_max_bounces: 3}}\n"
+		wideArras            = "  arras:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n    arras: {plan: {max_bounces: 2, hard_max_bounces: 3}}\n"
 	)
 	template := runprofile.ConfigTemplate()
+	withWideArras := strings.Replace(template, wideTapestryTail, wideTapestryTail+wideArras, 1)
 	older := strings.Replace(template, lightDarn, lightDarnSolo, 1)
 	withoutSamplerReview := strings.Replace(template, lightSamplerReview, lightSamplerNoReview, 1)
 	withoutReviewerModel := strings.Replace(template, lightDarn, lightDarnNoModel, 1)
@@ -1096,6 +1099,13 @@ func TestDecideHubBaseFile_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 			hubFile:   template,
 			baseFile:  currentBase,
 			wantAdded: []string{},
+		},
+		{
+			name:         "a block the template dropped stays while a default of the file names it",
+			hubFile:      strings.Replace(withWideArras, "  arras: solid\n", "  arras: wide\n", 1),
+			baseFile:     withWideArras,
+			wantAdded:    []string{},
+			wantContains: []string{wideArras, "  arras: wide\n"},
 		},
 		{
 			name:          "a template base that is not a YAML mapping fails naming the base and the way forward",

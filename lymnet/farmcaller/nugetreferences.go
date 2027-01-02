@@ -22,6 +22,9 @@ const (
 	globalPackageReferenceElement = "GlobalPackageReference"
 )
 
+// packageDownloadElement names a package that a restore fetches and that no lock file names.
+const packageDownloadElement = "PackageDownload"
+
 // itemGroupElement holds the items of a build file.
 const itemGroupElement = "ItemGroup"
 
@@ -157,24 +160,60 @@ func (e xmlElement) writtenFrameworks() []string {
 	return frameworks
 }
 
+// holds reports whether an element named name lies below e, at any depth.
+func (e xmlElement) holds(name string) bool {
+	return slices.ContainsFunc(e.Children, func(child xmlElement) bool {
+		return child.XMLName.Local == name || child.holds(name)
+	})
+}
+
+// buildFileElements returns the root element of each build file of the project file at project, by the file's path.
+func buildFileElements(project string) (map[string]xmlElement, error) {
+	_, files, _, err := readProject(project)
+	if err != nil {
+		return nil, err
+	}
+	elements := make(map[string]xmlElement, len(files))
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		var root xmlElement
+		if err := xml.Unmarshal(data, &root); err != nil {
+			return nil, fmt.Errorf("decode %s: %w", file, err)
+		}
+		elements[file] = root
+	}
+	return elements, nil
+}
+
+// namesDownload reports whether a build file of the project file at project names a package to download.
+// It reports false when one of the files cannot be read.
+func namesDownload(project string) bool {
+	elements, err := buildFileElements(project)
+	if err != nil {
+		netlog.Debug("farmlisten: the package downloads of a project are not read", "project", project, "err", err)
+		return false
+	}
+	for _, root := range elements {
+		if root.holds(packageDownloadElement) {
+			return true
+		}
+	}
+	return false
+}
+
 // projectPackageMentions returns the packages that the build files of the project file at project name,
 // and the target frameworks those files write out.
 // The packages of a file that another one imports are not settled, since the import may stand under a condition.
 func projectPackageMentions(project string) (mentions []packageMention, frameworks []string, err error) {
-	_, files, _, err := readProject(project)
+	elements, err := buildFileElements(project)
 	if err != nil {
 		return nil, nil, err
 	}
 	roots := rootBuildFiles(project)
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return nil, nil, err
-		}
-		var root xmlElement
-		if err := xml.Unmarshal(data, &root); err != nil {
-			return nil, nil, fmt.Errorf("decode %s: %w", file, err)
-		}
+	for file, root := range elements {
 		mentions = append(mentions, root.packageMentions(slices.Contains(roots, file))...)
 		frameworks = append(frameworks, root.writtenFrameworks()...)
 	}

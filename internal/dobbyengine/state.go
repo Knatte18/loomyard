@@ -120,6 +120,8 @@ type State struct {
 	Logins LoginsState `json:"logins,omitzero"`
 	// FarmThreads is the prime's dobby's memory of the thread count of each farm.
 	FarmThreads FarmThreadsState `json:"farm_threads,omitzero"`
+	// LocksTold holds the long holds of a lock that the prime's dobby told the orch of and whose process still holds it.
+	LocksTold []ToldLock `json:"locks_told,omitempty"`
 	// ForeignWaits is the state, done or gone, each wait on another hub's entry last told the orch of.
 	// It is keyed by the wait's depends_on value.
 	ForeignWaits map[string]string `json:"foreign_waits,omitempty"`
@@ -130,6 +132,13 @@ type State struct {
 	// A note leaves it once it is refused no longer.
 	// A reason reads the same at every check while its cause stands.
 	ChoresTold map[string]string `json:"chores_told,omitempty"`
+}
+
+// ToldLock names one hold of a lock by its lock file, its holder's pid and the time the holder took it.
+type ToldLock struct {
+	Path  string    `json:"path"`
+	PID   int       `json:"pid"`
+	Since time.Time `json:"since"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

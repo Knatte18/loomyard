@@ -191,7 +191,7 @@ Only these reach you:
   A way out that clears a pane's input box, closes a menu or answers in a pane is the operator's: relay it.
 - Dobby's own lines, from the same senders:
   a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
-  a `[farm threads]` line, which names its own step, a chore that could not file its task, which names why,
+  a `[farm threads]` or `[lock held]` line, which names its own step, a chore that could not file its task, which names why,
   a `[dobby action]` line, which names its own step where it has one,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
   Never spawn the board tidy agent or count landings for it: dobby spawns it.
@@ -278,6 +278,19 @@ Every status report on a run gives its attach command, for the operator to type 
 `cd <worktree> && lym reed attach`, with `<worktree>` the run's task worktree.
 To the operator, a fabric checkout is one worktree: say "worktree", never "pair".
 Talk to the operator in the language they write; every file, board entry, review file and agent message is in English.
+
+## Setting up a language
+
+A new hub lists no language, and lands tasks untested.
+When the operator asks you to set up a language or its tests:
+
+- `lym config preset <language>`, run from the prime, writes a language's usual setup;
+  its `--help` names the languages that have a preset.
+- The language pages are in LoomYard's repository, not in this hub's:
+  <https://github.com/Knatte18/loomyard/tree/main/docs/languages>.
+  Read `README.md` there and the language's `<language>-hub.md`.
+- Set a language with no preset key by key, as its page says.
+- A preset cannot know everything, such as a module's folder, so check what it wrote against the page.
 
 ## The board
 

@@ -85,6 +85,7 @@
 // so a project with such an import counts as restored only once a RestoreRecord holds it.
 // A project SDK's import is no such import.
 // A lock file names no targeting pack, so one for another framework than the SDK's own names not all.
+// Nor does the lock file of a project whose build files name a PackageDownload.
 // Nor does one that lacks a package the project references, or asks for another version of it.
 // Only MSBuild can tell the fit of some lock files, as with a version a property gives.
 // Such a lock file counts only for a project the record holds.
@@ -94,6 +95,8 @@
 // Its ConfiguredDependencies names what the projects need under the MSBuild properties a run's commands set.
 // The build configuration is one of those.
 // ErrOnlyHere marks a run no farm can restore, such as one with a floating version and no lock file.
+// A project with no lock file whose restore warned with NU1603 is another:
+// no package source holds the lowest version it asks for, and a restore without that version asks a source for it.
 // A run's uv.lock, package-lock.json or Cargo.lock is the one its tool takes in the directory of each command:
 // that of the uv, npm or cargo workspace the directory belongs to, also when a member keeps an old lock of its own.
 // For a directory of no workspace it is the nearest one there or above, up to the worktree's root.

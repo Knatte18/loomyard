@@ -17,6 +17,9 @@ import (
 // boltPullInterval is the shortest gap between two Bolt pulls of the probe.
 const boltPullInterval = 5 * time.Minute
 
+// BoltPullBound is how long a Bolt pull may take before it gives up, its waits for locks included.
+const BoltPullBound = 2 * time.Minute
+
 // pullBolt pulls Bolt on a probe tick once the pull interval has passed since the last pull.
 // The first probe tick pulls.
 // A failed pull is logged once per episode, and the owner read goes on over the local Bolt.

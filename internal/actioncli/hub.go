@@ -128,7 +128,7 @@ func hubRunner(prime *lymcwd.Location, slug, runID string) actionengine.Runner {
 			_, err := proc.HoldNamedJob(jobName(slug, runID))
 			return err
 		},
-		LandLock:  battencli.HubLock(battencli.LandLock(prime)),
+		LandLock:  battencli.HubLandLock(prime),
 		PrimeLock: battencli.HubLock(battencli.PrimeRunLock(prime)),
 		ParentLocks: &parentlock.Store{
 			Dir:     parentlock.Dir(fabriclayout.BoltDir(prime.HubPath)),

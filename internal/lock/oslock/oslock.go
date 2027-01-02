@@ -4,6 +4,7 @@
 //
 // An exclusive holder writes its holder record into the lock file and empties the file before it releases,
 // so a bounded wait that runs out can name the process that holds the lock.
+// The record says whether the lock is taken for one short step or for as long as the holder's work lasts.
 // A shared lock writes no record, since many processes hold it at once.
 // A holder is recorded on Linux only.
 package oslock
@@ -38,7 +39,19 @@ type Lock struct {
 	// Release empties that file.
 	// It is not the locked file when the path was replaced between the take and the open.
 	record *os.File
+	// holder is what record holds.
+	holder Holder
 }
+
+// Hold is how long a holder means to keep an exclusive lock.
+type Hold string
+
+const (
+	// HoldBrief is a lock taken for one short step, which every exclusive lock is until it is marked otherwise.
+	HoldBrief Hold = "brief"
+	// HoldLasting is a lock kept for as long as the holder's work lasts, such as a daemon's or a run's.
+	HoldLasting Hold = "lasting"
+)
 
 // Holder names the process that holds an exclusive lock, as the lock file records it.
 type Holder struct {
@@ -52,6 +65,9 @@ type Holder struct {
 	Command string `json:"command"`
 	// Since is when the holder took the lock.
 	Since time.Time `json:"since"`
+	// Hold is how long the holder means to keep the lock.
+	// It is empty in a record of an older build, which does not say.
+	Hold Hold `json:"hold,omitempty"`
 }
 
 // ReadHolder reads the holder record of the lock file at lockPath.
@@ -81,7 +97,7 @@ func AcquireWrite(lockPath string) (*Lock, error) {
 	if err := fl.Lock(); err != nil {
 		return nil, fmt.Errorf("acquire write lock: %w", err)
 	}
-	return &Lock{fl: fl, record: recordHolderAt(lockPath)}, nil
+	return recordedLock(fl, lockPath), nil
 }
 
 // AcquireWriteContext acquires an exclusive lock on the file at lockPath, blocking until available or until ctx ends.
@@ -127,7 +143,7 @@ func TryAcquireWrite(lockPath string) (*Lock, bool, error) {
 	if !locked {
 		return nil, false, nil
 	}
-	return &Lock{fl: fl, record: recordHolderAt(lockPath)}, true, nil
+	return recordedLock(fl, lockPath), true, nil
 }
 
 // AcquireWriteWithin acquires an exclusive lock on the file at lockPath, waiting at most wait for it.
@@ -150,7 +166,7 @@ func AcquireWriteWithin(lockPath string, wait time.Duration) (*Lock, bool, error
 	if err != nil {
 		return nil, false, fmt.Errorf("acquire write lock within %s: %w", wait, err)
 	}
-	return &Lock{fl: fl, record: recordHolderAt(lockPath)}, true, nil
+	return recordedLock(fl, lockPath), true, nil
 }
 
 // AcquireRead acquires a shared lock on the file at lockPath, blocking until available.
@@ -176,6 +192,18 @@ func TryAcquireRead(lockPath string) (*Lock, bool, error) {
 	return &Lock{fl: fl}, true, nil
 }
 
+// MarkLasting records that the holder keeps the lock for as long as its work lasts, and not for one short step.
+// Mark the lock of a daemon or a run, and any other whose holder may rightly keep it for many minutes.
+// A lock with no holder record stays without one.
+func (l *Lock) MarkLasting() {
+	if l.record == nil {
+		return
+	}
+	l.holder.Hold = HoldLasting
+	// A record that cannot be rewritten names no holder, which costs a reader the note and the holder nothing.
+	_ = writeHolder(l.record, l.holder)
+}
+
 // Release empties the holder record it wrote and gives up the lock, so that another holder can acquire it.
 // A record that cannot be emptied stays until the next exclusive holder overwrites it.
 func (l *Lock) Release() error {
@@ -190,34 +218,35 @@ func (l *Lock) Release() error {
 	return nil
 }
 
-// recordHolderAt writes this process's holder record into the held lock file at lockPath.
-// It returns the file opened for writing, through which the record can be cleared.
+// recordedLock returns the lock fl holds on the file at lockPath, with this process recorded in the file as its holder.
 // It creates no file, so a lock file removed since the take gets no record.
-// A record that cannot be written returns nil: the lock stays held, with no holder to name.
-func recordHolderAt(lockPath string) *os.File {
+// The lock stays held when its record cannot be written, with no holder to name.
+func recordedLock(fl *flock.Flock, lockPath string) *Lock {
 	file, err := openRecordFile(lockPath, os.O_WRONLY)
 	if err != nil {
-		return nil
+		return &Lock{fl: fl}
 	}
-	if err := writeHolder(file); err != nil {
-		_ = file.Close()
-		return nil
-	}
-	return file
-}
-
-// writeHolder replaces the content of the held lock file with this process's holder record.
-func writeHolder(file *os.File) error {
 	// Either fact is empty where it cannot be read.
 	namespace, _ := proc.PIDNamespace()
 	startTime, _ := proc.StartTime(os.Getpid())
-	content, err := json.Marshal(Holder{
+	holder := Holder{
 		PID:          os.Getpid(),
 		PIDNamespace: namespace,
 		StartTime:    startTime,
-		Command:      holderCommand(os.Args),
+		Command:      CommandLine(os.Args),
 		Since:        time.Now().UTC(),
-	})
+		Hold:         HoldBrief,
+	}
+	if err := writeHolder(file, holder); err != nil {
+		_ = file.Close()
+		return &Lock{fl: fl}
+	}
+	return &Lock{fl: fl, record: file, holder: holder}
+}
+
+// writeHolder replaces the content of the held lock file with holder.
+func writeHolder(file *os.File, holder Holder) error {
+	content, err := json.Marshal(holder)
 	if err != nil {
 		return err
 	}
@@ -228,9 +257,9 @@ func writeHolder(file *os.File) error {
 	return err
 }
 
-// holderCommand joins args into one line and makes each control character a space.
-// A line past the recorded command's limit in runes is cut there and marked with an ellipsis.
-func holderCommand(args []string) string {
+// CommandLine joins args into one line and makes each control character a space.
+// A long line is cut to the length a holder record bounds its command to, and marked with an ellipsis.
+func CommandLine(args []string) string {
 	line := []rune(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '

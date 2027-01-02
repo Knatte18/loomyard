@@ -82,11 +82,6 @@ type Profile struct {
 	Round *RoundContext
 }
 
-// rolePrefix returns base led by the profile's RolePrefix, or base alone when there is none.
-func (p *Profile) rolePrefix(base string) string {
-	return ledRole(p.RolePrefix, base)
-}
-
 // ledRole returns base led by lead, or base alone when lead is empty.
 func ledRole(lead, base string) string {
 	if lead == "" {

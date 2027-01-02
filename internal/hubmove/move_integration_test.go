@@ -3,6 +3,7 @@
 package hubmove_test
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -14,6 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/actionengine"
+	"github.com/Knatte18/loomyard/internal/battencli"
+	"github.com/Knatte18/loomyard/internal/battenshed"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -28,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -144,9 +150,10 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("locate the pair: %v", err)
 	}
-	outside, second, third := realTempDir(t), realTempDir(t), realTempDir(t)
+	outside, second, third, fourth := realTempDir(t), realTempDir(t), realTempDir(t), realTempDir(t)
 	name := filepath.Base(h.Path)
 	hubforge.RegisterTeardown(t, filepath.Join(third, name))
+	hubforge.RegisterTeardown(t, filepath.Join(fourth, name))
 	links := len(linksInto(t, h.Path, h.Path))
 	noServer := func(string, string) (bool, error) { return false, nil }
 	deps := hubmove.Deps{ServerAnswers: noServer, Steps: hubmove.Steps()}
@@ -176,12 +183,10 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 	if !report.Moved || report.To != moved {
 		t.Errorf("report = %+v; want the hub moved to %s", report, moved)
 	}
-	mended := map[string]int{"worktrees with their git links rewritten": 4, "links into the records made anew": links, "entries in this machine's list of hubs": 1}
-	maps.Copy(mended, storedKinds())
-	want := map[string]int{"folders of launch scripts deleted": 1}
-	for kind, count := range mended {
-		want[kind] = count
-	}
+	afterLinks := map[string]int{"entries in this machine's list of hubs": 1, "git links of the Bolt checkout rewritten": 1}
+	maps.Copy(afterLinks, storedKinds())
+	want := map[string]int{"worktrees with their git links rewritten": 3, "links into the records made anew": links, "folders of launch scripts deleted": 1}
+	maps.Copy(want, afterLinks)
 	requireChanged(t, report, want)
 	requireWhole(t, moved, h.Path, prime, links)
 	if _, err := os.Stat(scripts); !os.IsNotExist(err) {
@@ -218,13 +223,77 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 	if _, err := hubmove.Move(hubmove.Request{Hub: h.Path, NewParent: third, Cwd: outside}, deps); err == nil || !strings.Contains(err.Error(), "lym hub move "+moved+" "+third) {
 		t.Errorf("Move() with a folder the links do not name = %v; want a refusal naming the right call", err)
 	}
-	report, err = hubmove.Move(mendCall, deps)
+	requireUnfinishedRefused(t, mendCall, deps, byHand, prime)
+
+	// Back in the folder the Bolt link names, the record still names the folder the cut-off move mended the links to.
+	if err := os.Rename(byHand, moved); err != nil {
+		t.Fatalf("move the hub back by hand: %v", err)
+	}
+	back := "lym hub move " + byHand + " " + second
+	if err := orchcli.RefuseMovedHub(moved); err == nil || !strings.Contains(err.Error(), back) {
+		t.Fatalf("RefuseMovedHub() of a hub moved back = %v; want a refusal naming %s", err, back)
+	}
+	// The links step of the call that mends it makes every link name this folder, so the links no longer tell.
+	linksOnly := hubmove.Deps{ServerAnswers: noServer, Steps: deps.Steps[:1]}
+	if _, err := hubmove.Move(hubmove.Request{Hub: byHand, NewParent: second, Cwd: outside}, linksOnly); err != nil {
+		t.Fatalf("Move() of a hub moved back, cut off after the links = %v; want the links mended", err)
+	}
+	if err := orchcli.RefuseMovedHub(moved); err == nil || !strings.Contains(err.Error(), back) {
+		t.Fatalf("RefuseMovedHub() after the links of a hub moved back = %v; want a refusal naming %s", err, back)
+	}
+	// In a further folder, the call mends what names either folder the hub left.
+	onward := filepath.Join(fourth, name)
+	if err := os.Rename(moved, onward); err != nil {
+		t.Fatalf("move the hub on by hand: %v", err)
+	}
+	report, err = hubmove.Move(hubmove.Request{Hub: moved, NewParent: fourth, Cwd: outside}, deps)
 	if err != nil || report.Moved {
 		t.Fatalf("Move() of a hub moved by hand = %+v, %v; want it mended where it stands", report, err)
 	}
-	requireChanged(t, report, mended)
-	requireWhole(t, byHand, moved, prime, links)
-	requireStoredState(t, byHand, moved, prime)
+	maps.Copy(afterLinks, map[string]int{"worktrees with their git links rewritten": 3, "links into the records made anew": links})
+	requireChanged(t, report, afterLinks)
+	requireWhole(t, onward, moved, prime, links)
+	requireStoredState(t, onward, moved, prime)
+}
+
+// requireUnfinishedRefused leaves the mending of the hub at hub by mendCall unfinished, in three ways.
+// The first call is cut off, and the second has a step that fails.
+// The third cannot mend a link of the hub, whose prime worktree is called prime.
+// It fails the test unless lym then refuses the hub, and its move to another place, naming mendCall.
+func requireUnfinishedRefused(t *testing.T, mendCall hubmove.Request, deps hubmove.Deps, hub, prime string) {
+	t.Helper()
+	steps := hubmove.Steps()
+	failing := hubmove.Step{Name: "a failing step", Mend: func(hubmove.MovedHub) (hubmove.Outcome, error) {
+		return hubmove.Outcome{}, errors.New("the disk is full")
+	}}
+	onward := hubmove.Request{Hub: hub, NewParent: realTempDir(t), Cwd: mendCall.Cwd}
+	want := "lym hub move " + mendCall.Hub + " " + mendCall.NewParent
+	for _, partial := range [][]hubmove.Step{steps[:1], {steps[0], failing, steps[len(steps)-1]}} {
+		if _, err := hubmove.Move(mendCall, hubmove.Deps{ServerAnswers: deps.ServerAnswers, Steps: partial}); err != nil {
+			t.Fatalf("Move() with %d steps = %v; want the links mended", len(partial), err)
+		}
+		if err := orchcli.RefuseMovedHub(hub); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("RefuseMovedHub() after %d steps = %v; want a refusal naming %s", len(partial), err, want)
+		}
+		if _, err := hubmove.Move(onward, deps); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("Move() to another place after %d steps = %v; want a refusal naming %s", len(partial), err, want)
+		}
+	}
+
+	// A folder whose git link names a worktree that no repository lists is a link the first step cannot mend.
+	stray := filepath.Join(hub, "stray")
+	filekit.Write(t, filepath.Join(stray, ".git"), "gitdir: "+filepath.Join(mendCall.Hub, prime, ".git", "worktrees", "stray")+"\n")
+	report, err := hubmove.Move(mendCall, hubmove.Deps{ServerAnswers: deps.ServerAnswers, Steps: []hubmove.Step{steps[0], steps[len(steps)-1]}})
+	boltStep := steps[len(steps)-1].Name
+	if err != nil || !slices.ContainsFunc(report.Left, func(left hubmove.Unmended) bool { return left.What == boltStep }) {
+		t.Fatalf("Move() with an unmendable link = %+v, %v; want %s named as left", report, err, boltStep)
+	}
+	if err := orchcli.RefuseMovedHub(hub); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("RefuseMovedHub() after a link was left = %v; want a refusal naming %s", err, want)
+	}
+	if err := os.RemoveAll(stray); err != nil {
+		t.Fatalf("remove the stray folder: %v", err)
+	}
 }
 
 // openRecords opens this machine's list of hubs.
@@ -239,6 +308,54 @@ func openRecords(t *testing.T) hubregistry.Records {
 		t.Fatalf("open the list of hubs: %v", err)
 	}
 	return records
+}
+
+// holdLandLockByAction runs the action ship of the hub h until its runner holds the land lock.
+// The runner keeps the lock until the test ends.
+func holdLandLockByAction(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+	board := filepath.Join(h.BoardDir(), boardengine.BoardFileRel())
+	standing, readErr := os.ReadFile(board)
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+		t.Fatalf("read the board: %v", readErr)
+	}
+	t.Cleanup(func() {
+		err := os.Remove(board)
+		if readErr == nil {
+			err = os.WriteFile(board, standing, 0o644)
+		}
+		if err != nil {
+			t.Errorf("restore the board: %v", err)
+		}
+	})
+	boardkit.WriteBoard(t, h.BoardDir(),
+		`{"id":1,"handle":"A1","slug":"ship","title":"Ship","kind":"action","labels":[],"issues":[],"script":"deploy","status":"running","action_run":"run","released":"2026-12-01T00:00:00Z"}`)
+
+	holds, end, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	runner := actionengine.Runner{
+		Run:      actionengine.RunOf(fabriclayout.ActionRunsDir(h.Path), "ship", "run"),
+		Waits:    battenshed.PrimeWaits{Slug: "ship", Now: time.Now},
+		HoldJob:  func() error { return nil },
+		LandLock: battencli.HubLock(battencli.LandLock(h.Location)),
+		// The runner reads the branch right after it took the land lock.
+		Branch: func() (string, error) {
+			close(holds)
+			<-end
+			return "", errors.New("the test ends the run")
+		},
+	}
+	go func() { ended <- runner.Execute(t.Context()) }()
+	select {
+	case <-holds:
+	case err := <-ended:
+		t.Fatalf("Execute() = %v before the land lock was held", err)
+	}
+	t.Cleanup(func() {
+		close(end)
+		if err := <-ended; err != nil {
+			t.Errorf("Execute() = %v; want the run's end recorded", err)
+		}
+	})
 }
 
 // refusals tries every refusal on the hub h, and fails the test unless each leaves the hub as it was.
@@ -326,6 +443,8 @@ func refusals(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location, outside, new
 		{name: "TheFarmListenerRuns", prepare: farmListener, req: stands, want: fmt.Sprintf("the gate farm's listener (%s, held by pid %d ", listenerLock, os.Getpid())},
 		{name: "APusherRuns", prepare: hold(filepath.Join(hubScratch, "pusher", "board.lock")), req: stands, want: "a pusher"},
 		{name: "AGateRuns", prepare: hold(filepath.Join(gateslot.Dir(h.BoardDir()), "slot-1.lock")), req: stands, want: "a gate run"},
+		{name: "AnActionRuns", prepare: func(t *testing.T) { holdLandLockByAction(t, h) }, req: stands, want: "run `lym action stop ship`"},
+		{name: "ALandingRuns", prepare: hold(filepath.Join(primeScratch, "shed", "land.lock")), req: stands, want: "a landing of"},
 		{name: "ARunOfAPairRuns", prepare: func(t *testing.T) { run("done")(t); hold(filepath.Join(runDir, "run.lock"))(t) }, req: stands, want: "the run task of task"},
 		{name: "TheTmuxServerAnswers", req: stands, answers: true, want: "tmux server " + reedengine.ServerName(h.Path)},
 		{name: "ARunIsPaused", prepare: run("paused"), req: stands, want: "unfinished runs: task in task"},

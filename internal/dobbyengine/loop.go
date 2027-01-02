@@ -140,6 +140,7 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 		}
 		return ErrDobbyRunning
 	}
+	held.MarkLasting()
 	d.held = held
 
 	if d.deps.Locked != nil {
@@ -399,6 +400,8 @@ type daemon struct {
 	loginKeepFailures  logger.Episode
 	lastFarmThreadRead time.Time
 	farmThreadFailures logger.Episode
+	// heldLockFailures is the failure episode of the watch of the hub's held locks.
+	heldLockFailures logger.Episode
 	// lastReportRemoval is when the old agent reports were last removed, and reportRemovalFailures guards that step.
 	lastReportRemoval     time.Time
 	reportRemovalFailures logger.Episode
@@ -644,6 +647,8 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// Read ahead of the steps below, since one that takes a lock of the hub may wait for as long as the lock is held.
+	stepFailed(&d.heldLockFailures, d.geom.WorktreeName, "watch the hub's held locks", d.watchHeldLocks(ctx, now))
 	// An adopt hold hands nothing over, so the catch-up waits for it to lift.
 	catchingUp := !d.adoptHolds && d.catchUp(ctx, now)
 	moving := d.standingMove()

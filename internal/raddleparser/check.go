@@ -142,9 +142,11 @@ type BoardContext struct {
 	LabelVocabulary []string
 	// Profiles maps each part recipe to the profiles of `profiles.yaml` that hold a block for it.
 	Profiles map[string][]string
-	// SketchProfile is the profile every part takes, since the Sketch's Discussion already reviewed its design.
+	// SketchProfile is the profile a part of either recipe may take.
 	SketchProfile string
-	// BoundaryProfile is the one an arras part takes instead when its change crosses a trust or process boundary.
+	// SmallChangeProfile is the one a darn part may take instead.
+	SmallChangeProfile string
+	// BoundaryProfile is the one an arras part may take instead when its cost_line names a boundary its change crosses.
 	BoundaryProfile string
 	// Filing is true at the run that files an approved proposal.
 	// A filing run skips the edge checks, the cost-line sum and run count checks and the parts bound check.
@@ -677,31 +679,31 @@ func (c *checker) vocabulary() []Finding {
 
 // sketchProfiles reports a part whose profile a split of a Sketch does not allow,
 // and an arras part whose cost_line gives no reason it cannot run as chained darns.
-// Every part takes the board's SketchProfile.
-// An arras part may take its BoundaryProfile instead when its cost_line names the boundary its change crosses.
+// Every part may take the board's SketchProfile, and a darn part its SmallChangeProfile.
+// An arras part may take its BoundaryProfile when its cost_line names the boundary its change crosses.
 // A part whose recipe is neither arras nor darn is not reported.
 // A filing run reports nothing, since the approval already weighed the profiles and the reasons.
 func (c *checker) sketchProfiles() []Finding {
 	if c.board.Filing {
 		return nil
 	}
-	sketch, boundary := c.board.SketchProfile, c.board.BoundaryProfile
+	sketch := c.board.SketchProfile
 	var findings []Finding
 	for _, part := range c.proposal.Parts {
 		arras := part.Recipe == RecipeArras
 		if !arras && part.Recipe != RecipeDarn {
 			continue
 		}
+		other := c.board.SmallChangeProfile
+		if arras {
+			other = c.board.BoundaryProfile
+		}
 		switch {
 		case part.Profile == sketch:
-		case arras && part.Profile == boundary:
-			if !boundaryPattern.MatchString(part.CostLine) {
-				findings = append(findings, Finding{Check: CheckProfileBoundaryUnnamed, Part: part.Slug, Detail: fmt.Sprintf("the arras part takes the %s profile, and its cost_line names no trust or process boundary its change crosses; way forward: name it in the cost_line as \"crosses the <name> boundary\", such as the release or farm boundary, or set the part's profile to %s, then run lym loom raddle-propose again", boundary, sketch)})
-			}
-		case arras:
-			findings = append(findings, Finding{Check: CheckProfileNotAllowed, Part: part.Slug, Detail: fmt.Sprintf("profile %q is neither %s nor %s; a part filed from a Sketch takes %s, since the Sketch's Discussion already reviewed its design, and an arras part takes %s only when its change crosses a trust or process boundary; way forward: set the part's profile to %s, then run lym loom raddle-propose again", part.Profile, sketch, boundary, sketch, boundary, sketch)})
-		default:
-			findings = append(findings, Finding{Check: CheckProfileNotAllowed, Part: part.Slug, Detail: fmt.Sprintf("profile %q is not %s; a darn part filed from a Sketch takes %s, since the Sketch's Discussion already reviewed its design; way forward: set the part's profile to %s, then run lym loom raddle-propose again", part.Profile, sketch, sketch, sketch)})
+		case part.Profile != other:
+			findings = append(findings, Finding{Check: CheckProfileNotAllowed, Part: part.Slug, Detail: fmt.Sprintf("profile %q is neither %s nor %s, the profiles a part of recipe %s may take; way forward: set the part's profile to the one of the two that fits by the section Profiles of \"lym board entry-types\", then run lym loom raddle-propose again", part.Profile, sketch, other, part.Recipe)})
+		case arras && !boundaryPattern.MatchString(part.CostLine):
+			findings = append(findings, Finding{Check: CheckProfileBoundaryUnnamed, Part: part.Slug, Detail: fmt.Sprintf("the arras part takes the %s profile, and its cost_line names no trust or process boundary its change crosses; way forward: name it in the cost_line as \"crosses the <name> boundary\", such as the release or farm boundary, or set the part's profile to %s, then run lym loom raddle-propose again", other, sketch)})
 		}
 		if arras && !arrasReasonPattern.MatchString(part.CostLine) {
 			findings = append(findings, Finding{Check: CheckArrasUnreasoned, Part: part.Slug, Detail: "the arras part's cost_line gives no reason it cannot be cut into at most four chained darn parts; way forward: state the reason in the cost_line as \"not four darns: <why>\", or cut the part into chained darn parts, then run lym loom raddle-propose again"})

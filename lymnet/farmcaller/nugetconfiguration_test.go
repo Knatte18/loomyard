@@ -34,6 +34,8 @@ func TestRestoreOptionsReadsThePropertiesOfEveryDotnetCommand(t *testing.T) {
 		{"ACommandInASubstitutionIsRead", "echo $(cd x; dotnet test -c Release)", nil, release},
 		{"AQuotedListStaysWhole", `dotnet test '-p:TargetFrameworks="net8.0;net10.0"'`, nil, quotedList},
 		{"AnEscapedQuoteEndsNoQuotation", `dotnet test "-p:TargetFrameworks=\"net8.0;net10.0\""`, nil, quotedList},
+		{"AnEscapedBarEndsNoCommand", `dotnet test --filter A\|B -c Release`, nil, release},
+		{"AContinuationTiedToAWordHidesNoOption", `dotnet test App.sln\ -c Release`, nil, release},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

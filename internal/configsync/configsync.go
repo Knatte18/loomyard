@@ -463,6 +463,7 @@ func primeConfig(primeBaseDir, module string) []byte {
 // Without a base, a unit the file lacks is added,
 // and a unit it holds otherwise than the template is kept and reported under Differs.
 // A module with run-settings blocks first has the old keys of its present file's and template base's blocks moved.
+// Such a module also keeps a block the template has dropped, when the file's defaults entry names it.
 // The file is written only when the move or the merge rewrote it.
 // An absent seed-only file is seeded from the prime's copy when one exists, and from the template otherwise.
 // Apply also writes the template base when it is absent or stale, and reports WroteTemplateBase.

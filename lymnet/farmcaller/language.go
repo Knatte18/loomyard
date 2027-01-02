@@ -476,7 +476,7 @@ func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCom
 }
 
 // localCause implements hubDependencies: a project outside the worktree keeps a run here.
-// So does a project whose restore took a floating version with no lock file.
+// So does a project with no lock file whose restore took a version that only a package source tells.
 // A package this machine lacks shows only once the farm asks for it.
 func (nugetLockDependencies) localCause(root string, commands []RunCommand, _ ToolchainReader) string {
 	if err := checkProjects(root, commands); err != nil {

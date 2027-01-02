@@ -1,4 +1,4 @@
-// movedhub.go refuses to start anything in a hub whose folder was moved or copied without its links.
+// movedhub.go refuses to start anything in a hub that was moved or copied by hand, or whose move did not finish.
 
 package orchcli
 
@@ -11,7 +11,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
-// RefuseMovedHubAbove returns the refusal of the nearest hub at or above dir when its folder was moved or copied by hand.
+// RefuseMovedHubAbove returns the refusal of the nearest hub at or above dir.
+// A hub is refused when its folder was moved or copied by hand, or when its move did not finish.
 // It returns nil for any other hub, and for a dir in no hub.
 func RefuseMovedHubAbove(dir string) error {
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
@@ -29,9 +30,11 @@ func RefuseMovedHubAbove(dir string) error {
 	}
 }
 
-// RefuseMovedHub returns nil when the git link of the hub's Bolt checkout names this hub.
-// A link that names another folder means that the hub at hubPath was moved or copied by hand.
-// Git run here would then act on that folder or fail.
+// RefuseMovedHub returns nil when the git link of the hub's Bolt checkout names this hub,
+// and the hub holds no record of an unfinished move from another folder.
+// A link that names another folder means that the hub at hubPath was moved or copied by hand,
+// or that its move did not finish, and such a record means the latter.
+// Git run here may then act on that folder or fail, and stored paths may still name it.
 // The refusal then names the call that mends the hub.
 func RefuseMovedHub(hubPath string) error {
 	bolt := fabriclayout.BoltDir(hubPath)
@@ -40,16 +43,23 @@ func RefuseMovedHub(hubPath string) error {
 		return fmt.Errorf("the git link of %s does not read, so it is unknown whether the hub was moved: %w; "+
 			"way forward: restore the file %s, then run the command again", bolt, err, filepath.Join(bolt, ".git"))
 	}
-	if gitDir == "" {
-		return nil
+	var former, refusal string
+	if gitDir != "" {
+		// The git dir is `<hub>/<records>/.git/worktrees/<id>`.
+		former = filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(gitDir))))
+		refusal = fmt.Sprintf("the hub %s still has its git links in the folder %s", hubPath, former)
+	} else {
+		recorded, err := FoldersOfUnfinishedMove(hubPath)
+		if err != nil || len(recorded) == 0 {
+			return err
+		}
+		former = recorded[0]
+		refusal = fmt.Sprintf("the hub %s has an unfinished move from the folder %s", hubPath, former)
 	}
-	// The git dir is `<hub>/<records>/.git/worktrees/<id>`.
-	former := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(gitDir))))
 	parent, name := filepath.Split(filepath.Clean(hubPath))
 	parent = filepath.Clean(parent)
 	mend := fmt.Sprintf("run `lym hub move %s %s` from outside the hub",
 		fabriclayout.CommandPath(former), fabriclayout.CommandPath(parent))
-	refusal := fmt.Sprintf("the hub %s still has its git links in the folder %s", hubPath, former)
 
 	// keep are the steps that keep the hub at hubPath, whose folder takes the former name before it is mended.
 	keep := mend
@@ -69,5 +79,5 @@ func RefuseMovedHub(hubPath string) error {
 	if formerName != name {
 		return fmt.Errorf("%s, and a hub keeps its folder name; way forward: %s", refusal, keep)
 	}
-	return fmt.Errorf("%s, so it was moved by hand; way forward: %s", refusal, keep)
+	return fmt.Errorf("%s, so it was moved by hand or its move did not finish; way forward: %s", refusal, keep)
 }

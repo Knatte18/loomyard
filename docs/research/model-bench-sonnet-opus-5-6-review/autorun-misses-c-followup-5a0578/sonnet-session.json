@@ -1,0 +1,84 @@
+{
+  "session_id": "049afac4-dc3c-4366-88f0-b5418d6e0404",
+  "row": "Code-Burler-Review",
+  "role": "code-burler-review",
+  "model": "claude-sonnet-5-6",
+  "engine": "claude",
+  "input_tokens": 72,
+  "cache_write_tokens": 386043,
+  "cache_read_tokens": 2446041,
+  "output_tokens": 82415,
+  "cost_usd": 1.20697209,
+  "started": "2027-01-02T07:25:47Z",
+  "ended": "2027-01-02T07:32:17Z",
+  "models": [
+    {
+      "model": "claude-haiku-5-5",
+      "input_tokens": 16,
+      "cache_write_tokens": 231480,
+      "cache_read_tokens": 313001,
+      "output_tokens": 35976,
+      "cost_usd": 0.14275859
+    },
+    {
+      "model": "claude-sonnet-5-6",
+      "input_tokens": 56,
+      "cache_write_tokens": 154563,
+      "cache_read_tokens": 2133040,
+      "output_tokens": 46439,
+      "cost_usd": 1.0642135000000001
+    }
+  ],
+  "forks": [
+    {
+      "id": "agent-a39b27752ee298630.jsonl",
+      "role": "code-burler-review-fork",
+      "model": "claude-sonnet-5-6",
+      "input_tokens": 4,
+      "cache_write_tokens": 2615,
+      "cache_read_tokens": 116591,
+      "output_tokens": 4847,
+      "cost_usd": 0.0666746
+    },
+    {
+      "id": "agent-a5c45e2980b7c6029.jsonl",
+      "role": "code-burler-review-fork",
+      "model": "claude-sonnet-5-6",
+      "input_tokens": 4,
+      "cache_write_tokens": 2400,
+      "cache_read_tokens": 116591,
+      "output_tokens": 7823,
+      "cost_usd": 0.0958971
+    },
+    {
+      "id": "agent-a6c4fcf98510b6650.jsonl",
+      "role": "code-burler-review-subagent",
+      "model": "claude-haiku-5-5",
+      "input_tokens": 10,
+      "cache_write_tokens": 122016,
+      "cache_read_tokens": 214973,
+      "output_tokens": 16539,
+      "cost_usd": 0.08052261
+    },
+    {
+      "id": "agent-aadb46cf2f78b2ede.jsonl",
+      "role": "code-burler-review-fork",
+      "model": "claude-sonnet-5-6",
+      "input_tokens": 4,
+      "cache_write_tokens": 2767,
+      "cache_read_tokens": 116591,
+      "output_tokens": 3810,
+      "cost_usd": 0.0566846
+    },
+    {
+      "id": "agent-ab0ba753fd4cbe86a.jsonl",
+      "role": "code-burler-review-subagent",
+      "model": "claude-haiku-5-5",
+      "input_tokens": 6,
+      "cache_write_tokens": 109464,
+      "cache_read_tokens": 98028,
+      "output_tokens": 19437,
+      "cost_usd": 0.062235979999999996
+    }
+  ]
+}

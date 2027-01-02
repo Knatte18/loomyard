@@ -116,6 +116,10 @@ const ActionRunsDirName = "action"
 // It holds which reads failed and whether the board files still owe a render.
 const ForeignWaitsFileName = "foreign-waits.json"
 
+// UnfinishedMoveFileName is the record, under the hub's board-level `.lym`, of a move of the hub that has not ended.
+// It holds the folders the hub stood in.
+const UnfinishedMoveFileName = "unfinished-move.json"
+
 // RewriteFormatLockName is the lock file, under the hub's board-level `.lym`, that formatting a rewritten block holds.
 const RewriteFormatLockName = "rewrite-format.lock"
 

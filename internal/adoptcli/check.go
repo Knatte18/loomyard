@@ -169,6 +169,7 @@ func runCheck(ctx context.Context, deps checkDeps) (CheckRecord, bool, error) {
 	if !acquired {
 		return CheckRecord{}, false, nil
 	}
+	held.MarkLasting()
 	defer func() { _ = held.Release() }()
 
 	recordPath := filepath.Join(deps.Dir, checkRecordName)

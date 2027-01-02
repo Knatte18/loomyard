@@ -46,16 +46,65 @@ type movedHub struct {
 	mend   HubMend
 }
 
-// MendMovedHub makes every link in the hub at hub that still names a folder in former name the hub's present folder.
-// former holds each spelling of the folder the hub left.
+// MendMovedHub makes the links in the hub at hub that still name a folder in former name the hub's present folder.
+// It leaves the git link of the Bolt checkout as it is.
+// former holds each spelling of each folder the hub left.
 // Every path is absolute, and hub is spelled with its symlinks resolved.
 // A missing junction of a warp worktree is made too.
 // Any other link that names no folder in former is left as it is, so a call on a whole hub changes nothing.
-// It returns an error only when the hub's folder cannot be read; a link it cannot mend is named in the result.
+// A link it cannot mend is named in the result.
 func MendMovedHub(former []string, hub string) (HubMend, error) {
+	m, children, err := openMovedHub(former, hub)
+	if err != nil {
+		return HubMend{}, err
+	}
+	// Making a warp link anew writes git's exclude file, which needs the worktree's git link whole.
+	pending, unlisted := m.mendGitLinks(children)
+	// An unlisted worktree gets its way forward before a warp mend of it fails.
+	m.leaveUnlisted(children, unlisted, pending)
+	for _, name := range children {
+		if err := m.mendWarpLinks(name); err != nil {
+			m.leave(filepath.Join(hub, name), err, mendAgain)
+		}
+	}
+	return m.mend, nil
+}
+
+// MendMovedBolt makes the git link of the Bolt checkout name the hub's present folder, and reports whether it changed.
+// While that link names a folder in former, the hub at hub counts as not mended,
+// so the caller must first have mended everything else that names such a folder.
+// former holds each spelling of each folder the hub left.
+// Every path is absolute, and hub is spelled with its symlinks resolved.
+// A Bolt checkout that no repository of the hub lists is left as it is.
+func MendMovedBolt(former []string, hub string) (bool, error) {
+	m, children, err := openMovedHub(former, hub)
+	if err != nil {
+		return false, err
+	}
+	bolt := fabriclayout.BoltDir(hub)
+	var unlisted []error
+	for _, store := range m.stores(children) {
+		stale, err := m.staleWorktrees(store)
+		if err != nil {
+			unlisted = append(unlisted, fmt.Errorf("list the worktrees of %s: %w", store, err))
+			continue
+		}
+		if slices.Contains(stale, bolt) {
+			err := m.reader.repo(store).RepairWorktree(bolt)
+			return err == nil, err
+		}
+	}
+	if _, stale := m.formerGitDir(bolt); stale {
+		return false, errors.Join(unlisted...)
+	}
+	return false, nil
+}
+
+// openMovedHub returns the mending of the hub at hub, which left the folders in former, and the names of its folders.
+func openMovedHub(former []string, hub string) (*movedHub, []string, error) {
 	entries, err := os.ReadDir(hub)
 	if err != nil {
-		return HubMend{}, fmt.Errorf("read the moved hub: %w", err)
+		return nil, nil, fmt.Errorf("read the moved hub: %w", err)
 	}
 	var children []string
 	for _, entry := range entries {
@@ -63,26 +112,19 @@ func MendMovedHub(former []string, hub string) (HubMend, error) {
 			children = append(children, entry.Name())
 		}
 	}
-	m := &movedHub{former: former, path: hub, reader: newSnapshotReader()}
-	// Making a warp link anew writes git's exclude file, which needs the worktree's git link whole.
-	// The Bolt checkout's git link is mended after every other link, since it alone tells whether the hub moved:
-	// a mend that is cut off then still reads as one to do.
-	boltStore, unlisted := m.mendGitLinks(children)
-	// An unlisted worktree gets its way forward before a warp mend of it fails.
-	pending := ""
-	if boltStore != "" {
-		pending = fabriclayout.BoltDir(hub)
-	}
-	m.leaveUnlisted(children, unlisted, pending)
+	return &movedHub{former: former, path: hub, reader: newSnapshotReader()}, children, nil
+}
+
+// stores returns the path of each of children that holds a repository of its own.
+func (m *movedHub) stores(children []string) []string {
+	var stores []string
 	for _, name := range children {
-		if err := m.mendWarpLinks(name); err != nil {
-			m.leave(filepath.Join(hub, name), err, mendAgain)
+		store := filepath.Join(m.path, name)
+		if info, err := os.Stat(filepath.Join(store, ".git")); err == nil && info.IsDir() {
+			stores = append(stores, store)
 		}
 	}
-	if boltStore != "" {
-		m.repairWorktree(boltStore, pending)
-	}
-	return m.mend, nil
+	return stores
 }
 
 // leave records that the link of path could not be mended.
@@ -102,15 +144,11 @@ func (m *movedHub) present(path string) (string, bool) {
 }
 
 // mendGitLinks repairs each linked worktree but the Bolt checkout of the repositories among children.
-// It returns the repository whose Bolt checkout is still to be repaired, "" for none,
+// It returns the Bolt checkout when that is still to be repaired, "" when not,
 // and the repositories whose worktrees could not be listed.
-func (m *movedHub) mendGitLinks(children []string) (boltStore string, unlisted []string) {
+func (m *movedHub) mendGitLinks(children []string) (pending string, unlisted []string) {
 	bolt := fabriclayout.BoltDir(m.path)
-	for _, name := range children {
-		store := filepath.Join(m.path, name)
-		if info, err := os.Stat(filepath.Join(store, ".git")); err != nil || !info.IsDir() {
-			continue
-		}
+	for _, store := range m.stores(children) {
 		stale, err := m.staleWorktrees(store)
 		if err != nil {
 			m.leave(store, err, mendAgain)
@@ -119,13 +157,13 @@ func (m *movedHub) mendGitLinks(children []string) (boltStore string, unlisted [
 		}
 		for _, worktree := range stale {
 			if worktree == bolt {
-				boltStore = store
+				pending = bolt
 				continue
 			}
 			m.repairWorktree(store, worktree)
 		}
 	}
-	return boltStore, unlisted
+	return pending, unlisted
 }
 
 // leaveUnlisted records each child that no repository lists although its git link names the folder the hub left.

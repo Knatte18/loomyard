@@ -106,6 +106,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+	held.MarkLasting()
 	defer func() { _ = held.Release() }()
 
 	srv := &daemon{opts: opts, done: make(chan struct{})}

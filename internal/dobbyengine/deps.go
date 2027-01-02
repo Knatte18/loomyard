@@ -39,6 +39,7 @@ type Deps struct {
 	// It is asked only on a probe tick that reads the beam owned by another machine; a nil UnderAdopt covers nothing.
 	UnderAdopt func() bool
 	// PullBolt pulls the hub's Bolt from origin, so an idle machine learns a new owner; a nil PullBolt pulls nothing.
+	// It must give up within a bound, since the loop waits for it.
 	PullBolt func() error
 	// ArchiveOwner archives every local tip under this dobby's worktree that origin lacks, for the machine that owns it now:
 	// the code and records tips of the worktree's own pair and of each run whose parent it is.
@@ -314,6 +315,8 @@ type Deps struct {
 	Logins LoginDeps
 	// FarmThreads reads the farms' gate runs, set on the prime's dobby alone; an empty FarmThreads.RunLogDir watches none.
 	FarmThreads FarmThreadDeps
+	// LockDir is the directory whose held locks are watched, set on the prime's dobby alone; empty watches none.
+	LockDir string
 	// BoltSquash squashes the board branch's history daily behind the hub's squash switch.
 	// It is set on the prime's dobby alone.
 	// A nil BoltSquash.Squash runs no job.

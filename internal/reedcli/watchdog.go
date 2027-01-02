@@ -788,6 +788,7 @@ Example:
 				logger.Debug("reed: watchdog lock already held, exiting", "hub", hubPath, "lock", lockPath)
 				return nil
 			}
+			fl.MarkLasting()
 			defer fl.Release()
 
 			timing := watchdogDefaultTiming()

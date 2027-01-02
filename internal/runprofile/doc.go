@@ -23,12 +23,14 @@
 // Those settings are read from the profile each time a loom run needs them.
 // A task naming no profile, whose recipe has no default, runs on the hub's own config.
 //
+// When to choose each profile is the rule set `lym board entry-types` prints; this doc says what each one sets.
+//
 // The template's starting profiles are a ladder of review rounds per perch, `speed`, `light`, `solid` and `wide`.
 // Each perch's hard cap is its rounds plus one.
 // The Code-Review perch's rounds climb the ladder in a `darn` or `sampler` block, which sets no other review perch.
 // That perch keeps one round in every `tapestry` and `arras` block, where the plan perch gives `solid` more review.
 // The `darn` block of `speed` sets a Sonnet writer, and the ladder's other `darn` blocks set none.
-// `docs` is a darn-only profile for documentation changes and config value edits that write no report.
+// `docs` is a darn-only profile with a Sonnet writer that writes no report.
 // `research` is a darn-only profile for studies, benches and spikes:
 // an Opus writer commits the study's report under `docs/research`.
 // `groundwork` is a darn-only profile for a study of whether something can and should be built.
@@ -45,8 +47,10 @@
 // No starting profile or default covers the `pawl` recipe.
 // It is a beam's run, whose rows hold no review perch a block could tune.
 // A pawl run naming no profile runs on the hub's own config.
-// Each profile holding a `tapestry` block also holds an `arras` block.
-// The two hold the same settings, except that the arras block holds no `motif` module and no `loom.discussion`.
+// `tapestry` and `arras` are for large work that needs a plan, so `speed` holds a block for neither.
+// `wide` holds no `arras` block, since its plan and code reviews would be those of `solid`.
+// In `light` and in `solid`, the `tapestry` and the `arras` block hold the same settings.
+// The exception is that the arras block holds no `motif` module and no `loom.discussion`.
 // The reason is that an arras run holds tapestry's rows after Discussion.
 // A round count of 0 turns a perch off: it then settles approved with no review round.
 // A darn run has no Discussion or Plan review,
@@ -59,6 +63,7 @@
 // Beside a present file, `profiles.template-base` on Bolt holds the template the file last carried in.
 // On each reconcile a key the file holds as that base does takes the template's new value, gained, changed or dropped.
 // A key the operator set, added or removed is kept, and reported under `differs` when the template holds it otherwise.
+// A profile's block that `defaults` names is kept too when the template drops it.
 // A file with no base yet gains each template key it lacks and keeps every value it holds.
 // It reports under `differs` a value the template holds otherwise.
 // Each profile, like `defaults`, is one whole entry,

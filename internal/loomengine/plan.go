@@ -26,8 +26,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/twilldirective"
 )
 
-// planRole is the agent-name role this module's Plan-Write spawn carries.
-const planRole = "plan"
+// PlanRole is the agent-name role of the Plan-Write session.
+const PlanRole = "plan"
 
 // planStencil is the stencil that opens the Plan-Write lead seat.
 const planStencil = "loom-template-plan"
@@ -128,7 +128,7 @@ func PlanTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDir, spe
 
 	overviewPath := lead.Outputs[0]
 	return seatengine.Table{
-		RolePrefix: planRole,
+		RolePrefix: PlanRole,
 		Segment:    segmentcolor.Plan,
 		Timeout:    time.Duration(cfg.Plan.TimeoutMin) * time.Minute,
 		Values: map[string]string{

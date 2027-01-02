@@ -24,6 +24,11 @@ import (
 // fixRolePrefix is the role prefix of the fix half's one seat.
 const fixRolePrefix = "burler-fix"
 
+// FixChairRole returns the strand role the fix half's chair runs under for a profile whose RolePrefix is rolePrefix.
+func FixChairRole(rolePrefix string) string {
+	return ledRole(rolePrefix, fixRolePrefix)
+}
+
 // skippedFixerReport is the fixer report written when the fix half is skipped.
 // It applies when the review held no findings and the round's gates passed.
 var skippedFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" +
@@ -107,7 +112,7 @@ func (p *Profile) fixTable(opts RunOpts, values map[string]string, skills []stri
 	}
 	fixGate = append(fixGate, FixerReportGateEntry(p.FixerReportPath, p.ReviewPath, opts.DecisionsRouted))
 	return seatengine.Table{
-		RolePrefix: p.rolePrefix(fixRolePrefix),
+		RolePrefix: FixChairRole(p.RolePrefix),
 		Segment:    p.segment(),
 		Gate:       fixGate,
 		Round:      opts.Round,

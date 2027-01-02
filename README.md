@@ -28,6 +28,21 @@ The runs can send their tests to the gate farm, other machines of yours.
 A task lands on main, your project, once its tests pass and any review is done.
 You choose whether it goes through a pull request, which you comment on and approve, or straight in.](docs/architecture/figures/the-whole.svg)
 
+## Start
+
+- It runs on Linux only.
+- There is no release: you build `lym` from a checkout.
+- A task uses several times what one plain Claude Code session does, as [a study](docs/research/one-shot-comparison.md) measured.
+
+You need Claude Code, Go, a C toolchain, git and tmux.
+
+1. Follow [Getting started](docs/guides/getting-started.md) to build `lym` and set it up for your project.
+   You then have a new folder, the hub, with a checkout of your project in it.
+2. Run `lym s` in that checkout, `<hub>/<project>`. The orch starts in your terminal.
+3. Ask the orch to set up your project's [language and tests](docs/languages/README.md).
+   Until you do, tasks land without being tested by `lym`.
+4. Tell the orch what you want done.
+
 ## How it works
 
 The agents do not run the workflow themselves.
@@ -99,7 +114,7 @@ out of sight of its branches and tags.](docs/architecture/figures/repositories.s
 - **Prefer a single repository?** The records can live inside your project's own repository, under `refs/lym/`.
   They do not show up in GitHub's lists of branches and tags.
 
-[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) shows how to set up each of these.
+[Getting started](docs/guides/getting-started.md#3-make-a-hub) shows how to set up each of these.
 
 ## Who you talk to
 
@@ -228,17 +243,6 @@ and only once you have approved each machine for the other in Slack and both orc
 - **Moving between machines.** Another of your machines can take over the work, including runs in progress.
 - **Open sessions.** Every agent runs in a normal terminal session, so you can look in and write to it.
 - **An orch that keeps going.** `lym` clears or shortens the orch's context before it fills up.
-
-## Start
-
-You need Claude Code, Go, a C toolchain, git and tmux.
-
-1. Follow [Getting started](docs/guides/getting-started.md) to build `lym` and set it up for your project.
-   You then have a new folder, the hub, with a checkout of your project in it.
-2. Run `lym s` in that checkout, `<hub>/<project>`. The orch starts in your terminal.
-3. Ask the orch to set up your project's [language and tests](docs/languages/README.md).
-   Until you do, tasks land without being tested by `lym`.
-4. Tell the orch what you want done.
 
 ## Read more
 

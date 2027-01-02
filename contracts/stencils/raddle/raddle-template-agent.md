@@ -78,10 +78,8 @@ Put no design question to your parent before the proposal passes the spec's chec
 - A split with more than two `arras` parts is expensive.
   For each, say why it needs its own plan and cannot run as darns,
   and put the cheaper split and its price in `next_best`.
-- Give each part the profile the spec's `profile` key allows: `light`, since the Sketch's Discussion already reviewed its design
-  and the extra review `solid` buys is spent twice, or `solid` for the spec's trust or process boundary alone.
-  A part's size, the packages it touches or the lines it changes are no reason for `solid`.
-  Split a part that bundles unrelated changes on different packages instead of raising it to `solid`.
+- Give each part the profile the section `## Profiles` of `lym board entry-types` gives a part of a discussed Sketch.
+  Split a part that bundles unrelated changes on different packages.
 - Put the docs a part's change makes stale in that part, and the docs on the split's work as a whole in its last code part.
   File a part that only writes docs only for docs no code part of the split touches.
 - Order the parts by what each takes from the others, and keep two parts with no order between them off the same package.

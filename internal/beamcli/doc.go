@@ -260,6 +260,12 @@
 // and the paths of its log and output.
 // `adopt` holds the hold's kind, machine, time and subjects,
 // under an adopt-fix hold the fix task and each subject's tries, and for this machine's own hold the way forward.
+// `long_held_locks` holds each of the hub's briefly meant locks that a live process has held for 10 minutes.
+// An item names the lock, its holder, since when it is held, and the processes blocked on it.
+// The section is absent when there is none.
+// The time the machine slept does not count, as far as the prime's dobby saw it sleep.
+// The section cannot show the lock of a record `status` itself reads, such as a dobby's state record or the board file.
+// A hold of such a lock holds `status` too.
 // `machine_refused` holds the refusal that keeps every dobby of this machine from starting.
 // That happens when no directory holds this machine's file.
 // It names the variable to set and the restart, and is absent when the directory resolves.
@@ -301,6 +307,7 @@
 // It alone also trims the build cache of each language the hub's gate config lists.
 // It alone keeps the hub's account logins:
 // it tells the orch of an account near its re-login.
+// It alone tells its orch, once, of each lock `status` lists under `long_held_locks`, and it ends no holder.
 // It alone also reads where the hub's terminal windows stand, at most every few minutes.
 // A window moved by hand into a tile of another desktop is recorded as homed there.
 // A window that its full home passed on is taken back there once a tile is free.

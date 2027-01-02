@@ -41,7 +41,7 @@ out of sight of its branches and tags.](figures/repositories.svg)
 
 LoomYard keeps its decisions, plans, reviews and the state of each run in the **records repository**.
 It can be a repository of its own or live inside your project's.
-[Getting started](../guides/getting-started.md#build-and-make-a-hub) shows how to set up both.
+[Getting started](../guides/getting-started.md#3-make-a-hub) shows how to set up both.
 
 ## Who you talk to
 

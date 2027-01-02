@@ -5,6 +5,27 @@ and tests only the classes it touches,
 and only the landing gates run the whole solution.
 Project names below are examples, so use the hub's own.
 
+## The smallest setup
+
+A build step and one tier make the gates build and test a solution.
+Run this from the hub's prime, with your solution's file for `App.sln`:
+
+```
+lym config gate --layer default \
+  --set 'languages.dotnet.build={command: "dotnet build App.sln", timeout_min: 30}' \
+  --set 'tiers.tier0={command: "dotnet test {targets} --no-build {filter} {args}", all_targets: App.sln, counter: vstest, shared_build: true, timeout_min: 30}'
+```
+
+This is for a hub with no other language; for one that has another,
+see [a hub of several languages](README.md#setting-up-a-hub-of-several-languages).
+These add the C# review lenses, the C# skills and the [refusal of a raw `dotnet test`](#refusing-raw-test-runs):
+
+```
+lym config lenses --layer default --set lens_set=csharp
+lym config language --layer default --set 'skills=[scribe:csharp-code, scribe:csharp-testing]'
+lym config gate --layer default --set 'refuse_raw=[dotnet test]'
+```
+
 ## The dotnet scoper
 
 A computed, `--base` or `--card` scope of a tier of the `dotnet` row
@@ -342,6 +363,36 @@ a pattern ending in a slash matches every file below that directory.
 It loads and restores each project and adds a build, on this machine even when the tiers run on the farm,
 so time it on a large solution before you turn it on.
 
+## Analyzers
+
+Many rules of the [.NET analyzers](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/overview),
+which are in the SDK, are off or only suggestions by default.
+Widening them is the repository owner's choice.
+
+`Directory.Build.props` widens the set:
+
+```xml
+<PropertyGroup>
+  <AnalysisMode>Recommended</AnalysisMode>
+</PropertyGroup>
+```
+
+`.editorconfig` makes single rules warnings:
+
+```ini
+[*.cs]
+dotnet_diagnostic.CA2016.severity = warning
+dotnet_diagnostic.CA2012.severity = warning
+dotnet_diagnostic.CA1849.severity = warning
+```
+
+- CA2016 finds a `CancellationToken` that is not passed on, CA2012 a `ValueTask` used wrongly,
+  and CA1849 a blocking call in an async method.
+- A warning fails no build.
+  Add `-warnaserror` to the command of [the build step](#the-build-step) to make warnings fail it.
+- A widened set on old code gives many warnings at once, so fix those before you add `-warnaserror`.
+- Projects targeting .NET Standard or .NET Framework need `<EnableNETAnalyzers>true</EnableNETAnalyzers>`.
+
 ## A complexity limit in the build
 
 .NET's limit on a method's cyclomatic complexity, rule
@@ -381,6 +432,15 @@ The `Directory.Build.props` beside it, created when there is none, hands it to t
   build with `--no-incremental` (add `-p:TreatWarningsAsErrors=false` when warnings are errors),
   and take the highest complexity the warnings name.
   Without a threshold of your own the limit is 25.
+
+## Mutation testing with Stryker.NET
+
+[Stryker.NET](https://stryker-mutator.io/docs/stryker-net/getting-started/) shows weak tests:
+it changes the code and reports each change that no test fails on.
+Run it by hand, outside the gates, on code where a missed fault is costly.
+Install it with `dotnet new tool-manifest` and `dotnet tool install dotnet-stryker`,
+then run `dotnet stryker --since:main --break-at 60 --skip-version-check` in the test project's folder,
+which tests only what changed since `main` and exits 1 under a score of 60.
 
 ## Gate keys
 
@@ -437,6 +497,7 @@ An import of an SDK's file, or of the nearest file above by `GetPathOfFileAbove`
 A lock file counts only when it fits the packages the project references.
 Where the files do not tell, as for a version a property gives or a target framework the lock file lacks,
 the gate restores the project unless its restore result is newer than the files that decide its packages.
+It does the same for a project that names a `PackageDownload`, which no lock file holds.
 Only a run of a .NET tier restores.
 A tier of another language sends the .NET packages of such a project only after such a run in the same call restored it,
 and otherwise goes without any .NET package, with a warning.
@@ -448,9 +509,13 @@ These keep a run on the caller's machine, under `--host farm` too, naming the re
   when the farm does not hold that one;
 - a lock file git ignores, since the farm would not be sent it;
 - a package at a floating version, such as `2.9.*`, in a project with no lock file;
+- a package whose lowest version no feed holds, which a restore warns of with `NU1603`, in a project with no lock file:
+  set `RestorePackagesWithLockFile` to true for the project and commit its lock file;
 - a package that is still missing after a restore that passed:
-  remove the `obj` directory that still names it, and the farm takes the run again;
-- a project with a lock file that targets another framework than its SDK's own, such as `net8.0` on SDK 10,
+  remove the `obj` directory that still names it,
+  or give the project a lock file when no feed holds the package;
+- a project that has a lock file and names a `PackageDownload`,
+  or targets another framework than its SDK's own, such as `net8.0` on SDK 10,
   and whose restore writes its result outside its `obj` directory, as under `UseArtifactsOutput`.
 
 A restore on the farm makes no NuGet vulnerability audit:

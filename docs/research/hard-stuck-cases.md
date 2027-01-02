@@ -6,8 +6,10 @@ commit: c65337f8f
 by: hard-stuck-cases, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; a hold now names what lifts it and is raised again (choice 1), and four choices wait for the operator:
-  a watch on locks held too long, one line for a cause that stops several runs,
+  open; a hold now names what lifts it and is raised again (choice 1),
+  and the dobby tells of a lock held too long and `lym beam status` shows it, the first part of choice 2.
+  Its second part, ending the holder, waits until the notices have proved right.
+  Three other choices wait for the operator: one line for a cause that stops several runs,
   a deploy when a landed fix names a stop that stands, and a check that a live dobby still works.
 ```
 

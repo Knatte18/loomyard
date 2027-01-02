@@ -59,10 +59,11 @@ func TestJudgeAdmitsAnAgentsOwnWorkAlone(t *testing.T) {
 	}
 
 	const (
-		darn    = "ly:mine:darn"
-		arbiter = "ly:mine:arbiter"
-		triage  = "ly:triage"
-		orch    = "ly:orch"
+		darn     = "ly:mine:darn"
+		arbiter  = "ly:mine:arbiter"
+		reviewer = "ly:mine:plan-burler-review"
+		triage   = "ly:triage"
+		orch     = "ly:orch"
 	)
 	tests := []struct {
 		name string
@@ -111,6 +112,17 @@ func TestJudgeAdmitsAnAgentsOwnWorkAlone(t *testing.T) {
 		{name: "AGateOfAHelperThatBuildsNothing", caller: triage, words: []string{"gate", "test"}, wantRefusal: "the role triage"},
 		{name: "AGateOfAHelperThatWritesCode", caller: "ly:agent", words: []string{"gate", "test"}, want: []string{"gate", "test"}},
 		{name: "AnOrchsCommand", words: []string{"beam", "land", "mine"}, wantRefusal: "the role darn"},
+		{name: "ACardByThePlanner", caller: "ly:mine:plan", words: []string{"loom", "insert-card", "3", "add-retry", "--intent", "- retry once"},
+			want: []string{"loom", "insert-card", "--intent=- retry once", "3", "add-retry"}},
+		{name: "ACardByTheFixerOfAPlanReview", caller: "ly:mine:plan-burler-fix", words: []string{"loom", "remove-card", "4"}, want: []string{"loom", "remove-card", "4"}},
+		{name: "ACardByAReviewer", caller: reviewer, words: []string{"loom", "remove-card", "4"}, wantRefusal: "the role plan-burler-review"},
+		{name: "AWaitForTheParent", caller: reviewer, words: []string{"loom", "parent-review", "await"}, want: []string{"loom", "parent-review", "await"}},
+		{name: "AWaitForForks", caller: reviewer, words: []string{"shuttle", "await-forks", "--cap", "30s"}, want: []string{"shuttle", "await-forks", "--cap=30s"}},
+		{name: "ARoundOfARewrite", caller: "ly:mine:sampler", words: []string{"rewrite", "divide", "short", "--include", "internal", "--include", "cmd"},
+			want: []string{"rewrite", "divide", "--include=internal", "--include=cmd", "short"}},
+		{name: "ARoundByAnotherRole", words: []string{"rewrite", "divide", "short"}, wantRefusal: "the role darn"},
+		{name: "AReportThatReadsTheRecordsOrigin", caller: "ly:mine:raddle", words: []string{"report", "cost", "--since", "8h"}, want: []string{"report", "cost", "--since=8h"}},
+		{name: "AProposedSplit", caller: "ly:mine:raddle", words: []string{"loom", "raddle-propose"}, want: []string{"loom", "raddle-propose"}},
 
 		{name: "AnOrchOnAnyRunOfItsHub", caller: orch, words: []string{"loom", "circling", "accept", "theirs"}, want: []string{"loom", "circling", "accept", "theirs"}},
 		{name: "AnOrchsGateInAnyWorktree", caller: orch, words: []string{"gate", "test", "-C", other}, want: []string{"gate", "test", "--dir=" + other}},

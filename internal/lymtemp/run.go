@@ -63,6 +63,7 @@ func (r *Root) newRun() (*run, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("lock run directory %q: %w", dir, err), os.RemoveAll(dir))
 	}
+	held.MarkLasting()
 	return &run{dir: dir, lock: held}, nil
 }
 

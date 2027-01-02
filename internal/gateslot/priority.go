@@ -153,6 +153,7 @@ func lockNewTicket(path string) (*lock.FileLock, error) {
 			return nil, fmt.Errorf("take gate queue ticket: %w", err)
 		}
 		if acquired {
+			fileLock.MarkLasting()
 			return fileLock, nil
 		}
 		time.Sleep(ticketLockRetry)

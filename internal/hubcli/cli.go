@@ -46,13 +46,15 @@ environments and Rust target folders in the worktrees that work only in the old 
 Run it from a folder outside the hub, in a shell outside any lym session.
 
 It refuses, with nothing changed, when:
-  - something of the hub runs: a daemon, a gate, a run, the tmux server or its tent camp
+  - something of the hub runs: a daemon, a gate, a run, an action, the tmux server or its
+    tent camp
   - a run is unfinished, a halted or paused one included
   - the new place is taken, lies inside the hub or lies on another filesystem
   - the new parent folder's path holds a single quote
 
-After a move that was cut off, or one made by hand, run it with the folder the hub
-stood in and the folder it stands in now: it moves nothing and mends the hub.
+After a move that was cut off or had a failed step, or one made by hand, run it with
+the folder the hub stood in and the folder it stands in now: it moves nothing and mends
+the hub. Until that call has finished, "lym s" refuses to start the hub.
 A further call changes nothing.
 
 It prints what it changed by kind and count, and what it could not mend with the way
