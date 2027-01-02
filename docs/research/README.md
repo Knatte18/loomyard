@@ -347,6 +347,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
 - [session-scope-fix-launch-2026-11-06](tokens/session-scope-fix-launch-2026-11-06/report.md) — the session-scope fix in a real launch.
   Outcome: declined; no further change was needed, as the launch confirmed that the session-scope fix (`c6b5ca661`) holds.
+- [model-bench-sonnet-opus-5-6-writer](model-bench-sonnet-opus-5-6-writer.md) — Sonnet 5.6 against Opus 5.6 as the darn writer on eight landed tasks: the gate, the defects, where each came from and the whole cost.
+  Outcome: open; nothing has yet acted on the study.
 - [usage-outside-runs-2026-11-18](tokens/usage-outside-runs-2026-11-18/report.md) — weekly Claude usage W45 to W47 of every session tokencount does not count, by kind and model, beside the run spend.
   Outcome: declined; `tools/tokencount` stays as it is, to be run from the prime, and a separate study is made when the whole spend matters.
 
