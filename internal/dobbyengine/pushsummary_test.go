@@ -138,6 +138,8 @@ func TestPushSummary(t *testing.T) {
 				h.d.deps.CatchUp = fakeCatchUpDeps(func() error { return tt.err })
 				h.d.oweCatchUp()
 				h.d.catchUp(h.t.Context(), h.start)
+				h.d.catchUpNext = time.Time{}
+				h.d.catchUp(h.t.Context(), h.start.Add(retriedFaultMailAfter))
 
 				// The one notice is the catch-up's own.
 				h.tickAt(10, 1)

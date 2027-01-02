@@ -812,12 +812,8 @@
 //
 // The farm threads:
 //
-//   - Only the dobby wired with Deps.FarmThreads, the prime's, reads it, at most once a minute on a scheduling tick.
-//     A farm whose newest named thread count differs from the one State.FarmThreads holds gets one line,
-//     with the farm's name and both counts; the first count read of a farm is only held.
-//   - The line goes to Slack while the operator is away and the orch's slack button is on,
-//     and to the orch through Deps.Notice otherwise.
-//     A line that does not go out leaves the held count, so a later check sends it.
+//   - A farm whose newest thread count in the gate records differs from State.FarmThreads gets one line,
+//     to Slack while the operator is away with the slack button on, and to the orch otherwise.
 //
 // The push summary:
 //

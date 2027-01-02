@@ -183,8 +183,7 @@ type Deps struct {
 	TurnAutoAndAwayOff func(why string) error
 	// PushSummary are the reads of the push summary, set on the prime's dobby alone.
 	PushSummary PushSummaryDeps
-	// FarmThreads reads the newest thread count each farm names in the hub's gate records, set on the prime's dobby alone.
-	// A nil FarmThreads tells of no farm.
+	// FarmThreads reads each farm's newest thread count in the gate records, for the prime's dobby; nil tells of none.
 	FarmThreads func() ([]FarmThreads, error)
 	// ReleaseParentLock releases the parent lock record that names the run's child, which a run another machine owns needs.
 	ReleaseParentLock func(ctx context.Context, slug string) error
