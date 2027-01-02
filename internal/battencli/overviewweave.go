@@ -16,12 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-const (
-	// weaveRefresh is how long the overview draws one read of a task worktree's transcripts before it reads them again.
-	weaveRefresh = 30 * time.Second
-	// weaveAttemptFormat labels a Weaver batch attempt; it takes the attempt number and its ladder rung.
-	weaveAttemptFormat = "attempt %d, rung %d"
-)
+// weaveAttemptFormat labels a Weaver batch attempt; it takes the attempt number and its ladder rung.
+const weaveAttemptFormat = "attempt %d, rung %d"
 
 // weaveTokens is what one or more sessions used: fresh tokens, the input, cache writes and output, and cache reads.
 // The zero value is unknown.
@@ -182,7 +178,7 @@ func parseOverviewStamp(stamp string) time.Time {
 }
 
 // weaveSessions reads the session figures recorded under task worktrees.
-// It reads a worktree's sessions again only once weaveRefresh has passed.
+// It reads a worktree's sessions again only once the refresh interval has passed.
 // It is not safe for concurrent use.
 type weaveSessions struct {
 	// readers holds each engine's transcript reader by engine name.
@@ -227,7 +223,7 @@ func newWeaveSessions(reads map[string]shuttleengine.RecordReads) *weaveSessions
 func (s *weaveSessions) read(dirs, live []string, now time.Time) []sessionFigures {
 	key := strings.Join(dirs, "\x00")
 	last := s.worktrees[key]
-	if last != nil && now.Sub(last.at) < weaveRefresh {
+	if last != nil && now.Sub(last.at) < overviewRefresh {
 		return last.sessions
 	}
 	next := &weaveWorktreeRead{at: now, parsed: map[string]parsedSession{}}

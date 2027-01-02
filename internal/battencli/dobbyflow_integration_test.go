@@ -357,6 +357,31 @@ func dobbyFlowViewReader(t *testing.T, h *hubforge.Hub) {
 		t.Errorf("Read() of a live dobby lists from %q at %v; want %q at %v", view.RunsFrom, view.RunsListedAt, dobbyengine.RunsFromSaved, writtenAt)
 	}
 
+	// The overview's view draws a listing that looks unchanged from its last read until the refresh is due.
+	heldView, start := &heldDobbyView{reader: reader}, time.Now()
+	checkHeld := func(after time.Duration, want string) {
+		t.Helper()
+		view, err := heldView.read(start.Add(after))
+		if err != nil || len(view.Runs) != 1 || view.Runs[0].Slug != want {
+			t.Errorf("held view %v after the first read = %+v, %v; want the one run %s", after, view.Runs, err, want)
+		}
+	}
+	checkHeld(0, "listed-only")
+	listedAs, err := os.Stat(geom.ListingPath)
+	if err != nil {
+		t.Fatalf("Stat(the listing record) = %v; want nil", err)
+	}
+	listed.Slug = "listed-next"
+	writeListing(dobbyPID, dobbyTicks)
+	if err := os.Chtimes(geom.ListingPath, listedAs.ModTime(), listedAs.ModTime()); err != nil {
+		t.Fatalf("Chtimes(the listing record) = %v; want nil", err)
+	}
+	checkHeld(overviewRefresh-time.Second, "listed-only")
+	checkHeld(overviewRefresh, "listed-next")
+	listed.Slug = "listed-only"
+	writeListing(dobbyPID, dobbyTicks)
+	checkHeld(overviewRefresh+time.Second, "listed-only")
+
 	reader.IgnoreSavedListing()
 	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
 		t.Errorf("Read() runs of a live dobby by a reader that ignores its listing = %q; want %q, read from the run files", got, wantFromFiles)

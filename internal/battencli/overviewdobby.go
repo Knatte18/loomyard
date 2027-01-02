@@ -103,15 +103,16 @@ func DobbyLines(label string, view dobbyengine.View, runCells map[string]RunCell
 	return lines
 }
 
-// overviewDobbyLines reads the dobby through reader and renders its lines at now, with each run's cells from cells.
+// overviewDobbyLines renders the lines of the dobby of held at now, with each run's cells from cells.
 // A dobby whose view does not read renders the one unreadable line instead.
-func overviewDobbyLines(reader *DobbyViewReader, cells *DobbyRunCells, now time.Time) []string {
-	view, err := reader.Read(now)
+func overviewDobbyLines(held *heldDobbyView, cells *DobbyRunCells, now time.Time) []string {
+	label := held.reader.Label()
+	view, err := held.read(now)
 	if err != nil {
-		logger.Debug("batten: reading the dobby for the overview failed", "dobby", reader.Label(), "err", err)
-		return []string{fmt.Sprintf(dobbyUnreadableFormat, reader.Label())}
+		logger.Debug("batten: reading the dobby for the overview failed", "dobby", label, "err", err)
+		return []string{fmt.Sprintf(dobbyUnreadableFormat, label)}
 	}
-	return DobbyLines(reader.Label(), view, cells.Of(view.Runs, now), now)
+	return DobbyLines(label, view, cells.Of(view.Runs, now), now)
 }
 
 // dobbyRunPass renders a run's pass cell: a pass in flight, or the minutes since its last pass exited, or no pass yet.

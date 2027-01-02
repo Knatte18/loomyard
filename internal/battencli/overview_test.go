@@ -4,6 +4,7 @@
 package battencli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -502,6 +503,21 @@ func TestDobbyRunCells_ReadsTheRunsFromDisk(t *testing.T) {
 		"run-b":      {State: "paused 4m", Stage: "Plan", InStage: "1h00m", Owes: owesTip},
 		"future-key": {State: "paused 4m", Stage: "Plan", InStage: "-"},
 	})
+
+	// A record that looks unchanged is read again only once the refresh is due, while the clocks move.
+	rewritten := bytes.Replace(record, []byte(stamp(minutesAgo(10))), []byte(stamp(minutesAgo(20))), 1)
+	if len(rewritten) != len(record) || bytes.Equal(rewritten, record) {
+		t.Fatalf("rewritten pause record = %s; want %s with another time of the same length", rewritten, record)
+	}
+	writeOverviewFile(t, pauseRecordPath, rewritten, minutesAgo(1))
+	for _, read := range []struct {
+		after time.Duration
+		want  string
+	}{{overviewRefresh - time.Second, "paused 10m"}, {overviewRefresh, "paused 20m"}} {
+		if got := cells.Of(runs, overviewNow.Add(read.after))["run-a"].State; got != read.want {
+			t.Errorf("state of run-a %v after the pause record was read = %q; want %q", read.after, got, read.want)
+		}
+	}
 
 	// A record that does not decode covers nothing.
 	writeOverviewFile(t, pauseRecordPath, []byte("{not json"), minutesAgo(1))

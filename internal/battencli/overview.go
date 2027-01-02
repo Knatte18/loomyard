@@ -7,8 +7,10 @@ package battencli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -307,14 +309,21 @@ func withBatchDuration(word string, start, end time.Time) string {
 	return word + " " + durfmt.FormatMinutes(end.Sub(start))
 }
 
+// rowsBeforeRunShed returns the batten rows before Run-Shed, parsing the recipe built into the binary once.
+var rowsBeforeRunShed = sync.OnceValue(battenrecipe.RowsBeforeRunShed)
+
 // overviewState returns the word the board shows for status, which follows from its shed state and row.
 // The run has started once batten is at Run-Shed or later, and is landing at Land or Worktree-Teardown.
 func overviewState(status shedengine.Status) string {
 	row := status.CurrentProducer
-	started := row != "" && !slices.Contains(battenrecipe.RowsBeforeRunShed(), row)
+	started := row != "" && !slices.Contains(rowsBeforeRunShed(), row)
 	landing := row == battenrecipe.NameLand || row == battenrecipe.NameWorktreeTeardown
 	return string(runfsm.TransitionState(status.State, started, landing))
 }
+
+// recipeEntryNumbers holds the entry numbers by row, a map[string]int, of each recipe parsed so far.
+// A recipe is built into the binary, so its numbers never change.
+var recipeEntryNumbers sync.Map
 
 // overviewEntryNumber returns the entry number row has in the named recipe;
 // false when the recipe is empty or unreadable or does not hold the row.
@@ -322,11 +331,15 @@ func overviewEntryNumber(recipe, row string) (int, bool) {
 	if recipe == "" {
 		return 0, false
 	}
-	rows, err := loomrecipe.Rows(recipe)
-	if err != nil {
-		return 0, false
+	numbers, parsed := recipeEntryNumbers.Load(recipe)
+	if !parsed {
+		rows, err := loomrecipe.Rows(recipe)
+		if err != nil {
+			return 0, false
+		}
+		numbers, _ = recipeEntryNumbers.LoadOrStore(recipe, loomrecipe.EntryNumbers(rows))
 	}
-	number, ok := loomrecipe.EntryNumbers(rows)[row]
+	number, ok := numbers.(map[string]int)[row]
 	return number, ok
 }
 
@@ -418,6 +431,19 @@ type DobbyRunCells struct {
 	// a seed is write-once, so a decoded one is never read again while the run stays in Run-Shed.
 	// The entry goes with the pair's, since a later run in the pair has a seed of its own.
 	childRecipes map[string]string
+	// pauses holds the pause record.
+	pauses heldRead[pauserecord.Record]
+	// weaverStates holds the implementer's state by slug, nil where the implementer has recorded none.
+	weaverStates map[string]*heldRead[*weaverengine.State]
+	// dialogs holds the dialog wait by slug.
+	dialogs map[string]*heldRead[dialogWait]
+}
+
+// dialogWait is whether a session of a task worktree waits on a dialog, and since when.
+// since is zero when none waits or the time is unknown.
+type dialogWait struct {
+	waits bool
+	since time.Time
 }
 
 // cachedSeed is a decoded seed with the modification time its file had before it was read.
@@ -436,6 +462,8 @@ func NewDobbyRunCells(prime *lymcwd.Location, pauseRecord string) *DobbyRunCells
 		seeds:        map[string]cachedSeed{},
 		pairs:        map[string]*lymcwd.Location{},
 		childRecipes: map[string]string{},
+		weaverStates: map[string]*heldRead[*weaverengine.State]{},
+		dialogs:      map[string]*heldRead[dialogWait]{},
 	}
 	r.childPair = r.resolveChildPair
 	r.childStatus = r.resolveChildStatus
@@ -471,7 +499,7 @@ func runOwes(run dobbyengine.ViewRun) string {
 // a pause record that does not read covers nothing.
 // A run whose cells read also carries in Owes what its act rule waits on, as its view run says.
 func (r *DobbyRunCells) Of(runs []dobbyengine.ViewRun, now time.Time) map[string]RunCells {
-	record, err := pauserecord.Read(r.pauseRecord)
+	record, err := r.pauses.get(now, []string{r.pauseRecord}, func() (pauserecord.Record, error) { return pauserecord.Read(r.pauseRecord) })
 	if err != nil {
 		logger.Debug("batten: reading the pause record for the overview failed", "err", err)
 		record = pauserecord.Record{}
@@ -528,7 +556,10 @@ func (r *DobbyRunCells) resolveChildImplementer(slug string, now time.Time) (str
 		return "", childWeave{}
 	}
 	anchor := pair.AnchorPath()
-	st, err := weaverengine.LoadState(weaverengine.Dir(anchor), weaverengine.ScratchDir(anchor))
+	statePath := filepath.Join(anchor, filepath.FromSlash(weaverengine.StateRel()))
+	st, err := heldFor(r.weaverStates, slug).get(now, []string{statePath}, func() (*weaverengine.State, error) {
+		return weaverengine.LoadState(weaverengine.Dir(anchor), weaverengine.ScratchDir(anchor))
+	})
 	if err != nil {
 		logger.Debug("batten: reading Weaver's state for the overview failed", "slug", slug, "err", err)
 	}
@@ -547,23 +578,34 @@ func (r *DobbyRunCells) resolveChildImplementer(slug string, now time.Time) (str
 	return weaverengine.Title, weave
 }
 
-// childDialog reports whether a session of the task worktree of slug waits on a dialog at now, and since when.
-// It reports false when the worktree or its sessions do not read.
-func (r *DobbyRunCells) childDialog(slug string, now time.Time) (since time.Time, waits bool) {
+// childDialog returns the dialog wait of the task worktree of slug at now.
+// A wait that begins or ends while the child's status stands still shows once the refresh interval has passed.
+// It returns no wait when the worktree or its sessions do not read.
+func (r *DobbyRunCells) childDialog(slug string, now time.Time) dialogWait {
 	pair, err := r.childPair(slug)
 	if err != nil {
 		logger.Debug("batten: resolving a task worktree for the overview's dialog waits failed", "slug", slug, "err", err)
-		return time.Time{}, false
+		return dialogWait{}
 	}
-	sessions, err := shuttleengines.ReadDialogWaits(fabricengine.ConfigDirs(pair), pair.AnchorPath(), now)
+	statusPath := shedrun.StatusFile(pair, shedrun.SelfRunID)
+	wait, err := heldFor(r.dialogs, slug).get(now, []string{statusPath}, func() (dialogWait, error) {
+		sessions, err := shuttleengines.ReadDialogWaits(fabricengine.ConfigDirs(pair), pair.AnchorPath(), now)
+		if err != nil || len(sessions) == 0 {
+			return dialogWait{}, err
+		}
+		return dialogWait{waits: true, since: sessions[0].State.Since}, nil
+	})
 	if err != nil {
 		logger.Debug("batten: reading a task worktree's dialog waits for the overview failed", "slug", slug, "err", err)
-		return time.Time{}, false
 	}
-	if len(sessions) == 0 {
-		return time.Time{}, false
-	}
-	return sessions[0].State.Since, true
+	return wait
+}
+
+// forgetPair drops what is held of the task worktree of slug but its recipe.
+func (r *DobbyRunCells) forgetPair(slug string) {
+	delete(r.pairs, slug)
+	delete(r.weaverStates, slug)
+	delete(r.dialogs, slug)
 }
 
 // resolveChildRecipe returns the recipe the seed of the task worktree of slug names, empty when the seed is absent.
@@ -622,7 +664,7 @@ func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 	}
 
 	if info, err := os.Stat(fabricengine.WorktreePath(r.prime, slug)); err != nil || !info.IsDir() {
-		delete(r.pairs, slug)
+		r.forgetPair(slug)
 	}
 
 	run.Batten = cacheFor(r.battenCaches, slug).Poll(shedrun.StatusFile(r.prime, slug))
@@ -637,7 +679,8 @@ func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 			run.ChildImplementer, run.ChildWeave = r.childImplementer(slug, now)
 		}
 		if run.Child.Found && run.Child.Value.State == shedengine.StateRunning {
-			run.ChildDialogSince, run.ChildOnDialog = r.childDialog(slug, now)
+			wait := r.childDialog(slug, now)
+			run.ChildOnDialog, run.ChildDialogSince = wait.waits, wait.since
 		}
 		recipe, err := r.resolveChildRecipe(slug)
 		if err != nil {
@@ -645,7 +688,7 @@ func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 		}
 		run.ChildRecipe = recipe
 	} else {
-		delete(r.pairs, slug)
+		r.forgetPair(slug)
 		delete(r.childRecipes, slug)
 	}
 	return run
@@ -683,19 +726,29 @@ type overviewSource struct {
 
 // newOverviewSource returns the source of the window of worktree, in the hub of prime.
 // It draws the orchs against thresholds and reads the time from now.
+// It lists the orchs again only once the refresh interval has passed.
 func newOverviewSource(prime, worktree *lymcwd.Location, thresholds overviewThresholds, now func() time.Time) *overviewSource {
 	label := worktree.WorktreeName
 	if label == prime.WorktreeName {
 		label = ""
 	}
+	type orchList struct {
+		paths  []orchengine.Paths
+		labels []string
+	}
+	var listed heldRead[orchList]
 	parents := NewDobbyParents(prime)
 	return &overviewSource{
 		now:       now,
 		orchPaths: orchcli.PrimePaths(worktree),
 		orchLabel: label,
 		orchs: func() ([]orchengine.Paths, []string, error) {
-			parents.ForgetBoardAnswers()
-			return windowOrchPaths(prime, worktree.WorktreeName, parents.Of)
+			orchs, err := listed.get(now(), nil, func() (orchList, error) {
+				parents.ForgetBoardAnswers()
+				paths, labels, err := windowOrchPaths(prime, worktree.WorktreeName, parents.Of)
+				return orchList{paths: paths, labels: labels}, err
+			})
+			return orchs.paths, orchs.labels, err
 		},
 		orchCaches: map[string]*statuspane.Cache[orchengine.State]{},
 		thresholds: thresholds,
@@ -862,7 +915,10 @@ session takes; they are read again every 30 seconds. Below them comes one
 orch line per orch -- the session's context reading against the soft and hard
 thresholds, its cycle phase and cycle count -- for the worktree's own orch and
 the orch of every beam below it; the prime's window shows every orch. It redraws
-in place until it is signalled.
+in place until it is signalled. A source is read again when the file watched for
+it changes; a change no watched file shows, such as a dialog an agent waits on,
+a dobby that died, a changed beam.yaml or a run another dobby drives, shows
+within 30 seconds.
 It runs from the prime and from any beam.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -904,7 +960,8 @@ It runs from the prime and from any beam.`,
 			} else {
 				cells := NewDobbyRunCells(prime, pauseGeom.RecordPath)
 				cells.sessions = newWeaveSessions(shuttleengines.RecordReaders(fabricengine.ConfigDirs(prime)))
-				source.dobby = func(now time.Time) []string { return overviewDobbyLines(reader, cells, now) }
+				held := &heldDobbyView{reader: reader}
+				source.dobby = func(now time.Time) []string { return overviewDobbyLines(held, cells, now) }
 			}
 			pane := statuspane.Pane{
 				Out:     out,

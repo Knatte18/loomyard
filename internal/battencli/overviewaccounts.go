@@ -14,12 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-const (
-	// accountsHeading heads the account block.
-	accountsHeading = "accounts"
-	// accountRefresh is how long the window draws one read of the accounts before it reads them again.
-	accountRefresh = 30 * time.Second
-)
+// accountsHeading heads the account block.
+const accountsHeading = "accounts"
 
 // AccountLines draws overview at now.
 // It gives a heading, each account's lines, one naming the account a fresh auto session takes, and one per warning.
@@ -69,7 +65,7 @@ func hubAccountOf(account shuttleengine.AccountUsage) boardengine.HubAccount {
 }
 
 // accountBlock draws a window's account block from reads of the accounts.
-// It reads them again once accountRefresh has passed.
+// It reads them again once the refresh interval has passed.
 // It is not safe for concurrent use.
 type accountBlock struct {
 	// read reads the accounts; kept is false when no engine keeps accounts.
@@ -83,7 +79,7 @@ type accountBlock struct {
 
 // lines draws the block at now: nothing when no engine keeps accounts, and the read's error in place of the accounts.
 func (b *accountBlock) lines(now time.Time) []string {
-	if b.readAt.IsZero() || now.Sub(b.readAt) >= accountRefresh {
+	if b.readAt.IsZero() || now.Sub(b.readAt) >= overviewRefresh {
 		b.overview, b.kept, b.err = b.read()
 		b.readAt = now
 		if b.err != nil {
