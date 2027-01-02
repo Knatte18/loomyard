@@ -436,7 +436,7 @@ func TestCheckRecordSections(t *testing.T) {
 			record: allSectionsContent() + patternChangesSection("- `PATTERN-a` — renames: x"),
 			want: []Finding{{
 				Check:  checkPatternChangeMalformed,
-				Detail: fmt.Sprintf("line %d: `PATTERN-a` has unknown action \"renames\"; want adds, changes or removes", bulletLine),
+				Detail: fmt.Sprintf("line %d: `PATTERN-a` has unknown action \"renames\"; want adds, changes, background or removes", bulletLine),
 			}},
 		},
 	}

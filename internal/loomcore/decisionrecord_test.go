@@ -122,7 +122,7 @@ func TestDecisionEntries(t *testing.T) {
 	)
 	one := loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R"}
 	fromFile := func(data string) loomcore.DecisionEntryFacts {
-		return loomcore.DecisionEntryFacts{From: "calls.json", Data: []byte(data), WithdrawsAction: "withdraws"}
+		return loomcore.DecisionEntryFacts{From: "calls.json", Data: []byte(data), WithdrawsAction: "withdraws", BackgroundAction: "background"}
 	}
 	tests := []struct {
 		name          string
