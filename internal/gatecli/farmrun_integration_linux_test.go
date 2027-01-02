@@ -620,7 +620,7 @@ func TestHoldsOnTheFarm(t *testing.T) {
 func (l *peerLink) startFarm(t *testing.T) {
 	t.Helper()
 	l.policyPath = farmkit.PolicyFile(t, peerPolicy(farmkit.Origin, 1))
-	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "1s"}
+	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "50ms"}
 	l.rig.enableFarm(t)
 	l.rig.startFarm(t, l.serverFlags...)
 	l.awaitAdmitted(t)

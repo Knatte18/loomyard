@@ -50,7 +50,7 @@ const testToolchainsName = "toolchains"
 // testSelfCheckMismatchFlag is the probe mode's test-only flag that makes its handshake self-check fail.
 const testSelfCheckMismatchFlag = "-test-self-check-mismatch"
 
-// testRecheckFloor is the least wait a test-only recheck flag gives.
+// testRecheckFloor is the least wait the test-only flag -test-recheck gives.
 const testRecheckFloor = time.Second
 
 // testFailStartFlag is the serve mode's test-only flag that fails the start probes of the build it names.

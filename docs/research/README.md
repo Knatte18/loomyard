@@ -215,8 +215,6 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   and listing a run no longer lists every worktree, but the dobby's CPU on the new code is not measured.
 - [farm-disk-measure-decisions](farm-disk-measure-decisions.md) — several whole gates at once on Septim with a run's temporary files in RAM: three pass, and four fail on tests with fixed time limits.
   Outcome: open; nothing limits Septim to three whole gates at once, and a run cannot be marked as a whole gate.
-- [farm-new-cpu-gate-times](farm-new-cpu-gate-times.md) — a landing gate's `tier2` on Septim before and after its new CPU, and what `internal/gatecli`, the longest package, waits for.
-  Outcome: open; the farm's policy reread of at least a second stands and slows `internal/gatecli`'s farm flow test.
 - [finalize-webster-gate-time](finalize-webster-gate-time.md) — where landing gate time goes per host and package.
   Outcome: open; splitting one gate call's packages across two machines is neither built nor turned down, nor is running more than 4 packages at once on Neve.
 - [farm-csharp-offline-proof](farm-csharp-offline-proof.md) — a .NET hub's tier2 on Septim's farm, after the hub began sending each NuGet range's lowest version.

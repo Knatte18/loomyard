@@ -110,7 +110,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		link.dropAnEarlierBuildsPairing(t)
 	})
 
-	// The server rereads its policy at most once a second, so the policy changes have a farm of their own.
+	// The policy changes have a farm of their own, so they run beside the steps above.
 	t.Run("TheServersPolicyDecidesWhichRunsItsFarmTakes", func(t *testing.T) {
 		t.Parallel()
 		link := newPeerLink(t)
