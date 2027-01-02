@@ -129,6 +129,26 @@ func TestWeaverGeometry(t *testing.T) {
 			if cfg, err := got.GateConfig(); err != nil || cfg.Slots != 1 || cfg.TierParallel["tier0"] != 8 {
 				t.Errorf("GateConfig() = (slots %d, tier_parallel %v, %v); want the hub file under this machine's override, slots 1 and tier0 parallel 8", cfg.Slots, cfg.TierParallel, err)
 			}
+			loads := 0
+			counted := gateSlotsLoadedBy(l, func(dirs configengine.Dirs) (gateslot.Config, error) {
+				loads++
+				return gateslot.LoadConfig(dirs)
+			})
+			for range 3 {
+				if limits, err := counted.Limits(); err != nil || limits != wantLimits {
+					t.Errorf("Limits() of the counted pool = (%+v, %v); want %+v", limits, err, wantLimits)
+				}
+			}
+			if loads != 1 {
+				t.Errorf("3 reads of an unchanged config loaded it %d times; want 1", loads)
+			}
+			if err := os.WriteFile(machineConfig, []byte("slots: 2\ntier_parallel: {tier0: 8}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantLimits.Slots = 2
+			if limits, err := counted.Limits(); err != nil || limits != wantLimits || loads != 2 {
+				t.Errorf("Limits() after an edit = (%+v, %v) with %d loads; want %+v with 2", limits, err, loads, wantLimits)
+			}
 			lease, err := got.GateSlots.Acquire(context.Background(), gateslot.Holder{Worktree: worktreeName, Site: "weavergeom_test"})
 			if err != nil {
 				t.Fatalf("GateSlots.Acquire() = %v; want a lease", err)

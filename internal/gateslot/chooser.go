@@ -6,7 +6,6 @@ package gateslot
 import (
 	"cmp"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/Knatte18/lymnet/farmcore"
@@ -56,12 +55,12 @@ type Placement struct {
 	PID int
 	// Worktree is the caller's worktree; its own request in the farm's queue never counts as ahead of it.
 	Worktree string
-	// Records are the run records the caller's machine wrote within HistoryMaxAge before Now, in start order.
-	Records []RunRecord
-	// Retained returns every run record the caller's machine keeps, in start order; nil stands for none.
-	// It is called only for a holder or waiter whose tier Records give no run time.
-	// A record it returns needs only Tier, GateKey, Host, Start, WallSec, Command, Outcome, Build, Carried and Abandoned.
-	Retained func() []RunRecord
+	// History is what the run records the caller's machine wrote within HistoryMaxAge tell.
+	History PlacementHistory
+	// Retained returns the history of tier, a key such as tier0, from records older than those of History too;
+	// nil stands for none.
+	// It is called, at every weighing, only for a holder or waiter whose tier History gives no run time.
+	Retained func(tier string) RunHistory
 	// Host is the caller's machine name, which a record that names no host reads as.
 	Host string
 	// Local is this machine's pool as it stands now.
@@ -262,9 +261,9 @@ func ChooseMachine(p Placement) Choice {
 	if len(p.Farms) == 0 {
 		return Choice{Machine: MachineLocal}
 	}
-	history := RecentRunHistory(p.Records, p.Host, p.Now)
+	history := p.History.runs.startedSince(p.Now.Add(-HistoryMaxAge))
 	other := p.Farms[0].Host
-	overrun := p.localOverrun()
+	overrun := p.History.localOverrun(p.Now)
 	localRun := history.Expected(p.Host, other, p.Tier, p.GateKey)
 	localWait := p.localWait(history, other, overrun)
 	runs := make([]time.Duration, len(p.Farms))
@@ -326,12 +325,6 @@ func (p Placement) farmHasFreeSlots(report farmwire.QueueReport) bool {
 // other is the farm host whose runs stand in for a tier this machine has not run.
 // overrun is this machine's overrun, which scales the expected run times of holders and waiters.
 func (p Placement) localWait(recent RunHistory, other string, overrun float64) time.Duration {
-	retained := sync.OnceValue(func() RunHistory {
-		if p.Retained == nil {
-			return nil
-		}
-		return newRunHistory(p.Retained(), p.Host, time.Time{})
-	})
 	runTime := func(tier, gateKey string) time.Duration {
 		// No record gives a run time to an entry that is no tier run.
 		if tier == "" {
@@ -340,8 +333,11 @@ func (p Placement) localWait(recent RunHistory, other string, overrun float64) t
 		if figure := recent.Expected(p.Host, other, tier, gateKey); figure > 0 {
 			return scaleRunTime(figure, overrun)
 		}
+		if p.Retained == nil {
+			return 0
+		}
 		// The slots are still taken, and a run time of 0 would read them as free now.
-		return scaleRunTime(retained().Expected(p.Host, other, tier, gateKey), overrun)
+		return scaleRunTime(p.Retained(tier).Expected(p.Host, other, tier, gateKey), overrun)
 	}
 	queue := newSlotQueue(p.Local.Slots)
 	for _, holder := range p.Local.Holders {
@@ -364,16 +360,28 @@ func (p Placement) localWait(recent RunHistory, other string, overrun float64) t
 	return queue.startOf(p.Slots)
 }
 
-// localOverrun returns this machine's overrun, the factor its expected run times are scaled by for its present load.
-// It is the median of how many times its unscaled expected run time each of this machine's latest 5 weighed runs took.
-// Only runs to a verdict started within an hour before Placement.Now whose weighing expected a local run time count.
-// Recent runs that took their expected time or less, or none at all, give 0, which scales nothing.
-func (p Placement) localOverrun() float64 {
-	since := p.Now.Add(-overrunMaxAge)
-	var ratios []float64
-	for i := len(p.Records) - 1; i >= 0 && len(ratios) < overrunRuns; i-- {
-		record := p.Records[i]
-		if record.Start.Before(since) || record.HostOr(p.Host) != p.Host || !countsTowardRunTime(record) {
+// weighedRun is a run to a verdict on the caller's machine whose weighing expected a local run time.
+type weighedRun struct {
+	start time.Time
+	// ratio is how many times its unscaled expected run time the run took.
+	ratio float64
+}
+
+// PlacementHistory is what the weighings of one placement read of earlier runs.
+// The zero value knows no run.
+type PlacementHistory struct {
+	runs RunHistory
+	// weighed are the caller's machine's weighed runs, in start order.
+	weighed []weighedRun
+}
+
+// NewPlacementHistory returns the history records give, which are in start order.
+// A record that names no host is of a run on caller, the machine that keeps the records.
+func NewPlacementHistory(records []RunRecord, caller string) PlacementHistory {
+	history := PlacementHistory{runs: NewRunHistory(records, caller)}
+	for i := range records {
+		record := &records[i]
+		if record.HostOr(caller) != caller || !countsTowardRunTime(record) {
 			continue
 		}
 		if record.Placement == nil || record.Placement.Choice == nil || record.Placement.Choice.LocalRunSec <= 0 {
@@ -383,7 +391,22 @@ func (p Placement) localOverrun() float64 {
 		// The weighed run time carries its own weighing's overrun.
 		// A ratio to it would sink to 1 under a steady load, so the ratio is to the unscaled run time.
 		unscaled := choice.LocalRunSec / cmp.Or(choice.LocalOverrun, 1)
-		ratios = append(ratios, record.WallSec/unscaled)
+		history.weighed = append(history.weighed, weighedRun{start: record.Start, ratio: record.WallSec / unscaled})
+	}
+	return history
+}
+
+// localOverrun returns this machine's overrun at now, the factor its expected run times are scaled by for its load.
+// It is the median of how many times its unscaled expected run time each of this machine's latest 5 weighed runs took.
+// Only runs to a verdict started within an hour before now whose weighing expected a local run time count.
+// Recent runs that took their expected time or less, or none at all, give 0, which scales nothing.
+func (h PlacementHistory) localOverrun(now time.Time) float64 {
+	since := now.Add(-overrunMaxAge)
+	var ratios []float64
+	for i := len(h.weighed) - 1; i >= 0 && len(ratios) < overrunRuns; i-- {
+		if run := h.weighed[i]; !run.start.Before(since) {
+			ratios = append(ratios, run.ratio)
+		}
 	}
 	if len(ratios) == 0 {
 		return 0
@@ -487,15 +510,32 @@ func (p Placement) farmWait(report farmwire.QueueReport) time.Duration {
 	return queue.startOf(p.Slots)
 }
 
-// RunHistory holds the records of runs that reached a verdict by host, each host's in start order.
+// hostTier names one tier, by its key such as tier0, on one host.
+type hostTier struct {
+	host, tier string
+}
+
+// timedRun is what a run to a verdict tells of its tier's run time.
+type timedRun struct {
+	gateKey string
+	start   time.Time
+	wallSec float64
+}
+
+// RunHistory holds the runs that reached a verdict by host and tier, each list in start order.
 // The expected run time of a tier run is read from it.
-type RunHistory map[string][]RunRecord
+// The zero value holds none.
+type RunHistory struct {
+	runs map[hostTier][]timedRun
+	// since is the earliest start a run may have and count; the zero time counts every run.
+	since time.Time
+}
 
 // RecentRunHistory returns the history a tier run's expected run time at now is read from:
 // the records that reached a verdict and started within a day before now.
 // It files each under the host it names, or under caller, the machine that keeps records, when it names none.
 func RecentRunHistory(records []RunRecord, caller string, now time.Time) RunHistory {
-	return newRunHistory(records, caller, now.Add(-HistoryMaxAge))
+	return NewRunHistory(records, caller).startedSince(now.Add(-HistoryMaxAge))
 }
 
 // TierKey returns the key of the tier the record's run ran, such as tier0, as a holder or waiter names its tier.
@@ -503,26 +543,30 @@ func (r RunRecord) TierKey() string {
 	return tierKey(r.Tier)
 }
 
-// newRunHistory returns the records that reached a verdict and started at since or later.
+// NewRunHistory returns the history of those of records, which are in start order, that reached a verdict.
 // It files each under the host it names, or under caller when it names none.
-func newRunHistory(records []RunRecord, caller string, since time.Time) RunHistory {
-	history := RunHistory{}
-	for _, record := range records {
-		if record.Start.Before(since) {
-			continue
-		}
+func NewRunHistory(records []RunRecord, caller string) RunHistory {
+	runs := map[hostTier][]timedRun{}
+	for i := range records {
+		record := &records[i]
 		if !countsTowardRunTime(record) {
 			continue
 		}
-		host := record.HostOr(caller)
-		history[host] = append(history[host], record)
+		key := hostTier{host: record.HostOr(caller), tier: record.TierKey()}
+		runs[key] = append(runs[key], timedRun{gateKey: record.GateKey, start: record.Start, wallSec: record.WallSec})
 	}
-	return history
+	return RunHistory{runs: runs}
+}
+
+// startedSince returns the history of the runs of h that started at since or later.
+func (h RunHistory) startedSince(since time.Time) RunHistory {
+	h.since = since
+	return h
 }
 
 // countsTowardRunTime reports whether record is of a tier run that ran a command to a verdict, unabandoned.
 // A build step and a carried tier count as none.
-func countsTowardRunTime(record RunRecord) bool {
+func countsTowardRunTime(record *RunRecord) bool {
 	return !record.Build && !record.Carried && !record.Abandoned && record.Outcome != OutcomeNoVerdict && record.Command != ""
 }
 
@@ -550,11 +594,10 @@ func (h RunHistory) Expected(host, other, tier, gateKey string) time.Duration {
 // latest returns the wall seconds of host's latest historyRuns runs of tier, of gateKey alone when byKey is set.
 func (h RunHistory) latest(host, tier, gateKey string, byKey bool) []float64 {
 	var walls []float64
-	records := h[host]
-	for i := len(records) - 1; i >= 0 && len(walls) < historyRuns; i-- {
-		record := records[i]
-		if record.TierKey() == tier && (!byKey || record.GateKey == gateKey) {
-			walls = append(walls, record.WallSec)
+	runs := h.runs[hostTier{host: host, tier: tier}]
+	for i := len(runs) - 1; i >= 0 && len(walls) < historyRuns; i-- {
+		if run := runs[i]; !run.start.Before(h.since) && (!byKey || run.gateKey == gateKey) {
+			walls = append(walls, run.wallSec)
 		}
 	}
 	return walls

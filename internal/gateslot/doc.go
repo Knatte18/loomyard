@@ -10,6 +10,7 @@
 // Acquire takes the first free slot and writes its Holder record as YAML at `<Dir>/slot-<n>.yaml`.
 // A tier run's record also carries the environment marker of the processes the run starts.
 // Limits is read at every attempt.
+// CachedLimits keeps such a read from loading the config again while it is unchanged.
 // A lowered count takes effect on the next acquire, while a running holder of a higher slot finishes.
 // A read that fails falls back to the limits the pool last read or was told through Pool.KeepLimits, with a warning,
 // so a gate config another lym build rewrites during a call never fails that call's slot wait.
@@ -98,8 +99,10 @@
 // RecentRunHistory and RunHistory.Expected give that run time to any reader.
 // The wait is that of the machine's queue.
 // Locally it counts the holders and the queue tickets of the run's priority or above.
-// A holder or ticket whose tier ran on neither host in the last day takes its run time from every retained run.
-// Only then does a weighing ask for the records older than HistoryMaxAge, through Placement.Retained.
+// A run that waits is weighed again and again.
+// Its records are read into one PlacementHistory before the first weighing.
+// A holder or ticket whose tier ran on neither host in the last day takes its run time from older runs of that tier.
+// Only then does a weighing ask for runs from before HistoryMaxAge, through Placement.Retained.
 // On the farm it reads the queue report.
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
 // Any peer's request that waits to have the farm alone is ahead of every run but one of PriorityLockHolder.
@@ -364,6 +367,8 @@
 // ReadRunRecordsSince opens only the files written since a moment, which their names tell.
 // A RunRecordReader makes that read repeatedly and decodes each file once.
 // Its Keep limits what it holds of each record.
+// Its LatestOfTier returns one tier's newest records of runs to a verdict.
+// It opens the tier's files, which their names tell, from the newest until it has enough of them.
 // The record is a domain log.
 // A run reads the last day's to choose its machine and to keep its heaviest packages apart, and it proceeds without them.
 // Each write also sweeps the directory, and SweepRunLog runs the same sweep.

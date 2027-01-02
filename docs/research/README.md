@@ -207,8 +207,10 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   Outcome: open; the fixed `libunwind8` is not installed on Neve or Septim.
   A test host that crashes so is now rerun once (proposal 3).
 - [lym-gate-cpu-on-caller](lym-gate-cpu-on-caller.md) — what a farm-bound gate call costs the machine that asks, per step, per call and per hour: decoding 14 days of run records is about 80 % of it.
-  Outcome: open; a gate process now decodes one day of records and each file once, bar a full read when a slot holder's or waiter's tier ran on neither host in that day;
-  a call's package graph and marker scans share one listing per module, and the scans parse each test file once;
+  Outcome: open; a gate process now decodes one day of records and each file once,
+  and for a slot holder's or waiter's tier that ran on neither host in that day the newest 200 runs to a verdict of that tier, once per call;
+  a call's package graph and marker scans share one listing per module,
+  and the scans and the search for the packages that hold a test of a tier each parse a test file once;
   the dobby no longer walks every run's history at each tick, its run relay no longer lists every run on each tick,
   and listing a run no longer lists every worktree, but the dobby's CPU on the new code is not measured.
 - [farm-disk-measure-decisions](farm-disk-measure-decisions.md) — several whole gates at once on Septim with a run's temporary files in RAM: three pass, and four fail on tests with fixed time limits.

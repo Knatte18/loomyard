@@ -8,11 +8,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"hash/maphash"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -66,22 +68,77 @@ func HoldsTierTest(dir string, tiers []int) bool {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, entry.Name()), nil, parser.SkipObjectResolution)
-		if err != nil {
+		held := readHeldTiers(filepath.Join(dir, entry.Name()))
+		if held.every || slices.ContainsFunc(held.tiers, func(tier int) bool { return slices.Contains(tiers, tier) }) {
 			return true
-		}
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || !isTestFunctionName(fn.Name.Name) {
-				continue
-			}
-			tier, required := RequiredTier(file, fn)
-			if !required || slices.Contains(tiers, tier) {
-				return true
-			}
 		}
 	}
 	return false
+}
+
+// heldTiers is which tiers' runs execute a test function of one test file.
+type heldTiers struct {
+	// every says a test function of the file runs in every tier, or that the file cannot be read or parsed.
+	every bool
+	// tiers are those a test function of the file requires, each once.
+	tiers []int
+}
+
+// keptTiers is the tiers of a test file with the hash of the content they were read from.
+type keptTiers struct {
+	content uint64
+	held    heldTiers
+}
+
+// tiersRead holds the tiers last read from each test file, by path.
+var tiersRead = struct {
+	sync.Mutex
+	byPath map[string]keptTiers
+}{byPath: map[string]keptTiers{}}
+
+// readHeldTiers returns the tiers of the test file at path.
+// The caller changes nothing in the result.
+// It parses the file only when its content changed since an earlier read in this process.
+func readHeldTiers(path string) heldTiers {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return heldTiers{every: true}
+	}
+	content := maphash.Bytes(fingerprintSeed, source)
+	tiersRead.Lock()
+	kept, found := tiersRead.byPath[path]
+	tiersRead.Unlock()
+	if found && kept.content == content {
+		return kept.held
+	}
+	held := heldTiersOf(path, source)
+	tiersRead.Lock()
+	tiersRead.byPath[path] = keptTiers{content: content, held: held}
+	tiersRead.Unlock()
+	return held
+}
+
+// heldTiersOf returns the tiers of a test file named path that holds source.
+func heldTiersOf(path string, source []byte) heldTiers {
+	file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.SkipObjectResolution)
+	if err != nil {
+		return heldTiers{every: true}
+	}
+	var held heldTiers
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || !isTestFunctionName(fn.Name.Name) {
+			continue
+		}
+		tier, required := RequiredTier(file, fn)
+		if !required {
+			return heldTiers{every: true}
+		}
+		if !slices.Contains(held.tiers, tier) {
+			held.tiers = append(held.tiers, tier)
+		}
+	}
+	return held
 }
 
 // isTestFunctionName reports whether name is that of a function `go test` runs, benchmarks, fuzzes or checks:

@@ -20,22 +20,31 @@ func GateDir(l *lymcwd.Location) string {
 
 // GateSlots returns the gate-slot pool of l's hub.
 // Its slot directory is the Bolt checkout's.
-// Its limits are read strictly from the Bolt checkout's gate.yaml and this machine's override at every acquire.
+// Its limits are those the Bolt checkout's gate.yaml and this machine's override give, loaded strictly.
+// Every read sees a change to either file at once, and parses them only after a change.
 func GateSlots(l *lymcwd.Location) *gateslot.Pool {
+	return gateSlotsLoadedBy(l, gateslot.LoadConfig)
+}
+
+// gateSlotsLoadedBy returns the gate-slot pool of l's hub, whose limits loadConfig reads from the config directories.
+// It loads them again only after a config file changes.
+func gateSlotsLoadedBy(l *lymcwd.Location, loadConfig func(configengine.Dirs) (gateslot.Config, error)) *gateslot.Pool {
 	boltDir := fabriclayout.BoltDir(l.HubPath)
-	return &gateslot.Pool{
-		Dir: GateDir(l),
-		Limits: func() (gateslot.Limits, error) {
-			dirs := fabricengine.ConfigDirs(l)
-			cfg, err := gateslot.LoadConfig(dirs)
-			if err != nil {
-				named := configengine.ConfigFile(boltDir, "gate")
-				for _, file := range gateslot.ConfigFiles(dirs)[1:] {
-					named += " and " + file
-				}
-				return gateslot.Limits{}, fmt.Errorf("load %s: %w", named, err)
-			}
-			return cfg.Limits(), nil
-		},
+	spec := gateslot.ConfigSpec()
+	digest := func() (string, error) {
+		return configengine.InputDigest(fabricengine.ConfigDirs(l), spec)
 	}
+	load := func() (gateslot.Limits, error) {
+		dirs := fabricengine.ConfigDirs(l)
+		cfg, err := loadConfig(dirs)
+		if err != nil {
+			named := configengine.ConfigFile(boltDir, "gate")
+			for _, file := range gateslot.ConfigFiles(dirs)[1:] {
+				named += " and " + file
+			}
+			return gateslot.Limits{}, fmt.Errorf("load %s: %w", named, err)
+		}
+		return cfg.Limits(), nil
+	}
+	return &gateslot.Pool{Dir: GateDir(l), Limits: gateslot.CachedLimits(digest, load)}
 }

@@ -111,6 +111,14 @@ func TreeSample(root int) ([]ProcessSample, error) {
 	return nil, errors.ErrUnsupported
 }
 
+// TreeSampler samples no process tree on Windows.
+type TreeSampler struct{}
+
+// Sample reports errors.ErrUnsupported on Windows.
+func (*TreeSampler) Sample(root int) ([]ProcessSample, error) {
+	return nil, errors.ErrUnsupported
+}
+
 // ResidentInCgroup reports errors.ErrUnsupported on Windows, which has no cgroups.
 func ResidentInCgroup(cgroup string) ([]ProcessSample, error) {
 	return nil, errors.ErrUnsupported

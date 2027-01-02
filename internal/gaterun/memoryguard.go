@@ -79,7 +79,7 @@ func newMemoryGuard(limit int64, out io.Writer) memoryGuard {
 		limit:    limit,
 		floor:    pressureKillFloor,
 		period:   memoryGuardPeriod,
-		sample:   proc.TreeSample,
+		sample:   new(proc.TreeSampler).Sample,
 		own:      func() ([]proc.ProcessSample, error) { return proc.TreeSample(os.Getpid()) },
 		pressure: proc.ReadMemoryLimit,
 		holders:  proc.ResidentInCgroup,

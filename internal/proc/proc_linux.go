@@ -248,17 +248,51 @@ const userHZ = 100
 // It also carries the user plus system CPU time the process has used and the memory it holds resident.
 // A process that ends before it can be read is skipped.
 func TreeSample(root int) ([]ProcessSample, error) {
+	return new(TreeSampler).Sample(root)
+}
+
+// wholeTreeSample is how many samples of a TreeSampler pass from one that reads every process to the next.
+// It bounds how long a tree process stays unseen that got the pid of an outside process that ended since the last sample.
+const wholeTreeSample = 30
+
+// TreeSampler samples one process tree again and again, and mostly leaves the processes outside the tree unread.
+// The zero value has sampled nothing yet.
+// It is not safe for concurrent use.
+type TreeSampler struct {
+	root int
+	// outside holds the live processes the samples so far found outside the tree.
+	outside map[int]bool
+	// taken counts the samples since the last one that read every process.
+	taken int
+}
+
+// Sample returns root and every descendant of it.
+// Each entry carries the parent, the executable path, the CPU time the process has used and the memory it holds resident.
+// A process is missed for at most 30 samples.
+func (s *TreeSampler) Sample(root int) ([]ProcessSample, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil, fmt.Errorf("proc: list /proc: %w", err)
 	}
+	if s.root != root || s.taken >= wholeTreeSample {
+		s.root, s.outside, s.taken = root, nil, 0
+	}
+	s.taken++
 
 	pageSize := int64(os.Getpagesize())
 	children := map[int][]int{}
 	samples := map[int]ProcessSample{}
+	outside := make(map[int]bool, len(s.outside))
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil {
+			continue
+		}
+		// A process joins a tree only by being started in it, so one found outside stays there until its pid is gone.
+		// The exception is an orphan whose parent ended during a sample.
+		// A process inside the tree may have adopted it, so such a process is not marked and is read again.
+		if s.outside[pid] {
+			outside[pid] = true
 			continue
 		}
 		fields, ok := statFieldsAfterName(pid)
@@ -295,8 +329,32 @@ func TreeSample(root int) ([]ProcessSample, error) {
 		sample.Path = executablePath(pid)
 		tree = append(tree, sample)
 		pending = append(pending, children[pid]...)
+		delete(samples, pid)
 	}
+	for pid := range samples {
+		if descendsFromOutside(pid, samples, outside) {
+			outside[pid] = true
+		}
+	}
+	s.outside = outside
 	return tree, nil
+}
+
+// descendsFromOutside reports whether the chain of parents of pid ends at parent 0 or at a pid in outside.
+// The chain is followed through samples, which holds pid.
+func descendsFromOutside(pid int, samples map[int]ProcessSample, outside map[int]bool) bool {
+	// A pid reused between two reads can close the chain into a loop, so the walk takes no more steps than there are samples.
+	for range len(samples) {
+		parent := samples[pid].Parent
+		if parent == 0 || outside[parent] {
+			return true
+		}
+		if _, read := samples[parent]; !read {
+			return false
+		}
+		pid = parent
+	}
+	return false
 }
 
 // ResidentInCgroup returns every process whose cgroup v2 path is cgroup or lies below it.

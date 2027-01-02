@@ -339,7 +339,8 @@ func ReadRunRecordsSince(dir string, since time.Time) ([]RunRecord, error) {
 	return new(RunRecordReader).ReadSince(dir, since)
 }
 
-// RunRecordReader reads the run records of one directory repeatedly and decodes each file once.
+// RunRecordReader reads the run records of one directory repeatedly.
+// Repeated reads since a moment decode each file once.
 // The zero value has read nothing yet.
 // It is safe for concurrent use.
 type RunRecordReader struct {
@@ -387,6 +388,44 @@ func (r *RunRecordReader) ReadSince(dir string, since time.Time) ([]RunRecord, e
 		records = append(records, record)
 	}
 	r.decoded = decoded
+	return records, nil
+}
+
+// LatestOfTier returns the newest count records in dir of runs of tier, a key such as tier0, that reached a verdict.
+// They are in file-name order.
+// A record of a carried or abandoned run, a build or a run with no verdict is none of them.
+// It reads the tier's files from the newest until it holds count records, and decodes each at every call.
+// A file that does not decode is logged and skipped, and a directory that does not exist reads as no records.
+func (r *RunRecordReader) LatestOfTier(dir, tier string, count int) ([]RunRecord, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list gate run records: %w", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if name := entry.Name(); !entry.IsDir() && filepath.Ext(name) == ".json" && strings.Contains(name, "-"+tier+"-") {
+			names = append(names, name)
+		}
+	}
+	var records []RunRecord
+	for i := len(names) - 1; i >= 0 && len(records) < count; i-- {
+		record, err := decodeRunRecord(filepath.Join(dir, names[i]))
+		if err != nil {
+			logger.Warn("read gate run record", "file", names[i], "error", err.Error())
+			continue
+		}
+		if !countsTowardRunTime(&record) {
+			continue
+		}
+		if r.Keep != nil {
+			record = r.Keep(record)
+		}
+		records = append(records, record)
+	}
+	slices.Reverse(records)
 	return records, nil
 }
 
