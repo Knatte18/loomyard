@@ -773,8 +773,8 @@ func TestCitations(t *testing.T) {
 		},
 		{
 			"PatternChangesBulletWithSuffixIsSkippedAndWithoutIsRead",
-			"## PATTERN changes\n\n- `PATTERN-a` — adds: rule `x`." + bulletSuffix + "\n- `PATTERN-b` — adds: rule `y`.\n\n## Notes\n\n- `PATTERN-c` — adds: rule `z`." + bulletSuffix + "\n",
-			[]Citation{{"PATTERN-b", 4, false}, {"y", 4, false}, {"PATTERN-c", 8, false}, {"z", 8, false}},
+			"## PATTERN changes\n\n- `PATTERN-a` — adds: rule `x`." + bulletSuffix + "\n- `PATTERN-b` — adds: rule `y`.\n- `PATTERN-d` — background: \"uses `gone`\" → \"uses `made`\"\n\n## Notes\n\n- `PATTERN-c` — adds: rule `z`." + bulletSuffix + "\n",
+			[]Citation{{"PATTERN-b", 4, false}, {"y", 4, false}, {"PATTERN-c", 9, false}, {"z", 9, false}},
 		},
 		{
 			"CarryOverBlockIsSkippedUnclosedRunsToTheEnd",

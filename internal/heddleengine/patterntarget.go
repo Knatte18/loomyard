@@ -314,17 +314,17 @@ func (s *Store) applyBackgroundEdit(change PatternChange) (edited bool, err erro
 	if local.HoldsBackgroundEdit(change.OldBackground, change.NewBackground) {
 		return false, nil
 	}
-	err = s.EditPatternBackground(change.ID, change.OldBackground, change.NewBackground)
+	err = s.editPatternBackground(change.ID, change.OldBackground, change.NewBackground)
 	if err != nil && strings.Contains(local.Background, change.NewBackground) {
 		return false, fmt.Errorf("%w; the background holds the new text, so nothing is left to do when this edit was made before", err)
 	}
 	return err == nil, err
 }
 
-// EditPatternBackground puts newText in place of oldText in the background of the PATTERN entry id.
+// editPatternBackground puts newText in place of oldText in the background of the PATTERN entry id.
 // Neither text may be blank.
 // The store is unchanged on an error.
-func (s *Store) EditPatternBackground(id, oldText, newText string) error {
+func (s *Store) editPatternBackground(id, oldText, newText string) error {
 	local, err := s.patternEntry(id)
 	if err != nil {
 		return err

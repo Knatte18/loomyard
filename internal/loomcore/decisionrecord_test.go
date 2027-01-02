@@ -236,6 +236,71 @@ func TestDecisionEntries(t *testing.T) {
 	}
 }
 
+func TestBackgroundEditRefusal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const (
+		wayCopy  = "way forward: copy the place word for word from the background that `lym heddle get pattern-a` prints"
+		wayApart = "way forward: strike the entry's declared changes with --pattern-action withdraws, then declare them again, with changes that meet in one place as one edit"
+	)
+	edit := func(oldText, newText string) loomcore.BackgroundTextEdit {
+		return loomcore.BackgroundTextEdit{Old: oldText, New: newText}
+	}
+	held := func(background string, e loomcore.BackgroundTextEdit, declared ...loomcore.BackgroundTextEdit) loomcore.BackgroundEditFacts {
+		return loomcore.BackgroundEditFacts{ID: "PATTERN-a", Held: true, Background: background, Declared: declared, Edit: e}
+	}
+	tests := []struct {
+		name  string
+		facts loomcore.BackgroundEditFacts
+		want  string
+	}{
+		{"EditsOfSeparatePlaces", held("One. Two.", edit("Two.", "Second."), edit("One.", "First.")), ""},
+		{"IndentOfABullet", held("- A.\n- B.", edit("- B.", "  - B.")), ""},
+		{"NewTextEndingInALineBreak", held("- One.\n- Two.", edit("- Two.", "- Two.\n- Three.\n")), ""},
+		{"DeclaredEditThatFitsNowhereBarsNothing", held("One.", edit("One.", "First."), edit("Gone.", "New.")), ""},
+		{
+			"CommittedEntry", loomcore.BackgroundEditFacts{ID: "PATTERN-a", Committed: true},
+			"the background of PATTERN-a is a committed file, which the task's own commits change; way forward: record the decision without the --pattern-* flags and name the edit in its text",
+		},
+		{
+			"EntryNotHeld", loomcore.BackgroundEditFacts{ID: "PATTERN-a"},
+			"heddle holds no PATTERN entry PATTERN-a; way forward: name an entry PATTERN.local.md holds",
+		},
+		{
+			"OldTextAbsent", held("One.", edit("Gone.", "New.")),
+			`the background of PATTERN-a does not hold the old text "Gone."; ` + wayCopy,
+		},
+		{
+			"OldTextTwice", held("One. One.", edit("One.", "New.")),
+			`the background of PATTERN-a holds the old text "One." more than once; ` + wayCopy + ", with enough of the text around it to name one place",
+		},
+		{
+			"OldTextThatAnEarlierEditWrites", held("One.", edit("Two.", "Three."), edit("One.", "One. Two.")),
+			`the old text "Two." of PATTERN-a stands only in what the declared edit of "One." writes; way forward: declare that edit again, with its old text "One." and the final new text`,
+		},
+		{
+			"RedeclaredEditThatBreaksALaterOne", held("Alpha.", edit("Alpha.", "Delta."), edit("Alpha.", "Beta."), edit("Beta.", "Gamma.")),
+			`with this edit of PATTERN-a, the declared edit of "Beta." is not left made once, so the landing would go wrong; ` + wayApart,
+		},
+		{
+			"EditThatWritesAnEarlierOldTextAgain", held("Alpha. Beta.", edit("Alpha.", "New Beta."), edit("Beta.", "Gamma.")),
+			`with this edit of PATTERN-a, the declared edit of "Beta." is not left made once, so the landing would go wrong; ` + wayApart,
+		},
+		{
+			"EditThatAnEarlierOneLeavesNoPlaceFor", held("Alpha. Beta.", edit("Alpha. Beta.", "Gamma."), edit("Beta.", "Delta.")),
+			`beside the declared edits of PATTERN-a, the edit of "Alpha. Beta." is not left made once, so the landing would go wrong; ` + wayApart,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := loomcore.BackgroundEditRefusal(tt.facts); got != tt.want {
+				t.Errorf("BackgroundEditRefusal(%+v) = %q; want %q", tt.facts, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDropsCreateRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

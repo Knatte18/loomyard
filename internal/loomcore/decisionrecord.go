@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -106,6 +107,101 @@ func DarnRecordRefusal(f DarnRecordFacts) string {
 		return "the decision record is missing an entry its history held: " + strings.Join(f.LostEntries, "; ") + "; " + decisionWayEntryMissing
 	}
 	return ""
+}
+
+// BackgroundTextEdit is one edit of a PATTERN background: Old is the text it replaces and New the text it puts there.
+type BackgroundTextEdit struct{ Old, New string }
+
+// BackgroundEditFacts is what a decision call read of one edit of a PATTERN entry's background.
+type BackgroundEditFacts struct {
+	// ID is the entry ID the edit names.
+	ID string
+	// Committed reports whether the committed PATTERN overview holds the entry.
+	Committed bool
+	// Held reports whether the hub's store holds the entry as a PATTERN entry.
+	// Background is the one it holds, and needs setting only when Held.
+	Held       bool
+	Background string
+	// Declared holds the edits of this entry that the record declares, in record order.
+	Declared []BackgroundTextEdit
+	// Edit is the edit the call declares. It takes the place of a declared edit of the same old text.
+	Edit BackgroundTextEdit
+}
+
+// BackgroundEditRefusal returns why the edit of f may not be declared, empty when it may.
+// The entry must be held and not committed, and the old text must stand exactly once in its background.
+// Made in order with the declared edits, the edit must read as made at the end.
+// So must every declared edit that reads as made without it.
+func BackgroundEditRefusal(f BackgroundEditFacts) string {
+	const (
+		wayCopy  = "way forward: copy the place word for word from the background that `lym heddle get %s` prints"
+		wayApart = "way forward: strike the entry's declared changes with --pattern-action withdraws, then declare them again, with changes that meet in one place as one edit"
+	)
+	slug := strings.ToLower(f.ID)
+	if f.Committed {
+		return fmt.Sprintf("the background of %s is a committed file, which the task's own commits change; way forward: record the decision without the --pattern-* flags and name the edit in its text", f.ID)
+	}
+	if !f.Held {
+		return fmt.Sprintf("heddle holds no PATTERN entry %s; way forward: name an entry PATTERN.local.md holds", f.ID)
+	}
+	switch strings.Count(f.Background, f.Edit.Old) {
+	case 0:
+		for _, declared := range f.Declared {
+			if declared.Old != f.Edit.Old && strings.Contains(declared.New, f.Edit.Old) {
+				return fmt.Sprintf("the old text %q of %s stands only in what the declared edit of %q writes; way forward: declare that edit again, with its old text %q and the final new text", f.Edit.Old, f.ID, declared.Old, declared.Old)
+			}
+		}
+		return fmt.Sprintf("the background of %s does not hold the old text %q; "+wayCopy, f.ID, f.Edit.Old, slug)
+	case 1:
+	default:
+		return fmt.Sprintf("the background of %s holds the old text %q more than once; "+wayCopy+", with enough of the text around it to name one place", f.ID, f.Edit.Old, slug)
+	}
+
+	edits := slices.Clone(f.Declared)
+	if at := slices.IndexFunc(edits, func(e BackgroundTextEdit) bool { return e.Old == f.Edit.Old }); at >= 0 {
+		edits[at] = f.Edit
+	} else {
+		edits = append(edits, f.Edit)
+	}
+	unmade, unmadeWithout := unmadeBackgroundEdits(f.Background, edits), unmadeBackgroundEdits(f.Background, f.Declared)
+	if unmade[f.Edit.Old] {
+		return fmt.Sprintf("beside the declared edits of %s, the edit of %q is not left made once, so the landing would go wrong; "+wayApart, f.ID, f.Edit.Old)
+	}
+	for _, e := range edits {
+		if unmade[e.Old] && !unmadeWithout[e.Old] {
+			return fmt.Sprintf("with this edit of %s, the declared edit of %q is not left made once, so the landing would go wrong; "+wayApart, f.ID, e.Old)
+		}
+	}
+	return ""
+}
+
+// unmadeBackgroundEdits makes edits in order on background and returns the old texts of those not left made once.
+// Such an edit did not find its old text exactly once, or the background does not read as holding it at the end.
+func unmadeBackgroundEdits(background string, edits []BackgroundTextEdit) map[string]bool {
+	unmade := map[string]bool{}
+	for _, e := range edits {
+		if strings.Count(background, e.Old) != 1 {
+			unmade[e.Old] = true
+			continue
+		}
+		background = strings.TrimSpace(strings.Replace(background, e.Old, e.New, 1))
+	}
+	for _, e := range edits {
+		// An old text that stands again, outside an edit that keeps it, would be replaced a second time.
+		if !backgroundReadsAs(background, e.New) || (!strings.Contains(e.New, e.Old) && strings.Contains(background, e.Old)) {
+			unmade[e.Old] = true
+		}
+	}
+	return unmade
+}
+
+// backgroundReadsAs reports whether the trimmed background holds text.
+// The blanks at an end of text may be gone where the trim of the background cut them.
+func backgroundReadsAs(background, text string) bool {
+	return strings.Contains(background, text) ||
+		strings.HasSuffix(background, strings.TrimRightFunc(text, unicode.IsSpace)) ||
+		strings.HasPrefix(background, strings.TrimLeftFunc(text, unicode.IsSpace)) ||
+		background == strings.TrimSpace(text)
 }
 
 // DecisionEntry is one decision of a call: the per-entry flags of a one-entry call, or one object of the --from file.

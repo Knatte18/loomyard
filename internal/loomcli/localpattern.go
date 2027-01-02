@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
@@ -109,9 +110,8 @@ func enteredPatternChange(entry loomcore.DecisionEntry) discussionparser.Pattern
 	return discussionparser.PatternChange{ID: id, Action: action, Text: strings.TrimSpace(entry.PatternText)}
 }
 
-// backgroundEditRefusal returns why an edit of a PATTERN background among ds cannot be made, empty when all can.
-// An edit needs an entry the hub's heddle store holds and the worktree of l does not commit.
-// Its old text must stand once in the background, as that reads after the edits the record at recordPath declares.
+// backgroundEditRefusal returns why an edit of a PATTERN background among ds may not be declared, empty when all may.
+// Each is judged against the committed files of l, the hub's store and the record at recordPath.
 func backgroundEditRefusal(l *lymcwd.Location, recordPath string, ds []discussionparser.AddedDecision) (string, error) {
 	var edits []discussionparser.PatternChange
 	for _, d := range ds {
@@ -136,21 +136,42 @@ func backgroundEditRefusal(l *lymcwd.Location, recordPath string, ds []discussio
 	}
 	declared, _ := discussionparser.ParsePatternChanges(record)
 	for _, edit := range edits {
-		if _, committed := pattern.EntryBullet(overview, edit.ID); committed {
-			return fmt.Sprintf("the background of %s is a committed file, which the task's own commits change; way forward: record the decision without the --pattern-* flags and name the edit in its text", edit.ID), nil
+		facts, err := backgroundEditFacts(overview, store, declared, edit)
+		if err != nil {
+			return "", err
 		}
-		oldText, newText, _ := edit.BackgroundEdit()
-		for _, earlier := range declared {
-			if earlierOld, earlierNew, edits := earlier.BackgroundEdit(); edits && earlier.ID == edit.ID && earlierOld != oldText {
-				// A declared edit that no longer fits is reported when it is applied, so it bars no other edit here.
-				_ = store.EditPatternBackground(earlier.ID, earlierOld, earlierNew)
-			}
-		}
-		if err := store.EditPatternBackground(edit.ID, oldText, newText); err != nil {
-			return err.Error(), nil
+		if refusal := loomcore.BackgroundEditRefusal(facts); refusal != "" {
+			return refusal, nil
 		}
 	}
 	return "", nil
+}
+
+// backgroundEditFacts returns what overview, store and the declared changes hold for the background edit.
+// A stored PATTERN entry that does not parse is an error.
+func backgroundEditFacts(overview []byte, store heddleengine.Store, declared []discussionparser.PatternChange, edit discussionparser.PatternChange) (loomcore.BackgroundEditFacts, error) {
+	oldText, newText, _ := edit.BackgroundEdit()
+	facts := loomcore.BackgroundEditFacts{ID: edit.ID, Edit: loomcore.BackgroundTextEdit{Old: oldText, New: newText}}
+	for _, change := range declared {
+		if declaredOld, declaredNew, edits := change.BackgroundEdit(); edits && change.ID == edit.ID {
+			facts.Declared = append(facts.Declared, loomcore.BackgroundTextEdit{Old: declaredOld, New: declaredNew})
+		}
+	}
+	if _, committed := pattern.EntryBullet(overview, edit.ID); committed {
+		facts.Committed = true
+		return facts, nil
+	}
+	slug := strings.ToLower(edit.ID)
+	held, found := store.Get(slug)
+	if !found || !slices.Contains(held.Targets, heddleengine.PatternFileTarget) {
+		return facts, nil
+	}
+	local, err := pattern.ParseLocalEntry(held.Text)
+	if err != nil {
+		return facts, fmt.Errorf("entry %q: %w", slug, err)
+	}
+	facts.Held, facts.Background = true, local.Background
+	return facts, nil
 }
 
 // entriesChangePattern reports whether any entry carries the PATTERN-change form.

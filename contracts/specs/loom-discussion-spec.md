@@ -52,8 +52,11 @@ A committed entry's background is a file the task's own commits change, so no bu
 Both texts stand in double quotes, with a quote written `\"`, a backslash `\\` and a line break `\n`, and neither is blank.
 The old text is copied word for word from the background and stands there exactly once:
 `lym loom decision add` refuses any other, and the landing writes none of the record's changes and reports it.
-An entry may have several such bullets, each with its own old text, beside an `adds` or `changes` bullet but never beside `removes`.
-They are made in the order listed.
+At the landing, an edit whose old text is gone and whose new text, not a part of the old one, stands in the background
+counts as made, so a repeated landing changes nothing.
+An entry may have several such bullets, each with its own old text, beside a `changes` bullet but never beside `removes`.
+An entry the task adds has no background to edit.
+Each old text stands in the background as it is before any of the edits, and no edit brings another's old text back.
 
 An `adds` or `changes` bullet prescribes the overview line `` - `PATTERN-<id>` — <new entry text> ``.
 The discussion check refuses that line as a `pattern-change-over-cap` finding when its rule text is over the cap.
@@ -122,7 +125,7 @@ A Record-Write record's citations are not tested, and neither is its relevant li
   One whose name stands in a file that quarry could not read whole, and that may declare it, passes.
 - A task that creates or removes the cited thing marks it with ` (new)` or ` (removed)` right after the closing backtick, and a marked citation is not tested.
 - A token holding whitespace or `<` is not tested, so a name that must not exist is written as a `<placeholder>`.
-- The parts no writer authors are not tested: fenced blocks, `### Added after Discussion` entries, appended `## PATTERN changes` bullets and carry-over blocks.
+- The parts no writer authors are not tested: fenced blocks, `### Added after Discussion` entries, appended and `background` bullets of `## PATTERN changes`, and carry-over blocks.
 
 Bound: a marked token or one holding `<` is exempt.
 A writer can excuse a wrong claim that way, and review still reads it.
