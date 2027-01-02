@@ -136,6 +136,20 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			t.Errorf("stdout = %q; want the -trimpath line once, for the guard group alone, since the listed tier runs no command", g.stdout.String())
 		}
 		f.requireFree(t)
+
+		// A file of another kind beside the document would widen a computed scope to the whole tree.
+		f.edit(t, "docs/figures.json", "{}\n")
+		f.writeGates(t, "go", func(cfg map[string]any) {
+			cfg["tiers"].(map[string]any)["tier0"].(map[string]any)["carry"] = false
+		})
+		f.removeGreen(t)
+		alone := f.gate(t, f.pair, nil, "--gate", "finalize", "--guards-only", "--tier0-base", f.mergeBase)
+		f.wantArgs(t, alone, scopesGuardInvocation)
+		if run, _ := guardRunRecordOf(t, alone.stdout.String(), 0); run.GateKey != "finalize" {
+			t.Errorf("guard step run record = %+v; want the finalize key", run)
+		}
+		f.writeGates(t, "python", nil)
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize", "--guards-only"))
 	})
 
 	f.step(t, "a run agent's one-test call of a tier3 that is not billed runs it over an empty diff", func(t *testing.T) {

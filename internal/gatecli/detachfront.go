@@ -393,6 +393,9 @@ func (r testRequest) words() []string {
 	if r.guards {
 		words = append(words, "--guards")
 	}
+	if r.guardsOnly {
+		words = append(words, "--"+gateslot.GuardsOnlyFlag)
+	}
 	if r.noCarry {
 		words = append(words, "--"+gateslot.NoCarryFlag)
 	}

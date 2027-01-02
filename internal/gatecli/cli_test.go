@@ -150,6 +150,8 @@ func TestCallRefusals(t *testing.T) {
 		{name: "--diff without --gate names a key of scope all", args: []string{"test", "--diff"}, want: "name a key of scope all with --gate"},
 		{name: "--tier0-base without --gate names a key of scope all", args: []string{"test", "--tier0-base", "main"}, want: "name a key of scope all with --gate"},
 		{name: "--tier0-base beside --diff keeps one", args: []string{"test", "--gate", "finalize", "--diff", "--tier0-base", "main"}, want: "keep one of --diff and --tier0-base"},
+		{name: "--guards-only without --gate names --gate", args: []string{"test", "--guards-only"}, want: "name the key with --gate"},
+		{name: "--guards-only with explicit targets is two scope forms", args: []string{"test", "--gate", "finalize", "--guards-only", "./pkg"}, want: "one scope form"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

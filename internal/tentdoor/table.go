@@ -151,7 +151,7 @@ var agentRows = []Row{
 	{Command: "gate test", roles: builders, Argument: OwnPath, RunsCode: true, Flags: []Flag{
 		{Name: "all", Kind: Switch}, {Name: "base", Kind: Word}, {Name: "card", Kind: Word}, {Name: "copies", Kind: Word},
 		{Name: "diff", Kind: Switch}, {Name: "dir", Short: "C", Kind: OwnPath}, {Name: "gate", Kind: Word},
-		{Name: "guards", Kind: Switch}, {Name: "host", Kind: Word}, {Name: "main-packages", Kind: Switch},
+		{Name: "guards", Kind: Switch}, {Name: "guards-only", Kind: Switch}, {Name: "host", Kind: Word}, {Name: "main-packages", Kind: Switch},
 		{Name: "no-carry", Kind: Switch}, {Name: "restart", Kind: Switch}, {Name: "stop-on-fail", Kind: Switch},
 		{Name: "tags", Kind: Word}, {Name: "tier", Kind: Word}, {Name: "tier0-base", Kind: Word},
 		{Name: "upto", Kind: Word}, {Name: "wait", Kind: Switch},

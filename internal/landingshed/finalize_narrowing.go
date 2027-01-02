@@ -14,13 +14,13 @@ import (
 // Tier0 then runs over the diff from the task's merge base with the parent before that merge, the other tiers whole.
 // That diff holds the run's whole change and the parent commits merged by that merge,
 // so a break between the two that each passed alone still reaches tier0.
-// A darn tree-scoped call keeps its targets.
+// A darn tree-scoped call keeps its targets, or its guard tests alone.
 // Any other pass runs the key's call as it is.
 func (fz *Finalize) narrowedGate() verifyGate {
 	gate := fz.gate
 	if fz.mergeInBase != "" && gate.keyRunsWhole(finalizeName) && fz.changeTrustsNarrowing() {
 		gate.tier0Base = fz.mergeInBase
-		logger.Info("landingshed: the gate's call names the task's merge base with the parent before the merge-in for tier0 to diff from; a call with explicit targets keeps them", "producer", finalizeName, "base", fz.mergeInBase)
+		logger.Info("landingshed: the gate's call names the task's merge base with the parent before the merge-in for tier0 to diff from; a call with explicit targets or of guard tests alone keeps its scope", "producer", finalizeName, "base", fz.mergeInBase)
 	}
 	return gate
 }

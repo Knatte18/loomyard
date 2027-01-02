@@ -255,9 +255,10 @@ func solutionLists(dir, solution, project string) bool {
 // unreachedTestLines returns one stderr line per run directory in which a whole run of runs leaves tests out:
 // those of cfg's own language that no whole run of a declared tier reaches, a manual one included.
 // A call of explicit targets, one with words after `--` and one in a checkout of a base get none.
+// Neither does a call that runs marked or guard tests alone.
 func unreachedTestLines(cfg gateslot.Config, request testRequest, runs []tierRun, sc scope) []string {
 	places := scopeKindOf(cfg).tests
-	if places.list == nil || sc.form == scopeTargets || sc.form == scopeMarked || len(request.args) > 0 || request.checkoutRoot != "" {
+	if places.list == nil || slices.Contains([]string{scopeTargets, scopeMarked, scopeGuardsOnly}, sc.form) || len(request.args) > 0 || request.checkoutRoot != "" {
 		return nil
 	}
 	var lines, seen []string

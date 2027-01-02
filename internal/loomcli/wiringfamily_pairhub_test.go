@@ -296,8 +296,8 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 	})
 
-	t.Run("HardenerRecipeWiresItsSettings", func(t *testing.T) { wiringHardenerRecipe(t, hub, location) })
 	t.Run("DarnTreeScopeFollowsTheTaskDiff", func(t *testing.T) { wiringTreeScope(t, hub, location) })
+	t.Run("HardenerRecipeWiresItsSettings", func(t *testing.T) { wiringHardenerRecipe(t, hub, location) })
 	t.Run("RiskBudgetReachesEveryReader", func(t *testing.T) { wiringRiskBudgetReachesEveryReader(t, hub, location) })
 
 	// This step comes last on the shared hub, since it leaves the template pair's checkout detached.

@@ -86,7 +86,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 	var tiers []int
 	var upto, copies int
 	var cards []string
-	var all, guards, wait, mainPackages, stopOnFail, noCarry, diff, restart bool
+	var all, guards, guardsOnly, wait, mainPackages, stopOnFail, noCarry, diff, restart bool
 	testCmd := &cobra.Command{
 		Use:         "test [<targets>...]",
 		Short:       "run the hub's test tiers once their gate slots are free",
@@ -120,7 +120,7 @@ Examples:
 			request := testRequest{
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
 				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll, hostLoad: seams.hostLoad,
-				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
+				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, guardsOnly: guardsOnly, targets: args,
 				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host, restart: restart,
 				phase: phaseFrom(cmd.Context()), frontTree: frontTreeFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
 				orch: strandRole(os.Getenv(agentname.StrandNameEnv)) == agentname.RoleOrch, ownCall: os.Getenv(gateslot.OwnCallEnv) != "",
@@ -148,6 +148,7 @@ Examples:
 	testCmd.Flags().StringVar(&base, "base", "", "revision whose diff to the working tree is the scope")
 	testCmd.Flags().BoolVar(&all, "all", false, "run every tier over its all_targets")
 	testCmd.Flags().BoolVar(&guards, "guards", false, "after the listed tiers, run every //lym:guard test of the module, and without --all the //lym:seam tests over edited packages, under the tier its file belongs to")
+	testCmd.Flags().BoolVar(&guardsOnly, gateslot.GuardsOnlyFlag, false, "with --gate, run no listed tier, only the module's //lym:guard tests and the //lym:seam tests over edited packages, for a change that no package's own tests cover")
 	testCmd.Flags().BoolVar(&stopOnFail, gateslot.StopOnFailFlag, false, "end the call at its first failed run, so no later tier, vet or guard run starts")
 	testCmd.Flags().BoolVar(&noCarry, gateslot.NoCarryFlag, false, "run every tier of the call even where its last green run covers the unchanged tree")
 	testCmd.Flags().BoolVar(&diff, gateslot.DiffFlag, false, "with --gate naming a key of scope all, run its tiers over the diff from the merge base with the parent branch instead of the whole tree")
@@ -299,6 +300,8 @@ type testRequest struct {
 	all bool
 	// guards is the --guards flag: run the guard step after the listed tiers.
 	guards bool
+	// guardsOnly is the --guards-only flag: no listed tier of the --gate key runs a command, and the guard step runs.
+	guardsOnly bool
 	// stopOnFail is the --stop-on-fail flag: the call ends at its first failed run, bar one that judged no code.
 	stopOnFail bool
 	// noCarry is the --no-carry flag: every tier of the call runs as a carry: false tier does, so no green record is carried.

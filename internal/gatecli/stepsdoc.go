@@ -124,6 +124,13 @@
 // Under `--card`, the step also takes a dependent package's guard test when the listed run of the test's tier
 // holds the cards' packages alone.
 //
+// A `--gate` call with `--guards-only` runs this step alone, whatever scope its key has.
+// It is for a change that no package's own tests cover, such as one of documents.
+// Each listed tier passes with zero discovered, a tier with `carry: false` included.
+// The step takes the guard tests of every tier, bar the watched ones that the change leaves alone.
+// That change is the diff from the merge base with the parent branch.
+// A hub with no tier of the `go` row has no guard test, so the call runs none there and passes.
+//
 // The step also takes each `//lym:seam <unit>#<Type>` test of tier0 or tier1 that the change concerns.
 // The change concerns it when it edits a Go file in the directory `<unit>` names.
 // So a new struct field that code in another package leaves unfilled fails the change's own gate.

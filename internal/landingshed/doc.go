@@ -117,7 +117,7 @@
 // When the key has scope all, tier0 in the gate of a run landing alone
 // runs over the packages that the run's whole change and the parent commits merged by its merge-in reach,
 // and the key's other tiers run whole.
-// A darn tree-scoped call keeps its targets, which that narrowing does not touch.
+// A darn tree-scoped call keeps its targets, or its guard tests alone, which that narrowing does not touch.
 // The narrowing does not apply to a beam's landing on its parent, or when no merge base was read before the merge.
 // Nor does it apply when the diff from that merge base to the task head touches an untrusted file.
 // A trusted file is a file under `docs/`,

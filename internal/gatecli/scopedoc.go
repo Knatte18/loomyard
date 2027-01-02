@@ -4,7 +4,8 @@
 // # Scope
 //
 // A call takes one scope form:
-// explicit `<targets>`, `--all`, `--card <id>`, `--base <rev>` or, with none of them, the computed form.
+// explicit `<targets>`, `--all`, `--card <id>`, `--base <rev>`, `--guards-only` or, with none of them, the computed form.
+// The Guard step section says what `--guards-only` runs.
 // Explicit targets replace each run's `{targets}` and run in the `-C` directory, else in the tier's `dir`.
 // With `-C` they go in as typed.
 // Without it, a path that names nothing in the tier's `dir` is read from the worktree root:
@@ -26,7 +27,7 @@
 // Flag-shape refusals need no config and no hub:
 // `--tags`; a `--tier` word that is no number, whose refusal names the number form; a negative `--upto`;
 // `-C` without explicit targets; `--gate` beside `--tier`, `--upto`, `--all` or `--base`;
-// more than one scope form; and `--main-packages` without `--card`.
+// more than one scope form; `--guards-only` without `--gate` or beside `--diff`; and `--main-packages` without `--card`.
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
 // Once the config is loaded, its call is refused in two cases, neither of which refuses an orch's call.
 // The first is for a tier whose `gate.tiers.<tier>.tmux` is true, whatever its number:

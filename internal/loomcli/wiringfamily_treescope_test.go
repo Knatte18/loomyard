@@ -19,6 +19,7 @@ import (
 )
 
 // wiringTreeScope pins the tree-scope answer of the template pair's wiring over its committed diff.
+// A diff under a tree with no target is scoped over the guard tests alone.
 // A diff wholly under the trees is scoped over the touched targets,
 // and it stays scoped after a merge that brings in only the parent's production change, which the merge base leaves out.
 // The wired reader answers each gate key, adding `--stop-on-fail` to the darn-write key alone,
@@ -30,9 +31,9 @@ func wiringTreeScope(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location)
 
 	writeConfigFile(t, boardConfigFile(hub.Path, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"docs": "", "tools": "./tools/..."}`))
 
-	// scopedCall returns the call a tree-scoped site runs: its row key's call followed by the touched trees' targets.
-	scopedCall := func(gateKey, targets string) string {
-		return "lym gate test --wait --gate " + gateKey + " " + targets
+	// scopedCall returns the call a tree-scoped site runs: its row key's call followed by the words that scope it.
+	scopedCall := func(gateKey, scope string) string {
+		return "lym gate test --wait --gate " + gateKey + " " + scope
 	}
 	c := &loomCLI{recipe: shedrun.RecipeDarn, location: location}
 	if err := c.wireTreeScope(location); err != nil {
@@ -55,28 +56,35 @@ func wiringTreeScope(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location)
 		c.verifySource(),
 		parentLockDeps(location, shedrun.SelfRunID, "", ""),
 	)
-	assertScoped := func(when string) {
+	assertScoped := func(scope, when string) {
 		t.Helper()
 		for _, tt := range []struct{ gateKey, want string }{
-			{"darn-write", scopedCall("darn-write", "./tools/...") + " --stop-on-fail"},
-			{"code-burler-fix", scopedCall("code-burler-fix", "./tools/...")},
-			{"finalize", scopedCall("finalize", "./tools/...")},
+			{"darn-write", scopedCall("darn-write", scope) + " --stop-on-fail"},
+			{"code-burler-fix", scopedCall("code-burler-fix", scope)},
+			{"finalize", scopedCall("finalize", scope)},
 		} {
 			if command, scoped, err := c.env.VerifyTreeScope(tt.gateKey); err != nil || !scoped || command != tt.want {
 				t.Errorf("wired VerifyTreeScope(%s) %s = %q, %v, %v; want %q, true, nil", tt.gateKey, when, command, scoped, err, tt.want)
 			}
 		}
-		want := scopedCall("finalize", "./tools/...")
+		want := scopedCall("finalize", scope)
 		if command, err := landing.VerifyCommand("finalize"); err != nil || command != want {
 			t.Errorf("VerifyCommand(finalize) %s = %q, %v; want %q, nil", when, command, err, want)
 		}
 	}
 
-	gitkit.CommitFile(t, hub.PairCodeWorktree(slug), "tools/a.go", "package tools\n", "tools change")
-	assertScoped("over a diff wholly under the trees")
+	commit := func(dir, rel, content, message string) {
+		t.Helper()
+		gitkit.CommitFile(t, dir, rel, content, message)
+	}
+	commit(hub.PairCodeWorktree(slug), "docs/a.md", "a\n", "docs change")
+	assertScoped("--guards-only", "over a diff of documents alone")
+
+	commit(hub.PairCodeWorktree(slug), "tools/a.go", "package tools\n", "tools change")
+	assertScoped("./tools/...", "over a diff wholly under the trees")
 
 	prime := hub.PrimeWorktree()
-	gitkit.CommitFile(t, prime, "internal/p.go", "package internal\n", "parent production change")
+	commit(prime, "internal/p.go", "package internal\n", "parent production change")
 	gitkit.Git(t, hub.PairCodeWorktree(slug), "merge", "--no-edit", gitkit.CurrentBranch(t, prime))
-	assertScoped("after a merge bringing in only the parent's production change")
+	assertScoped("./tools/...", "after a merge bringing in only the parent's production change")
 }

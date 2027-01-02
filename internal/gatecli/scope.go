@@ -31,6 +31,8 @@ const (
 	scopeComputed = "computed"
 	scopeBase     = "base"
 	scopeCard     = "card"
+	// scopeGuardsOnly runs no command of a listed tier, so the guard step alone runs tests.
+	scopeGuardsOnly = "guards-only"
 )
 
 // moduleTargets holds the targets one module runs in a narrower scope.
@@ -116,6 +118,7 @@ type scope struct {
 	// A --gate key of scope own reads them too, for its edited tier and its unrun changed tests.
 	// It does so whatever its scope narrowed to.
 	// Its modules then hold the packages of the changed test files alone.
+	// A --guards-only scope reads them for its guard scan alone.
 	// The guard scan drops the watched guard tests they leave alone.
 	changed     []string
 	changesRead bool
@@ -333,6 +336,7 @@ func printLines(w io.Writer, lines []string) {
 // A narrowed share's guard step also takes each guard test inside its set whose tier no tier of its base is or covers.
 // A --gate key of scope marked gets the scope of its marked tests instead, with explicit targets too,
 // and a hub none of whose languages takes Go's extras refuses it.
+// A --guards-only call gets the empty scope with a guard step, whatever scope its key has.
 // A --guards call over explicit targets widens them to the packages the task's change reaches.
 // A scope that runs the change's packages alone names their importers, which a vet run compiles:
 // a --card scope under the card key, a key of scope own, and a key a low-risk change narrows.
@@ -345,6 +349,8 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		return markedScope(cfg, request)
 	}
 	switch {
+	case request.guardsOnly:
+		return guardsOnlyScope(ctx, cfg, location, root, request)
 	case len(request.targets) > 0:
 		if request.tier0Base != "" {
 			printLine(request.stderr, fmt.Sprintf("gate test: explicit targets replace the scope of --gate %s, so --%s narrows nothing", request.gate, gateslot.Tier0BaseFlag))
@@ -375,6 +381,27 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		return scope{}, err
 	}
 	return withWatchPathTiers(ctx, cfg, location, root, request, sc), nil
+}
+
+// guardsOnlyScope returns the scope of a --guards-only call, under which no listed tier runs a command.
+// Its guard step takes every guard test of the module bar the watched ones that the task's change leaves alone.
+// It takes the seam tests the change concerns too.
+// In a hub none of whose languages takes Go's extras there is no guard step, so the call runs no test.
+func guardsOnlyScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) (scope, error) {
+	if request.tier0Base != "" {
+		printLine(request.stderr, fmt.Sprintf("gate test: --%s runs no listed tier, so --%s narrows nothing", gateslot.GuardsOnlyFlag, gateslot.Tier0BaseFlag))
+	}
+	sc := scope{form: scopeGuardsOnly}
+	if !cfg.GoExtras() {
+		return sc, nil
+	}
+	guardDir, err := guardScanDir(cfg, request, sc)
+	if err != nil {
+		return scope{}, err
+	}
+	sc.guardStep, sc.guardDir = true, guardDir
+	sc.changed, sc.changesRead = cardChanges(ctx, location, root)
+	return sc, nil
 }
 
 // goPackagesScope returns the computed, --base or --card scope over the Go packages a change reaches.

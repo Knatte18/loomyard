@@ -477,7 +477,7 @@ func watchSkipArgs(names []string) []string {
 // A tier with carry: false runs whole under every scope form but explicit targets, the empty scope included.
 // A command holding neither {targets} nor {test_targets} runs once, whole.
 // It does so under explicit targets and under a non-empty narrower scope.
-// A marked scope makes none, whatever the tier's settings, since only its guard step runs tests.
+// A marked and a guards-only scope make none, whatever the tier's settings, since only their guard step runs tests.
 // Neither does a scope with noCode set, bar one of explicit targets.
 func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testRequest, sc scope) (invocations []invocation, ignoresTargets bool) {
 	oneTargetEach := tierScopeKind(cfg, tier).oneTargetPerInvocation && gateslot.HoldsTargets(tier.Command)
@@ -497,7 +497,7 @@ func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testReque
 		}
 	}
 	switch {
-	case sc.form == scopeMarked:
+	case sc.form == scopeMarked, sc.form == scopeGuardsOnly:
 		return nil, false
 	case sc.form == scopeTargets:
 		dir, own := tier.Dir, request.targets

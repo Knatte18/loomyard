@@ -806,6 +806,15 @@ func Tier0BaseCall(call, base string) string {
 	return call + " --" + Tier0BaseFlag + " " + base
 }
 
+// GuardsOnlyFlag is the `lym gate test` flag, without its dashes, that runs the guard tests of a `--gate` call alone.
+// No listed tier of the key then runs a command.
+const GuardsOnlyFlag = "guards-only"
+
+// GuardsOnlyCall returns call, a `lym gate test --gate` call that holds no `--`, with GuardsOnlyFlag added last.
+func GuardsOnlyCall(call string) string {
+	return call + " --" + GuardsOnlyFlag
+}
+
 // StopOnFailFlag is the `lym gate test` flag, without its dashes, that ends a call at its first failed run.
 const StopOnFailFlag = "stop-on-fail"
 

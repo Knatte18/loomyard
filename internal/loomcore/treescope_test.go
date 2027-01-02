@@ -15,19 +15,21 @@ func TestClassifyTreeScope(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		changed int
 		scoped  bool
 		targets []string
 		want    loomcore.TreeScope
 	}{
-		{"ADiffOutsideTheTreesRunsTheKeysOwnScope", false, nil, loomcore.TreeScopeOff},
-		{"ADiffUnderTreesWithNoTargetRunsNothing", true, nil, loomcore.TreeScopeNothing},
-		{"ADiffUnderTreesWithTargetsRunsThem", true, []string{"./docs/...", "./tools/..."}, loomcore.TreeScopeTargets},
+		{"ADiffOutsideTheTreesRunsTheKeysOwnScope", 1, false, nil, loomcore.TreeScopeOff},
+		{"AnEmptyDiffRunsNothing", 0, true, nil, loomcore.TreeScopeNothing},
+		{"ADiffUnderTreesWithNoTargetRunsTheGuardTests", 1, true, nil, loomcore.TreeScopeGuards},
+		{"ADiffUnderTreesWithTargetsRunsThem", 2, true, []string{"./docs/...", "./tools/..."}, loomcore.TreeScopeTargets},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := loomcore.ClassifyTreeScope(tt.scoped, tt.targets); got != tt.want {
-				t.Errorf("ClassifyTreeScope(%v, %q) = %v; want %v", tt.scoped, tt.targets, got, tt.want)
+			if got := loomcore.ClassifyTreeScope(tt.changed, tt.scoped, tt.targets); got != tt.want {
+				t.Errorf("ClassifyTreeScope(%d, %v, %q) = %v; want %v", tt.changed, tt.scoped, tt.targets, got, tt.want)
 			}
 		})
 	}

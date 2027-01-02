@@ -235,7 +235,7 @@ func WithEditorWayForward(err error) error {
 // A path touches every tree it lies in, nested trees included.
 // The targets are the touched trees' non-empty targets, deduplicated, in tree-path order, so no path text reaches them.
 // When no touched tree has a target, as for a docs-only or empty diff, the answer is (nil, true).
-// That scoped answer means there is nothing to run.
+// That scoped answer means the trees have no tests of their own to run.
 func TreeScopedTargets(cfg Config, paths []string) ([]string, bool) {
 	if len(cfg.TreeScope) == 0 {
 		return nil, false

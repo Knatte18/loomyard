@@ -7,12 +7,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -26,9 +28,29 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
+
+// linkGuardTest is the test file of a guard test that fails while docs/a.md links to missing.md.
+const linkGuardTest = `package links
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+//lym:guard
+func TestLinks(t *testing.T) {
+	text, err := os.ReadFile("../docs/a.md")
+	if err == nil && strings.Contains(string(text), "missing.md") {
+		t.Fatal("docs/a.md links to missing.md")
+	}
+}
+`
 
 // atFinalize puts the run slug at its Finalize row, with a status file and a change description.
 func (f *parentFixture) atFinalize(slug string) *lymcwd.Location {
@@ -404,4 +426,85 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 			t.Errorf("RunCommitsAhead(two) after the parent's push = %v, %v; want true", ahead, err)
 		}
 	})
+
+}
+
+func TestLocalLanding_ADocumentsOnlyDarnRunStopsOnABrokenLink(t *testing.T) {
+	tiergate.Require(t, 1)
+	// The test is not parallel: the gate's calls need the built `lym` first on `PATH`, which the whole process shares.
+	lymbin.PutFirstOnPath(t)
+
+	f := newRunsFixture(t, "second")
+	// A tier2 run fails, so the landing of the mended link also shows that none ran.
+	writeConfigFile(t, boardConfigFile(f.h.Path, "gate"), strings.NewReplacer(
+		"\ntiers: {}", `
+tiers:
+  tier0: {command: "go test -json {targets} {args}", all_targets: ./..., timeout_min: 5, counter: go-json}
+  tier2: {command: "exit 7", timeout_min: 5, counter: exit-code}`,
+		"\nlanguages: {}", "\nlanguages: {go: {}}",
+		"  finalize: {tiers: [0], scope: all}", "  finalize: {tiers: [0, 2], scope: all}",
+	).Replace(gateslot.ConfigTemplate()))
+	// The run's template commit holds second.txt, which counts as a document here.
+	writeConfigFile(t, boardConfigFile(f.h.Path, "darn"), darnConfig("3", "tree_scope: {}", `tree_scope: {"docs": "", "second.txt": ""}`))
+	prime, worktree := f.h.PrimeWorktree(), f.h.PairCodeWorktree("second")
+	filekit.WriteTree(t, prime, map[string]string{
+		"go.mod":              "module example.com/documented\n\ngo 1.21\n",
+		"links/links.go":      "package links\n",
+		"links/links_test.go": linkGuardTest,
+	})
+	for _, args := range [][]string{
+		{"add", "go.mod", "links"},
+		{"commit", "-q", "-m", "a module whose guard test reads the documents"},
+		{"push", "-q"},
+	} {
+		gitkit.Git(t, prime, args...)
+	}
+	commitDocument := func(content, message string) {
+		t.Helper()
+		gitkit.CommitFile(t, worktree, "docs/a.md", content, message)
+	}
+	pair := f.location("second")
+	land := func() (shedengine.Outcome, shedengine.OutputPointer) {
+		t.Helper()
+		_, deps := f.finalize("second", true)
+		deps.TraceFailure = nil
+		deps.VerifyCommand = darnVerifySource(pair, recipeTrees(pair, shedrun.RecipeDarn)).command
+		fz, err := landingshed.NewFinalize(deps)
+		if err != nil {
+			t.Fatalf("NewFinalize() error = %v", err)
+		}
+		outcome, pointer, err := fz.Call(context.Background())
+		if err != nil {
+			t.Fatalf("Call() error = %v; want nil", err)
+		}
+		return outcome, pointer
+	}
+	commitDocument("[b](missing.md)\n", "a document with a broken link")
+	before := f.primeHead()
+
+	outcome, pointer := land()
+
+	if outcome != shedengine.Stuck || !strings.HasPrefix(pointer.Reason, landingshed.LandingStopPrefix) {
+		t.Fatalf("Call() over a broken link = %q, %+v; want a landing stop", outcome, pointer)
+	}
+	_, rest, _ := strings.Cut(pointer.Reason, "log: ")
+	logPath, _, _ := strings.Cut(rest, ";")
+	log, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read the gate log the stop names: %v", err)
+	}
+	if want := []gateslot.FailedTest{{Tier: 0, Package: "example.com/documented/links", Test: "TestLinks"}}; !slices.Equal(gateslot.NamedFailedTests(string(log)), want) {
+		t.Errorf("failed tests of the gate = %+v; want %+v", gateslot.NamedFailedTests(string(log)), want)
+	}
+	if got := f.primeHead(); got != before {
+		t.Errorf("prime head = %s after the stop; want it unmoved at %s", got, before)
+	}
+
+	commitDocument("[b](b.md)\n", "mend the link")
+	if outcome, pointer = land(); outcome != shedengine.Done {
+		t.Fatalf("Call() over the mended link = %q, %+v; want Done", outcome, pointer)
+	}
+	if got := gitkit.Git(t, prime, "show", "HEAD:docs/a.md"); !strings.Contains(got, "(b.md)") {
+		t.Errorf("docs/a.md on the parent = %q; want the mended link", got)
+	}
 }

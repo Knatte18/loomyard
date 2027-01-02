@@ -16,6 +16,9 @@
 // It is a guard key, so it is not set in the local layer or through `run_settings`.
 // An error for a malformed or duplicate tree key wraps ErrTreeScopeKey and names the key as written.
 // TreeScopedTargets classifies a diff's changed paths; an empty path list is tree-scoped.
+// A diff whose touched trees have no target, such as one of documents alone, runs the module's guard tests and no others,
+// so a broken link between documents stops the run that made it.
+// A diff that changes no file runs nothing.
 // A tree-scoped diff gets no whole-module run before it lands.
 // A break outside the listed trees reaches the parent unless the trees' tests or the guard-marked scans exercise it.
 //

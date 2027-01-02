@@ -266,7 +266,7 @@ func (c Config) CommentLintExtensions() []string {
 	return c.ExtrasView().Language().Files.SourceExtensions
 }
 
-// docsDir is the worktree-relative directory of prose that no test reads.
+// docsDir is the worktree-relative directory of prose that only guard tests read, which a narrowed gate still runs.
 const docsDir = "docs/"
 
 // NarrowingTrusted reports whether a gate narrowed to the scopes of the hub's languages may judge a change of paths.

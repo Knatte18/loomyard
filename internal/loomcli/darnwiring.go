@@ -38,6 +38,8 @@ import (
 // darnVerifySource returns the darn recipe's verify source.
 // Its command for the gate key a landing row names is that key's call over the touched trees' targets
 // when the task diff is wholly under the hub's configured trees, which trees reads.
+// Where those trees have no target, it is that key's call over the guard tests alone.
+// It is empty for a diff that changes no file while a tree is configured.
 // Otherwise it is the key's call alone.
 // The command resolves at each call, so an edit between steps is seen.
 // Its base command, the fix rows' own, is the call of the `code-burler-fix` gate key, at a tree-scoped site too.
@@ -109,7 +111,9 @@ func parentMergeBase(l *lymcwd.Location) func() (string, error) {
 // The diff runs from the pair's merge base to HEAD, and a rename counts at both its paths.
 // The command is the call of the row's gate key followed by the touched trees' targets,
 // so it runs that key's tiers over those targets in place of the key's scope.
-// A scoped diff whose trees contribute no target answers an empty command, which runs nothing.
+// For a scoped diff whose trees contribute no target, the command is that call with `--guards-only`.
+// So the guard tests that may read the changed files, such as documents, still run.
+// A diff that changes no file answers an empty command, which runs nothing.
 // Each call reads the tree map afresh, so an edit between steps is seen.
 func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) func(gateKey string) (string, bool, error) {
 	mergeBase := taskMergeBase(l)
@@ -135,7 +139,8 @@ func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) 
 			return "", false, err
 		}
 		targets, scoped := darnengine.TreeScopedTargets(darnengine.Config{TreeScope: treeScope}, paths)
-		switch loomcore.ClassifyTreeScope(scoped, targets) {
+		treeScoped := loomcore.ClassifyTreeScope(len(paths), scoped, targets)
+		switch treeScoped {
 		case loomcore.TreeScopeOff:
 			return "", false, nil
 		case loomcore.TreeScopeNothing:
@@ -144,6 +149,9 @@ func darnTreeScope(l *lymcwd.Location, trees func() (map[string]string, error)) 
 		keyCall, err := call(gateKey)
 		if err != nil {
 			return "", false, err
+		}
+		if treeScoped == loomcore.TreeScopeGuards {
+			return gateslot.GuardsOnlyCall(keyCall), true, nil
 		}
 		return loomcore.TreeScopedCommand(keyCall, targets), true, nil
 	}
