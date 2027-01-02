@@ -109,8 +109,7 @@
 // and wakes an idle session for it.
 // Mail output carries no `decision` or `reason`:
 // a blocking hook would reach the model twice and the operator once.
-// Further hooks record the edits of a non-interactive run for the edit-loop watch,
-// web lookups for the hub's web log and fork targets,
+// Further hooks record web lookups for the hub's web log and fork targets,
 // and nudge an agent that breaks lym's batching rules, configured by `claude.batching_nudge`.
 // None of the web, fork-target and nudge hooks denies a call.
 //

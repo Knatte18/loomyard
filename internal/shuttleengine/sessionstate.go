@@ -184,9 +184,6 @@ func (f *SessionFold) Fold(signals []SessionSignal, facts SessionFacts) {
 func (f *SessionFold) applySignal(signal SessionSignal, facts SessionFacts) {
 	f.openAsks.Apply(signal)
 	switch signal.Kind {
-	case SessionSignalFileEdit:
-		// A file edit is no session fact, so it never stands as the newest signal an idle notice is judged against.
-		return
 	case SessionSignalSessionStart:
 		f.sessionStartAt = signal.At
 		if !f.sessionStartIdles(signal.Source) {

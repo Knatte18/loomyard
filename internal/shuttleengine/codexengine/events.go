@@ -42,7 +42,6 @@ func (c *Codex) ParseEvents(data []byte) ([]shuttleengine.Event, error) {
 // ParseSessionSignals parses events file bytes into session signals, in file order, with the number of bytes consumed.
 // SessionStart reads as a session start, UserPromptSubmit as a turn start, and Stop as a turn end.
 // PermissionRequest reads as an ask, and the exit record reads as a session end that ends the process.
-// A PostToolUse line that names a file reads as a file edit with its agent id and content hash.
 // Any other hook yields no signal.
 func (c *Codex) ParseSessionSignals(data []byte) ([]shuttleengine.SessionSignal, int) {
 	return shuttleengine.ParseSessionSignals(data, signalFromPayload)
@@ -63,8 +62,6 @@ func signalFromPayload(hookName string, fields map[string]any) (shuttleengine.Se
 		return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalSessionStart, Source: sessionStartSource(source)}, true
 	case exitRecordEvent:
 		return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalSessionEnd, Reason: exitRecordReason, EndsProcess: true}, true
-	case hookEventPostToolUse:
-		return shuttleengine.FileEditSignal(fields)
 	}
 	return shuttleengine.SessionSignal{}, false
 }

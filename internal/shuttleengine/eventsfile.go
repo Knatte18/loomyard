@@ -1,4 +1,4 @@
-// eventsfile.go holds the format of a run's events file and edit records file:
+// eventsfile.go holds the format of a run's events file:
 // the stamp line a hook writes before its payload line, the command that appends both, and the parser of their lines.
 
 package shuttleengine
@@ -15,10 +15,6 @@ const (
 	StampHookKey = "lym_stamp"
 	StampAtKey   = "lym_at"
 )
-
-// contentHashKey is the edit record's key for the hash of the edited file's content right after the edit.
-// It is lym's own key, beside the provider's payload fields.
-const contentHashKey = "content_hash"
 
 // RecordingCommand returns the POSIX shell command that appends one hook event to an events file.
 // quotedEventsPath is the file's path, already quoted for the shell.
@@ -112,17 +108,4 @@ func parseStampTime(fields map[string]any) time.Time {
 		return time.Time{}
 	}
 	return at.UTC()
-}
-
-// FileEditSignal reads the payload line of a file edit, with the hash of the file's content.
-// It reports false for a line naming no file.
-func FileEditSignal(fields map[string]any) (SessionSignal, bool) {
-	toolInput, _ := fields["tool_input"].(map[string]any)
-	filePath, _ := toolInput["file_path"].(string)
-	if filePath == "" {
-		return SessionSignal{}, false
-	}
-	agentID, _ := fields["agent_id"].(string)
-	contentHash, _ := fields[contentHashKey].(string)
-	return SessionSignal{Kind: SessionSignalFileEdit, FilePath: filePath, AgentID: agentID, ContentHash: contentHash}, true
 }

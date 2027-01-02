@@ -75,16 +75,6 @@ type Config struct {
 	// Leave it off for a hub whose work needs Python.
 	DenyPython bool `yaml:"deny_python"`
 
-	// EditLoopEdits is how many repeat edits of one file by one agent within EditLoopWindowS make an edit loop.
-	// A repeat is an edit that redoes content an earlier edit of the file in the window undid.
-	// An edit back to content the file held earlier undoes the edits since, and is no repeat itself,
-	// so a break restored after a test check, or edits walked back one by one, never count.
-	// In an autonomous run the loop is reported to the run's parent.
-	// 0 turns the watch off, and no edit hook is then installed.
-	EditLoopEdits int `yaml:"edit_loop_edits"`
-	// EditLoopWindowS is the window, in seconds, the edits of an edit loop fall within.
-	EditLoopWindowS int `yaml:"edit_loop_window_s"`
-
 	// RefuseRaw lists the command prefixes the shell guard refuses to run raw, from the hub's gate config.
 	// No config file sets it, so it has no yaml key; it is filled on an engine's own copy of the config.
 	RefuseRaw []string `yaml:"-"`
@@ -154,8 +144,6 @@ func ConfigSpec() configengine.Spec {
 			"submit_redraw_settle_ms":   configengine.CategoryNone,
 			"engine":                    configengine.CategoryNone,
 			"deny_python":               configengine.CategoryGuard,
-			"edit_loop_edits":           configengine.CategoryNone,
-			"edit_loop_window_s":        configengine.CategoryNone,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"claude":                        configengine.CategoryExecutable,
@@ -163,13 +151,16 @@ func ConfigSpec() configengine.Spec {
 			"claude_deny_ask_user_question": configengine.CategoryGuard,
 			"claude_prompt_cache_ttl":       configengine.CategoryNone,
 			"claude_prompt_cache_ttl_roles": configengine.CategoryNone,
+			"edit_loop_edits":               configengine.CategoryNone,
+			"edit_loop_window_s":            configengine.CategoryNone,
 			"tenting":                       configengine.CategoryNone,
 		},
+		KeptRetiredKeys: []string{"edit_loop_edits", "edit_loop_window_s"},
 		HubView: configengine.HubViewKeys{
 			Writable: []string{
 				"poll_interval_ms", "liveness_every_n_polls", "run_timeout_min", "startup_timeout_s", "start_retries",
 				"keep_warm_max_reruns", "background_shell_wait_min", "send_ready_timeout_s", "submit_confirm_timeout_s",
-				"submit_settle_ms", "submit_redraw_settle_ms", "engine", "edit_loop_edits", "edit_loop_window_s",
+				"submit_settle_ms", "submit_redraw_settle_ms", "engine",
 			},
 			// The directory holds the prompts and settings that sessions start with.
 			Shown: []string{"run_dir"},
@@ -249,14 +240,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 
 	if cfg.SubmitConfirmTimeoutS <= 0 {
 		return Config{}, fmt.Errorf("shuttle config: %s must be positive, got %d", keyName("submit_confirm_timeout_s"), cfg.SubmitConfirmTimeoutS)
-	}
-
-	if cfg.EditLoopEdits < 0 {
-		return Config{}, fmt.Errorf("shuttle config: %s must not be negative, got %d; way forward: set it to 0 to turn the edit-loop watch off, or above 0, with lym config shuttle", keyName("edit_loop_edits"), cfg.EditLoopEdits)
-	}
-
-	if cfg.EditLoopEdits > 0 && cfg.EditLoopWindowS <= 0 {
-		return Config{}, fmt.Errorf("shuttle config: %s must be positive while %s is above 0, got %d; way forward: set it above 0 with lym config shuttle", keyName("edit_loop_window_s"), keyName("edit_loop_edits"), cfg.EditLoopWindowS)
 	}
 
 	if err := checkWorktreeRunDir(dirs, spec, cfg.RunDir); err != nil {

@@ -31,9 +31,6 @@ const (
 	// A resume, a clear and a startup beside no running turn mean an idle session with an empty context.
 	// Any other source says nothing about the session's state.
 	SessionSignalSessionStart SessionSignalKind = "session_start"
-	// SessionSignalFileEdit: the session, or one of its subagents or forks, edited a file.
-	// It says nothing about the session's state.
-	SessionSignalFileEdit SessionSignalKind = "file_edit"
 )
 
 // SessionStartSource is why a provider started a session's context.
@@ -77,9 +74,7 @@ type SessionSignal struct {
 	// Instruction is a turn start's prompt text when it is an instruction typed into the session;
 	// empty for a prompt the provider injects itself, for a command to the provider's own interface and on every other kind.
 	Instruction string
-	// FilePath is a file edit's file, as the provider's tool call named it; empty on every other kind.
-	FilePath string
-	// AgentID is the id of the subagent or fork that made a file edit, or whose call an ask or an ask end is about;
+	// AgentID is the id of the subagent or fork whose call an ask or an ask end is about;
 	// empty for the session itself and on every other kind.
 	AgentID string
 	// Call identifies the tool call an ask waits on or an ask end ended; equal values mean the same tool and input.
@@ -88,10 +83,6 @@ type SessionSignal struct {
 	// so it is an ask of its own, which the ask end with the same value ends.
 	// An ask end with an empty Call covers every call of its agent.
 	Call string
-	// ContentHash is a hash of a file edit's file content right after the edit;
-	// equal hashes mean equal content.
-	// It is empty when the hook could not read the file and on every other kind.
-	ContentHash string
 	// Event is true when the same line also yields an event.
 	Event bool
 	// Raw is the exact hook payload line the signal was read from.

@@ -450,7 +450,10 @@ A harness of one's own is some protection against that, at the price of its upke
 Git holds it in full, its sizing of further languages included: `git show c65337f8f:docs/research/harness-gap-survey.md`.
 
 - **No cap on money or tokens stops a run.** Still open, as [choice 4](#4-stop-a-run-that-costs-many-times-what-its-kind-does).
-- **Loops are noticed only in repeated edits.** Left to `session-loop-count`, which counts them first, as that survey asked.
+- **Loops are noticed only in repeated edits.** Closed: do not build a loop detector.
+  - [session-loop-count](session-loop-count.md) found three small loops in 907 landed runs,
+    and the rules other harnesses use would have fired mostly on waits that lym asks for.
+  - The watch for repeated edits was removed too, since it never found a real loop.
 - **Agents get no language-server diagnostics.** Closed: do not build it.
   - No controlled test was found that diagnostics help an agent, in any language.
     One small study found that a language server mostly raised token use ([2608.13568](https://arxiv.org/pdf/2608.13568), measured, not C#).

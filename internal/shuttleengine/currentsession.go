@@ -25,7 +25,7 @@ type runSessions struct {
 	// The ids the record holds always stay.
 	turned []string
 	// resumable is the session a resume continues:
-	// the newest id a turn end or a file edit names, else the one the record holds.
+	// the newest id a turn end names, else the one the record holds.
 	resumable string
 }
 
@@ -53,7 +53,7 @@ func readRunSessions(engine Engine, rs RunState) runSessions {
 	}
 	// An id that a session start alone names cannot be resumed, for the same lack of a transcript.
 	turnProofs := slices.DeleteFunc(signals, func(signal SessionSignal) bool {
-		return signal.Kind != SessionSignalTurnEnd && signal.Kind != SessionSignalAPIErrorTurnEnd && signal.Kind != SessionSignalFileEdit
+		return signal.Kind != SessionSignalTurnEnd && signal.Kind != SessionSignalAPIErrorTurnEnd
 	})
 	return runSessions{ids: ids, turned: turned, resumable: newestSessionID(rs, turnProofs)}
 }

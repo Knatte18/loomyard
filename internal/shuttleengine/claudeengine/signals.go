@@ -127,7 +127,6 @@ func signalFromPayload(hookName string, fields map[string]any) (shuttleengine.Se
 		if _, endsAsk := fields[askCallKey]; endsAsk {
 			return askEndSignal(fields), true
 		}
-		return shuttleengine.FileEditSignal(fields)
 	case hookEventPostToolUseFailure, hookEventPostToolBatch:
 		return askEndSignal(fields), true
 	}

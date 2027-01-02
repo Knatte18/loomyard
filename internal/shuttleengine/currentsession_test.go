@@ -25,7 +25,6 @@ func TestCurrentSessionRevival_ResumesTheSessionTheRunHasNow(t *testing.T) {
 		want  string
 	}{
 		{name: "ANewIDReplacesTheStoredOne", events: "END@2026-11-23T08:10:00Z|" + renamed + "\n", want: "filtered claude --resume " + renamed},
-		{name: "AnIDAFileEditNamesIsUsedBeforeItsFirstTurnEnds", events: "EDIT@2026-11-23T08:10:00Z|" + renamed + "\n", want: "filtered claude --resume " + renamed},
 		{name: "AnIDOnlyASessionStartNamesIsNotUsed", events: "SESSION@2026-11-23T08:10:00Z|" + renamed + "\n", want: "filtered claude --resume " + launched},
 		{name: "AnIDThatIsNoPlainIDIsNotUsed", events: "END@2026-11-23T08:10:00Z|x; rm y\n", want: "filtered claude --resume " + launched},
 		{name: "AStrandWithNoRunKeepsItsSession", noRun: true, want: "filtered claude --resume " + launched},

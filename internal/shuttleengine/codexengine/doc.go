@@ -46,7 +46,7 @@
 // A hook that fails to run fails open in Codex, so a guard is a guardrail and not a barrier.
 // A spec that sets `ReadOnly` installs the read-only rows alone.
 // Codex has no deny of a path other than the output files:
-// the engine's only hook on `apply_patch` runs after the patch and cannot refuse it.
+// none of the engine's hooks refuses an `apply_patch` call.
 // So the engine meets no read-only requirement.
 // The fork target row is never installed, since no field of Codex's hook payload is known to mark the call of a fork.
 // An autonomous launch also denies Codex's question tools.
@@ -56,9 +56,6 @@
 // It never denies a call, because a block after a tool call would make Codex read the call as failed.
 // Its keys and defaults are claude.yaml's.
 // Each thread, a child included, has its own count and cap.
-//
-// The edit hook records the files an `apply_patch` call changes,
-// so shuttle's edit-loop watch covers Codex runs as it covers Claude runs.
 //
 // A skill `<plugin>:<name>` is a file the model reads: the load line names its SKILL.md under codex.skill_roots.
 // A skill named with no plugin is a project skill.

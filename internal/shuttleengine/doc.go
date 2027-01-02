@@ -84,10 +84,10 @@
 // # Notices
 //
 // Runner.SetNotifier gives a Runner an optional one-line notifier; nil, the default, holds silently.
-// An autonomous run (Spec.Interactive false) sends the parent a notice per held turn end;
-// a second for a permission or input dialog lym cannot answer, and a third for an edit loop.
-// The last two name the attach command with the path of the lym binary that runs the session.
-// The dialog's notice waits until the provider has had time to end the dialog by itself.
+// An autonomous run (Spec.Interactive false) sends the parent a notice per held turn end.
+// It sends another for a permission or input dialog lym cannot answer.
+// The dialog's notice names the attach command with the path of the lym binary that runs the session.
+// It waits until the provider has had time to end the dialog by itself.
 // HeldNoticeAgent reads the held agent's strand name back from a held turn end's notice.
 // A start whose prompt is still held busy after its last send notices the parent once, naming the strand.
 // A session's first refusal of the turn sent again after a usage limit's reset sends one more.
@@ -206,7 +206,7 @@
 // a relaunch that starts a new session drops them.
 // The fork audit leaves out a newest id that shows no turn, unless the run's record holds it.
 // Forks and usage of an earlier run that this one resumed are read only as far as a session of this run holds them.
-// A resume takes the newest id a turn end or a file edit names, else the recorded one.
+// A resume takes the newest id a turn end names, else the recorded one.
 // The provider keeps no transcript for a session that never took a turn.
 // A live holder of a newer id than the resumed one refuses a resume that shuttle launches;
 // the replay of a stored line makes no holder check.

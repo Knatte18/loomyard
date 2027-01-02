@@ -50,7 +50,7 @@ func hookCommand(command *cobra.Command, run func(cmd *cobra.Command, args []str
 }
 
 // hookInput returns the named engine's side of a hook, as lookup finds it, and the hook input on cmd's standard input.
-// hook names the hook in the refusal of an engine that has none, such as "edit hook".
+// hook names the hook in the refusal of an engine that has none, such as "ask-end hook".
 func hookInput[Hook any](cmd *cobra.Command, engine string, lookup func(engine string) (Hook, bool), hook string) (Hook, []byte, error) {
 	engineSide, ok := lookup(engine)
 	if !ok {

@@ -75,8 +75,7 @@ type hookEntry struct {
 // Every event but the tool events and the two compaction events is a recording hook installed for every session.
 // PostToolUse, PreCompact and PostCompact touch the activity stamp.
 // PostToolUse, PostToolUseFailure and PostToolBatch record the end of an ask while one is open.
-// PostToolUse also carries the batching hook while it is on.
-// It carries the edit hook while shuttle's edit-loop watch is on, and the creel mail hook in a hub.
+// PostToolUse also carries the batching hook while it is on, and the creel mail hook in a hub.
 // In a hub, Stop carries two entries: the recording merged with creel's turn-end delivery, and creel's idle waiter;
 // in no hub it carries the recording alone.
 // PreToolUse carries lym's installed denies, an interactive run's AskUserQuestion marker and the web hook.
@@ -556,9 +555,6 @@ func activityStampCommand(eventsPathPosix string) string {
 // While that marker stands, the end of a tool call, of a failed one or of a batch is recorded as the end of its asks.
 // claude's batching nudge, when on, adds a PostToolUse entry matched to the tools a breach is made of,
 // which keeps its state in a file beside the events file.
-// A cfg whose EditLoopEdits is above 0 adds, for a run that is not interactive,
-// a PostToolUse entry matched to Edit and Write.
-// It records each edited file in the edit records file beside the events file.
 // A non-empty creelFlagDirPosix, the directory of the strand's mail flag, is a git-bash POSIX path like eventsPathPosix.
 // It adds the creel mail hook to PostToolUse,
 // replaces the Stop recording with the command that merges it with creel's turn-end delivery,
@@ -638,14 +634,6 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 		doc.Hooks.PostToolUse = append(doc.Hooks.PostToolUse, hookEntry{
 			Matcher: batchingNudgeMatcher,
 			Hooks:   []hookCommand{{Type: "command", Command: batchingNudgeHookCommand(shell.Posix().Quote(statePath))}},
-		})
-	}
-	// Only an autonomous run's wait notifies a parent of an edit loop, so an interactive session records no edits.
-	if cfg.EditLoopEdits > 0 && !interactive {
-		recordsPath := path.Join(path.Dir(eventsPathPosix), shuttleengine.EditRecordsFileName)
-		doc.Hooks.PostToolUse = append(doc.Hooks.PostToolUse, hookEntry{
-			Matcher: editRecordMatcher,
-			Hooks:   []hookCommand{{Type: "command", Command: editRecordHookCommand(shell.Posix().Quote(recordsPath))}},
 		})
 	}
 	if creelFlagDirPosix != "" {

@@ -70,8 +70,6 @@ func TestHookSettings(t *testing.T) {
 	waiter := asyncHookEntry(creelWaitHookCommand(creel), creelWaitTimeoutSeconds)
 	const statePath = "/run/batching-nudge.json"
 	batching := hookEntry("*", batchingNudgeHookCommand(statePath))
-	const recordsPath = "/run/edit-records.jsonl"
-	editHook := hookEntry("apply_patch", editRecordHookCommand(recordsPath))
 	tests := []struct {
 		name  string
 		tools toolHooks
@@ -83,7 +81,6 @@ func TestHookSettings(t *testing.T) {
 		{"QuestionDenyBeforeTheGuards", toolHooks{guards: guards, lymPath: testLymPath, questionDeny: true}, creelDelivery{}, append(append([]string{}, recorded...),
 			hookSetting(hookEventPreToolUse, hookEntry("*", questionDenyCommand()), guardEntry), activity)},
 		{"BatchingAfterTheActivityHook", toolHooks{batchingStatePath: statePath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPostToolUse, activityEntry, batching))},
-		{"EditHookBeforeTheBatchingHook", toolHooks{batchingStatePath: statePath, editRecordsPath: recordsPath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPostToolUse, activityEntry, editHook, batching))},
 		{"CreelMailAfterTheBatchingHook", toolHooks{batchingStatePath: statePath}, creel, []string{
 			sessionStart,
 			promptSubmit,
@@ -117,9 +114,6 @@ func TestHookSettings(t *testing.T) {
 	}
 	if got, want := batchingNudgeHookCommand(statePath), `out=$(lym shuttle hook-batching codex '/run/batching-nudge.json'); [ -n "$out" ] && printf '%s\n' "$out" || printf '{}\n'`; got != want {
 		t.Errorf("batchingNudgeHookCommand() = %s; want %s", got, want)
-	}
-	if got, want := editRecordHookCommand(recordsPath), `lym shuttle hook-edit codex '/run/edit-records.jsonl'; printf '{}\n'`; got != want {
-		t.Errorf("editRecordHookCommand() = %s; want %s", got, want)
 	}
 	if want := `{hooks=[{type="command",command="CODEX_HOME='/h' LYM_CODEX_BINARY='codex' lym creel hook-wait codex",async=true,timeout=86400}]}`; waiter != want {
 		t.Errorf("idle waiter entry = %s; want %s", waiter, want)

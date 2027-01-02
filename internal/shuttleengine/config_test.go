@@ -161,56 +161,6 @@ func TestLoadConfig_KeepWarmMaxReruns(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_EditLoop(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// local is the local layer's content; empty writes no local layer.
-		local       string
-		wantEdits   int
-		wantWindowS int
-		// wantErr is the key the refusal names; empty wants no refusal.
-		wantErr string
-	}{
-		{name: "TemplateValues", wantEdits: 3, wantWindowS: 300},
-		{name: "ZeroCountTurnsTheWatchOffWhateverTheWindow", local: "edit_loop_edits: 0\nedit_loop_window_s: 0\n"},
-		{name: "NegativeCountIsRefused", local: "edit_loop_edits: -1\n", wantErr: "edit_loop_edits"},
-		{name: "NonPositiveWindowWhileOnIsRefused", local: "edit_loop_window_s: 0\n", wantErr: "edit_loop_window_s"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			anchor := t.TempDir()
-			if tt.local != "" {
-				localFile := configengine.LocalFile(anchor, "shuttle")
-				if err := os.MkdirAll(filepath.Dir(localFile), 0o755); err != nil {
-					t.Fatalf("mkdir local dir: %v", err)
-				}
-				if err := os.WriteFile(localFile, []byte(tt.local), 0o644); err != nil {
-					t.Fatalf("write local file: %v", err)
-				}
-			}
-
-			cfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: anchor}, "shuttle")
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !strings.Contains(err.Error(), "lym config shuttle") {
-					t.Fatalf("LoadConfig err = %v, want it to name %s and lym config shuttle", err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("LoadConfig: %v", err)
-			}
-			if cfg.EditLoopEdits != tt.wantEdits || cfg.EditLoopWindowS != tt.wantWindowS {
-				t.Errorf("EditLoopEdits, EditLoopWindowS = %d, %d, want %d, %d", cfg.EditLoopEdits, cfg.EditLoopWindowS, tt.wantEdits, tt.wantWindowS)
-			}
-		})
-	}
-}
-
 func TestLoadConfig_AgentsYAML(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -298,7 +248,7 @@ func TestLoadConfig_RetiredClaudeKeys(t *testing.T) {
 	}
 }
 
-func TestLoadConfig_RetiredTentingKeyLoads(t *testing.T) {
+func TestLoadConfig_RetiredKeysLoadInEveryLayer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -306,12 +256,15 @@ func TestLoadConfig_RetiredTentingKeyLoads(t *testing.T) {
 		name                                 string
 		defaultBody, worktreeBody, localBody string
 	}{
-		{name: "true in the default layer", defaultBody: "tenting: true\n"},
-		{name: "false in the default layer", defaultBody: "tenting: false\n"},
-		{name: "no boolean in the default layer", defaultBody: "tenting: shim\n"},
-		{name: "a map in the default layer", defaultBody: "tenting: {mode: tent}\n"},
-		{name: "true in the worktree file", worktreeBody: "tenting: true\n"},
-		{name: "true in the local file", localBody: "tenting: true\n"},
+		{name: "tenting true in the default layer", defaultBody: "tenting: true\n"},
+		{name: "tenting false in the default layer", defaultBody: "tenting: false\n"},
+		{name: "tenting no boolean in the default layer", defaultBody: "tenting: shim\n"},
+		{name: "tenting a map in the default layer", defaultBody: "tenting: {mode: tent}\n"},
+		{name: "tenting true in the worktree file", worktreeBody: "tenting: true\n"},
+		{name: "tenting true in the local file", localBody: "tenting: true\n"},
+		{name: "edit loop keys in the default layer", defaultBody: "edit_loop_edits: 0\nedit_loop_window_s: 300\n"},
+		{name: "edit loop keys in the worktree file", worktreeBody: "edit_loop_edits: 5\nedit_loop_window_s: 60\n"},
+		{name: "edit loop keys in the local file", localBody: "edit_loop_edits: 5\nedit_loop_window_s: 60\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

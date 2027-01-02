@@ -4,11 +4,10 @@
 date: 2026-12-31
 commit: c65337f8f
 by: session-loop-count, darn writer on claude-opus-5-6
-status: open
+status: declined
 outcome: >-
-  open; the choices wait for an answer:
-  whether to drop the loop detector that `harness-gap-survey` proposes,
-  and whether to remove the edit-loop watch, which sent no notice in this data.
+  declined; no loop detector is built, since agents almost never went in circles and the rules tried fired mostly on healthy agents.
+  The edit-loop watch, which sent no notice in this data, was removed for the same reason.
 ```
 
 Almost never.

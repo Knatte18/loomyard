@@ -640,16 +640,6 @@ func TestRun_RecordWritesKeepFieldsAnotherProcessWrote(t *testing.T) {
 			wantOutcome: runOutcomeStopped,
 		},
 		{
-			name: "EditLoopNotice",
-			write: func(t *testing.T, _ *fixture, run *Run) {
-				if err := run.persistEditLoopNotifiedOffset(20); err != nil {
-					t.Fatalf("persistEditLoopNotifiedOffset(20) error = %v", err)
-				}
-			},
-			written:     func(rs RunState) bool { return rs.EditLoopNotifiedOffset == 20 },
-			wantOutcome: runOutcomeStopped,
-		},
-		{
 			name: "Finalize",
 			write: func(t *testing.T, _ *fixture, run *Run) {
 				if _, err := run.finalize(OutcomeDied); err != nil {

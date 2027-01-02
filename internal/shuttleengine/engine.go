@@ -311,10 +311,6 @@ type BatchingNudger interface {
 	BatchingNudge(statePath string, payload []byte) ([]byte, error)
 }
 
-// EditHookVerb is the name of the hidden `lym shuttle` verb an engine's after-edit hook runs.
-// It records the edited file in the run's edit records file, which EditRecordsFileName names.
-const EditHookVerb = "hook-edit"
-
 // AskEndHookVerb is the name of the hidden `lym shuttle` verb an engine's hooks run when a tool call ends.
 // It records in the run's events file that the asks of the call have ended.
 const AskEndHookVerb = "hook-ask-end"
@@ -357,20 +353,6 @@ type WebLookupParser interface {
 	// WebLookup parses the hook input payload of one tool call into the web lookup it asks for.
 	// It reports false for a call that is neither a web search nor a page fetch.
 	WebLookup(payload []byte) (WebLookup, bool, error)
-}
-
-// EditRecorder is an optional capability of an engine:
-// the after-edit hook that records each file edit in the run's edit records file.
-// It records the edits of the session's subagents and forks too.
-// Each record carries a hash of the edited file's content right after the edit.
-// Each such record is read back as a SessionSignalFileEdit with that hash.
-// An edit recorded with no hash never counts toward an edit loop.
-// An engine without it installs no such hook, so its runs get no edit-loop notice.
-type EditRecorder interface {
-	// RecordEdit appends each file edit the hook input payload describes to the edit records file at recordsPath.
-	// The record carries the hash of the file's content right after the edit.
-	// A payload that names no edited file appends nothing.
-	RecordEdit(recordsPath string, payload []byte) error
 }
 
 // InstructionFileLister is an optional capability of an engine:

@@ -1022,14 +1022,6 @@ func (e *sessionFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, i
 			signal.ModelRejected = true
 		case trimmed == "ASK":
 			signal.Kind = SessionSignalAsk
-		case strings.HasPrefix(trimmed, "EDIT:"):
-			// EDIT:<agent id>:<file path>:<content hash>.
-			// The agent id is empty for the session's own edit.
-			// The content hash is empty for an edit whose file the hook could not read.
-			signal.Kind = SessionSignalFileEdit
-			var rest string
-			signal.AgentID, rest, _ = strings.Cut(strings.TrimPrefix(trimmed, "EDIT:"), ":")
-			signal.FilePath, signal.ContentHash, _ = strings.Cut(rest, ":")
 		case strings.HasPrefix(trimmed, "SESSIONSTART"):
 			signal.Kind = SessionSignalSessionStart
 			signal.Source = SessionStartSource(strings.TrimPrefix(strings.TrimPrefix(trimmed, "SESSIONSTART"), ":"))
@@ -2414,7 +2406,7 @@ var (
 )
 
 // readEngine is a fakeEngine that parses session signals from lines of the form <kind>@<time>.
-// The kinds are START, END, SESSION, ASK, ASKEND and EDIT, and a line may end in |<session id>.
+// The kinds are START, END, SESSION, ASK and ASKEND, and a line may end in |<session id>.
 // It answers liveness, the interrupt marker and the transcript API-error marker from its fields.
 type readEngine struct {
 	*fakeEngine
@@ -2445,8 +2437,6 @@ func (e *readEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
 			signal.Kind = SessionSignalAsk
 		case "ASKEND":
 			signal.Kind = SessionSignalAskEnd
-		case "EDIT":
-			signal.Kind = SessionSignalFileEdit
 		}
 		signals = append(signals, signal)
 	}

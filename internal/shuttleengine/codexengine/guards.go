@@ -22,9 +22,8 @@ const toolMatcherBash = "Bash"
 
 // guardInputs are the launch inputs that decide which shell guard rows a launch installs and announces.
 // A read-only launch installs the read-only shell rows alone.
-// Codex has no edit deny of the spec's output files:
-// the one hook the engine places on apply_patch is the PostToolUse edit record,
-// which runs after the patch and cannot refuse it.
+// It installs no deny of an edit outside the spec's output files:
+// none of the engine's hooks refuses an apply_patch call.
 // The engine therefore meets no read-only requirement.
 type guardInputs struct {
 	shellguard.SwitchInputs

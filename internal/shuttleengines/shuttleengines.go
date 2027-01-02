@@ -461,18 +461,6 @@ func BatchingNudger(name string) (shuttleengine.BatchingNudger, bool) {
 	return nudger, ok
 }
 
-// EditRecorder returns the edit-hook capability of the registered engine named name.
-// It returns false when no engine of that name is registered or the engine has none.
-// Recording an edit needs no config.
-func EditRecorder(name string) (shuttleengine.EditRecorder, bool) {
-	registered, ok := registry[name]
-	if !ok {
-		return nil, false
-	}
-	recorder, ok := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.EditRecorder)
-	return recorder, ok
-}
-
 // AskEndRecorder returns the ask-end-hook capability of the registered engine named name.
 // It returns false when no engine of that name is registered or the engine has none.
 // Recording an ask's end needs no config.

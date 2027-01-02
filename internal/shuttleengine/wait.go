@@ -202,9 +202,6 @@ func (run *Run) Wait() (Result, error) {
 	run.dialog = dialogLatch{cursor: max(run.record().PromptOffset, run.record().DialogNotifiedOffset)}
 	run.apiErrors = apiErrorWatch{cursor: run.record().PromptOffset}
 	run.restoreUsageLimitWait()
-	// The edit-loop watch reads the edit records file from the last edit-loop-notified offset,
-	// so a reattach never repeats a notice it already sent.
-	run.editLoops = editLoopWatch{cursor: run.record().EditLoopNotifiedOffset}
 	// Each Wait warns afresh, since each attach starts a fresh deadline.
 	run.deadlineNotice = deadlineWatch{}
 
@@ -332,7 +329,6 @@ func (run *Run) Wait() (Result, error) {
 		run.sendShellNudge()
 		run.settleDeferredHold()
 		run.watchDialog()
-		run.watchEditLoops()
 		run.watchDeadline()
 		run.logSessionState(tick%livenessEvery == 0)
 
