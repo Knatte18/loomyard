@@ -231,8 +231,10 @@ func creelWaitHookCommand(creel creelDelivery) string {
 type toolHooks struct {
 	// guards are the installed shell guard rows.
 	guards []shellguard.Row
-	// lymPath is the lym binary the guard rows' live checks run.
+	// lymPath is the lym binary the guard rows' live checks and the rendered-edit deny run.
 	lymPath string
+	// renderedEditDeny installs the deny of a patch of a file heddle rendered.
+	renderedEditDeny bool
 	// questionDeny installs the question-tool deny, for an autonomous launch.
 	questionDeny bool
 	// batchingStatePath is the run's batching nudge state file; empty installs no batching hook.
@@ -241,8 +243,9 @@ type toolHooks struct {
 
 // hookSettings returns the `-c` hook settings of a run whose events file is eventsPath.
 // Each recorded event gets a recording hook.
-// When tools has the question-tool deny or guard rows, a PreToolUse setting holds them.
+// When tools has a deny or guard rows, a PreToolUse setting holds them.
 // The question-tool deny comes first, on every tool, then one entry for all guard rows.
+// The rendered-edit deny comes last, on apply_patch.
 // The activity hook runs after every tool call.
 // When tools names a state file, the batching hook runs next, on every tool.
 // With a creel flag directory, the Stop setting runs the merged creel Stop command, then the async idle waiter.
@@ -264,6 +267,9 @@ func hookSettings(eventsPath string, tools toolHooks, creel creelDelivery) []str
 	if len(tools.guards) > 0 {
 		preToolUse = append(preToolUse, hookEntry(toolMatcherBash, guardCommand(tools.guards, tools.lymPath)))
 	}
+	if tools.renderedEditDeny {
+		preToolUse = append(preToolUse, hookEntry(toolNameApplyPatch, renderedEditDenyCommand(tools.lymPath)))
+	}
 	if len(preToolUse) > 0 {
 		settings = append(settings, hookSetting(hookEventPreToolUse, preToolUse...))
 	}
@@ -275,6 +281,13 @@ func hookSettings(eventsPath string, tools toolHooks, creel creelDelivery) []str
 		postToolUse = append(postToolUse, hookEntry(toolMatcherAll, creelMailHookCommand(creel.flagDir)))
 	}
 	return append(settings, hookSetting(hookEventPostToolUse, postToolUse...))
+}
+
+// verbOutputCommand returns the hook command that prints what the command verb prints,
+// and the empty hook output when it prints nothing.
+// It exits 0 either way, so a verb that is missing or fails never shows the session a hook error.
+func verbOutputCommand(verb string) string {
+	return `out=$(` + verb + `); [ -n "$out" ] && printf '%s\n' "$out" || ` + emptyHookOutput
 }
 
 // hookEntry returns a hook entry that runs command on what matcher selects; an empty matcher leaves the entry with none.

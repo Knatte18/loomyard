@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
 )
 
-// LymBinary resolves the absolute path of the lym binary the python guard hook runs.
+// LymBinary resolves the absolute path of the lym binary the guard hooks run.
 // A test that prepares a launch points it at a stand-in path.
 var LymBinary = selfexec.LymBinary
 
@@ -277,10 +277,10 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 			)
 		}
 	}
-	// The python guard hook runs this binary by path, so a lym of another version on PATH never answers it.
+	// The guard hooks run this binary by path, so a lym of another version on PATH never answers them.
 	lymPath, err := LymBinary()
 	if err != nil {
-		return shuttleengine.Launch{}, fmt.Errorf("resolve the lym binary the python guard hook runs: %w", err)
+		return shuttleengine.Launch{}, fmt.Errorf("resolve the lym binary the guard hooks run: %w", err)
 	}
 	if err := os.WriteFile(promptPath, []byte(spec.Prompt), 0o644); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("write prompt: %w", err)

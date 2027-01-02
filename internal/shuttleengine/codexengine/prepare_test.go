@@ -622,7 +622,7 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 			}
 			guardIn := guardInputs{}
 			guards := installedGuards(nil, guardIn)
-			tools := toolHooks{guards: guards, lymPath: testLymPath, questionDeny: tt.wantDeny}
+			tools := toolHooks{guards: guards, lymPath: testLymPath, renderedEditDeny: true, questionDeny: tt.wantDeny}
 			statePath := filepath.Join(hookDir, batchingNudgeStateFileName)
 			if tt.wantBatching {
 				tools.batchingStatePath = statePath

@@ -46,7 +46,7 @@ func validateBatchingNudge(nudge BatchingNudgeConfig) error {
 	return fmt.Errorf("%s is %d, below its least value %d", keyName(batchingNudgeKey+"."+low.Key), low.Value, low.Least)
 }
 
-// toolNameApplyPatch is the tool name a nested apply_patch call's PostToolUse payload carries.
+// toolNameApplyPatch is the tool name the hook payloads of an apply_patch call carry, a nested call's included.
 const toolNameApplyPatch = "apply_patch"
 
 // batchingNudgeStateFileName is the file in a run's hook folder that holds the run's nudge settings and counts.
@@ -57,8 +57,7 @@ const batchingNudgeStateFileName = "batching-nudge.json"
 // It prints the verb's output when the verb prints one and the empty hook output otherwise, exiting 0 either way,
 // so a missing or failing lym never shows the session a hook error.
 func batchingNudgeHookCommand(statePath string) string {
-	verb := "lym shuttle " + shuttleengine.BatchingHookVerb + " " + engineName + " " + shell.Posix().Quote(statePath)
-	return `out=$(` + verb + `); [ -n "$out" ] && printf '%s\n' "$out" || ` + emptyHookOutput
+	return verbOutputCommand("lym shuttle " + shuttleengine.BatchingHookVerb + " " + engineName + " " + shell.Posix().Quote(statePath))
 }
 
 // The nudge lines, one per breach; each names the breach and quotes the rule it breaks in Codex's terms.

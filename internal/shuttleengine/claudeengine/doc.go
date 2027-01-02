@@ -126,6 +126,8 @@
 // The spec's `ForkTargetDir` adds two rows that refuse only a fork's calls:
 // every use of an edit tool, and a shell write outside a `.scratch` directory.
 // The session itself and its fresh subagents still write.
+// One deny covers an edit tool's call on a file heddle rendered, whose next render would overwrite the edit.
+// A shell command that replaces such a file, such as a cp onto it, passes.
 // A change of `shuttle.deny_python` reaches running sessions, while a change of `gate.refuse_raw` does not.
 //
 // The session scope (scope.go, `claude.session_scope`) decides what a session loads besides lym's own text:

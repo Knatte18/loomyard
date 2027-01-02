@@ -108,7 +108,7 @@ provider specifics.`,
 		},
 	}
 
-	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookAskEndCmd(), hookPythonAllowedCmd(), hookWebCmd(), hookForkTargetCmd())
+	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookAskEndCmd(), hookPythonAllowedCmd(), hookWebCmd(), hookForkTargetCmd(), hookRenderedEditCmd())
 
 	return parent
 }

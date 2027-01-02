@@ -209,7 +209,10 @@ func guardCandidates(launched launchFacts) []manifestCandidate {
 			Proof: proof,
 		}
 	}
-	candidates := []manifestCandidate{guard(shuttleengine.QuestionDenyKey, inHookSettings, questionDenyCommand())}
+	candidates := []manifestCandidate{
+		guard(shuttleengine.QuestionDenyKey, inHookSettings, questionDenyCommand()),
+		guard(shuttleengine.RenderedEditDenyKey, inHookSettings, renderedEditDenyCommand(launched.lymPath)),
+	}
 	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw, launched.strayLymDirs, launched.languages, launched.hubLanguages...) {
 		candidates = append(candidates, guard(row.Name, inGuardCommand, guardClause(row, launched.lymPath)))
 	}

@@ -496,3 +496,15 @@ func ForkSpawnReader(name string) (shuttleengine.ForkSpawnReader, bool) {
 	reader, ok := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.ForkSpawnReader)
 	return reader, ok
 }
+
+// EditedFilesReader returns the rendered-edit-hook capability of the registered engine named name.
+// It returns false when no engine of that name is registered or the engine has none.
+// Parsing a hook input needs no config.
+func EditedFilesReader(name string) (shuttleengine.EditedFilesReader, bool) {
+	registered, ok := registry[name]
+	if !ok {
+		return nil, false
+	}
+	reader, ok := registered.constructor(shuttleengine.Config{}, configengine.Dirs{}, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.EditedFilesReader)
+	return reader, ok
+}

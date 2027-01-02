@@ -46,9 +46,9 @@
 // A refused call gets the deny of the first row that matches.
 // A hook that fails to run fails open in Codex, so a guard is a guardrail and not a barrier.
 // A spec that sets `ReadOnly` installs the read-only rows alone.
-// Codex has no deny of a path other than the output files:
-// none of the engine's hooks refuses an `apply_patch` call.
-// So the engine meets no read-only requirement.
+// The engine installs no deny of a path other than the output files, so it meets no read-only requirement.
+// Every launch denies an `apply_patch` call on a file heddle rendered, whose next render would overwrite the edit.
+// A shell command that replaces such a file, such as a cp onto it, passes.
 // The fork target row is never installed, since no field of Codex's hook payload is known to mark the call of a fork.
 // An autonomous launch also denies Codex's question tools.
 //

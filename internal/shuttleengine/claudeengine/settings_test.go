@@ -512,8 +512,8 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 20 {
-				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, edit trailing space, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, yes to tenter, tmux and script, session bus, hub tmux server, amend, LLM credit, push, hand push and scratch cd denies and the web hook", preToolUse)
+			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 21 {
+				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, edit trailing space, rendered edit, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, yes to tenter, tmux and script, session bus, hub tmux server, amend, LLM credit, push, hand push and scratch cd denies and the web hook", preToolUse)
 			}
 		})
 	}
@@ -525,7 +525,7 @@ func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 
 	rows := shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{})
 	denies := standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), nil, testLymPath)
-	claudeCount := len(claudeDenies())
+	claudeCount := len(claudeDenies(testLymPath))
 	if len(denies) != claudeCount+len(rows) {
 		t.Fatalf("standingDeniesFor has %d entries; want %d Claude entries plus %d shell guard rows", len(denies), claudeCount, len(rows))
 	}

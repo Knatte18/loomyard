@@ -68,6 +68,8 @@ const (
 	HandWrittenPromptKey = "hand-written"
 	// QuestionDenyKey is the guard item of the deny on asking the operator a question.
 	QuestionDenyKey = "question-deny"
+	// RenderedEditDenyKey is the guard item of the deny on an edit of a file heddle rendered.
+	RenderedEditDenyKey = "rendered-edit-deny"
 	// BatchingNudgeKey is the batching-nudge item of the hook that nudges the session to batch its calls.
 	BatchingNudgeKey = "batching-nudge"
 	// DenyNoticeKey is the notice item of the sentence that lists the session's denies.

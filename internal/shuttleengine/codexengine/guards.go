@@ -22,9 +22,8 @@ const toolMatcherBash = "Bash"
 
 // guardInputs are the launch inputs that decide which shell guard rows a launch installs and announces.
 // A read-only launch installs the read-only shell rows alone.
-// It installs no deny of an edit outside the spec's output files:
-// none of the engine's hooks refuses an apply_patch call.
-// The engine therefore meets no read-only requirement.
+// It installs no deny of an edit outside the spec's output files,
+// so the engine meets no read-only requirement.
 type guardInputs struct {
 	shellguard.SwitchInputs
 	// strayLymDirs follows the `StrayLymDirs` field of the shuttle config; a root it names adds the lym directory row.

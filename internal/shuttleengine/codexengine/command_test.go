@@ -80,6 +80,9 @@ func TestHookSettings(t *testing.T) {
 		{"Guards", toolHooks{guards: guards, lymPath: testLymPath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPreToolUse, guardEntry), activity)},
 		{"QuestionDenyBeforeTheGuards", toolHooks{guards: guards, lymPath: testLymPath, questionDeny: true}, creelDelivery{}, append(append([]string{}, recorded...),
 			hookSetting(hookEventPreToolUse, hookEntry("*", questionDenyCommand()), guardEntry), activity)},
+		{"RenderedEditDenyAfterTheGuards", toolHooks{guards: guards, lymPath: "/opt/my lym", renderedEditDeny: true}, creelDelivery{}, append(append([]string{}, recorded...),
+			hookSetting(hookEventPreToolUse, hookEntry("Bash", guardCommand(guards, "/opt/my lym")),
+				hookEntry("apply_patch", `out=$('/opt/my lym' shuttle hook-rendered-edit codex 2>/dev/null); [ -n "$out" ] && printf '%s\n' "$out" || printf '{}\n'`)), activity)},
 		{"BatchingAfterTheActivityHook", toolHooks{batchingStatePath: statePath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPostToolUse, activityEntry, batching))},
 		{"CreelMailAfterTheBatchingHook", toolHooks{batchingStatePath: statePath}, creel, []string{
 			sessionStart,

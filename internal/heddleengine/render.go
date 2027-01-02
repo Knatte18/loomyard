@@ -197,6 +197,19 @@ func readMarked(path string) (exists, marked bool, err error) {
 	return true, renderedByHeddle(string(content)), nil
 }
 
+// RenderedFile reports whether heddle rendered the whole file at path, so that its next render overwrites an edit of it.
+// Such a file holds the marker, or is one of the Bolt checkout's rendered files beside the store.
+// A file heddle only merges keys into is none, and neither is a path with no file.
+func RenderedFile(path string) (bool, error) {
+	exists, marked, err := readMarked(path)
+	if err != nil || !exists || marked {
+		return marked, err
+	}
+	dir, name := filepath.Split(path)
+	boltFile := slices.ContainsFunc(BoltFiles(), func(file BoltFile) bool { return file.Name == name })
+	return boltFile && fileExists(filepath.Join(dir, FileName)), nil
+}
+
 // removeRendered removes the file at the anchor-relative slash path rel when heddle rendered it, and notes it in report.
 func removeRendered(report *Report, anchor, rel string) error {
 	path := filepath.Join(anchor, filepath.FromSlash(rel))

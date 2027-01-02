@@ -79,6 +79,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			want: append(guards(slices.Concat(shellRowNames(shellguard.SwitchNone), shellRowNames(shellguard.SwitchDenyPython), shellRowNames(shellguard.SwitchDenyRawTmux), shellRowNames(shellguard.SwitchDenyPush))),
 				delivered(shuttleengine.ChannelPromptEngine, "prompt-engine"),
 				delivered(shuttleengine.ChannelGuard, "question-deny"),
+				delivered(shuttleengine.ChannelGuard, "rendered-edit-deny"),
 				delivered(shuttleengine.ChannelSkillLoad, "scribe:prose"),
 				delivered(shuttleengine.ChannelNotice, "deny-notice"),
 				delivered(shuttleengine.ChannelNotice, "creel-trust"),

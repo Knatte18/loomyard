@@ -252,7 +252,7 @@ func wantInstructionsHead(questionDeny bool, guards []shellguard.Row, in guardIn
 // autonomousHooks returns the tool hooks of an autonomous launch in runDir.
 // The launch installs guards, under the template's batching nudge.
 func autonomousHooks(runDir string, guards []shellguard.Row) toolHooks {
-	return toolHooks{guards: guards, lymPath: testLymPath, questionDeny: true, batchingStatePath: filepath.Join(runDir, batchingNudgeStateFileName)}
+	return toolHooks{guards: guards, lymPath: testLymPath, renderedEditDeny: true, questionDeny: true, batchingStatePath: filepath.Join(runDir, batchingNudgeStateFileName)}
 }
 
 // readRecord returns the trust record in the Codex home at home.

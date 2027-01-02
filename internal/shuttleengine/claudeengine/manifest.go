@@ -133,7 +133,7 @@ type launchArtifacts struct {
 	launchLine string
 	// eventsPathPosix is the events path the settings' hook commands name.
 	eventsPathPosix string
-	// lymPath is the lym binary the settings' python guard hook runs.
+	// lymPath is the lym binary the settings' guard hooks run.
 	lymPath string
 	// notice and subagentPassage are the appended prompt's deny notice and subagent passage, empty when it has none.
 	notice          string
@@ -254,18 +254,23 @@ func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, language
 			Proof: command,
 		}
 	}
+	sharedKeys := map[string]string{
+		steerAskUserQuestionDeny:        shuttleengine.QuestionDenyKey,
+		shuttleengine.RenderedEditSteer: shuttleengine.RenderedEditDenyKey,
+	}
 	claudeKeys := map[string]string{
-		steerAskUserQuestionDeny:   shuttleengine.QuestionDenyKey,
 		steerAgentWorktreeDeny:     agentWorktreeDenyKey,
 		steerEditTrailingSpaceDeny: editTrailingSpaceDenyKey,
 		steerForkEditDeny:          forkEditDenyKey,
 	}
 	var candidates []manifestCandidate
-	for _, deny := range claudeDenies() {
-		candidate := guard(claudeKeys[deny.steer], deny.command)
-		if deny.steer != steerAskUserQuestionDeny {
-			candidate.Item.Engine = engineName
+	for _, deny := range claudeDenies(lymPath) {
+		if key, shared := sharedKeys[deny.steer]; shared {
+			candidates = append(candidates, guard(key, deny.command))
+			continue
 		}
+		candidate := guard(claudeKeys[deny.steer], deny.command)
+		candidate.Item.Engine = engineName
 		candidates = append(candidates, candidate)
 	}
 	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray, languages, hub...) {

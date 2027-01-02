@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -635,10 +636,11 @@ func askEndRows(t *testing.T) []hookRow {
 
 // standingDenyRows covers the rendered PreToolUse deny commands: a matching call echoes the deny JSON.
 // Any other call prints nothing, and every command exits 0.
+// It builds the binary the rendered-edit deny asks, so call it before the test goes parallel.
 func standingDenyRows(t *testing.T) []hookRow {
 	t.Helper()
 	shellDeny := func(row string) standingDeny { return renderShellGuard(shellRow(t, row), testLymPath) }
-	denies := claudeDenies()
+	denies := claudeDenies(lymbin.Build(t))
 	claudeDeny := func(steer string) standingDeny {
 		index := slices.IndexFunc(denies, func(deny standingDeny) bool { return deny.steer == steer })
 		if index < 0 {
@@ -650,6 +652,11 @@ func standingDenyRows(t *testing.T) []hookRow {
 	bash := func(command string) map[string]any { return map[string]any{"command": command} }
 	outputFiles := []string{"/work/verdict.md"}
 	readOnlyEdit := standingDeny{command: readOnlyEditDenyCommand(outputFiles), steer: steerReadOnlyEditDeny(outputFiles)}
+	renderedEdit := claudeDeny(shuttleengine.RenderedEditSteer)
+	rendered := filepath.Join(t.TempDir(), "PATTERN.local.md")
+	if err := os.WriteFile(rendered, []byte(heddleengine.Marker+"\n\nRules.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name   string
@@ -680,6 +687,8 @@ func standingDenyRows(t *testing.T) []hookRow {
 		{"ReadOnlyWrite_PathExtendingTheOutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md.bak", "content": "x"}, true},
 		{"ReadOnlyWrite_OutputFileNamedInTheContentOnly", readOnlyEdit, "Write", map[string]any{"file_path": "/work/other.go", "content": `"file_path": "/work/verdict.md"`}, true},
 		{"ReadOnlyWrite_NoPathField", readOnlyEdit, "Write", map[string]any{"content": "x"}, true},
+		{"RenderedEdit", renderedEdit, "Edit", map[string]any{"file_path": rendered, "old_string": "Rules", "new_string": "Rule"}, true},
+		{"RenderedEdit_OtherFile", renderedEdit, "Write", map[string]any{"file_path": rendered + ".new", "content": heddleengine.Marker}, false},
 	}
 	row := func(name string, deny standingDeny, payload string, denied bool) hookRow {
 		return hookRow{"Deny_" + name, func(t *testing.T) {

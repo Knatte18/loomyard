@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
 )
 
-// LymBinary resolves the absolute path of the lym binary that the python guard hook runs.
+// LymBinary resolves the absolute path of the lym binary that the guard hooks run.
 // A test that runs Prepare points it at a stand-in path.
 var LymBinary = selfexec.LymBinary
 
@@ -147,6 +147,7 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // A spec's context cap rides it as a compaction limit below the cap.
 // The launch line carries one PreToolUse hook for all installed shell guards.
 // An autonomous spec's question-tool deny comes before it, and the deny notice announces both.
+// The deny of a patch of a file heddle rendered comes after it, unannounced.
 // With the codex.batching_nudge block on, Prepare seeds the nudge's state file in runDir.
 // The line then carries the nudge's PostToolUse hook.
 // It runs the settled sandbox mode, and under workspace-write it turns on the sandbox's network access,
@@ -175,10 +176,10 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: %w", err)
 	}
 	refuseRaw := launchGuards.RefuseRaw
-	// The python guard hook runs this binary by path, so a lym of another version on PATH never answers it.
+	// The guard hooks run this binary by path, so a lym of another version on PATH never answers them.
 	lymPath, err := LymBinary()
 	if err != nil {
-		return shuttleengine.Launch{}, fmt.Errorf("codexengine: resolve the lym binary the python guard hook runs: %w", err)
+		return shuttleengine.Launch{}, fmt.Errorf("codexengine: resolve the lym binary the guard hooks run: %w", err)
 	}
 	guardIn := guardInputs{
 		SwitchInputs: shellguard.SwitchInputs{
@@ -190,9 +191,10 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		languages:    langtable.Shipped(),
 	}
 	tools := toolHooks{
-		guards:       installedGuards(refuseRaw, guardIn),
-		lymPath:      lymPath,
-		questionDeny: !spec.Interactive,
+		guards:           installedGuards(refuseRaw, guardIn),
+		lymPath:          lymPath,
+		renderedEditDeny: true,
+		questionDeny:     !spec.Interactive,
 	}
 	// The told Board dir is the hub's Bolt checkout, empty outside a hub.
 	standing := shuttleengine.StandingPassages(c.dirs.Board, c.dirs.Anchor, engineName, spec.Role)

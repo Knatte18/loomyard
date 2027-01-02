@@ -391,7 +391,8 @@ type standingDeny struct {
 }
 
 // claudeDenies returns the denies keyed on Claude's own tools and payload fields, in the order their PreToolUse entries appear.
-func claudeDenies() []standingDeny {
+// The deny that asks lym runs the lym binary at lymPath.
+func claudeDenies(lymPath string) []standingDeny {
 	return []standingDeny{
 		{
 			matcher:   "AskUserQuestion",
@@ -413,6 +414,7 @@ func claudeDenies() []standingDeny {
 			steer:     steerEditTrailingSpaceDeny,
 			installed: func(denyInputs) bool { return true },
 		},
+		renderedEditDeny(lymPath),
 		forkEditDeny(),
 	}
 }
@@ -426,7 +428,7 @@ func claudeDenies() []standingDeny {
 // hub holds rows of the language table languages.
 // A live check in a deny's command runs the lym binary at lymPath.
 func standingDeniesFor(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, hub []langtable.Row, lymPath string) []standingDeny {
-	return append(claudeDenies(), shellGuardDenies(refuseRaw, stray, languages, hub, lymPath)...)
+	return append(claudeDenies(lymPath), shellGuardDenies(refuseRaw, stray, languages, hub, lymPath)...)
 }
 
 // bashForegroundPhrase is Claude's phrase for running a long command in the foreground.
@@ -567,7 +569,7 @@ func activityStampCommand(eventsPathPosix string) string {
 // In a merged creel Stop command it runs first, before creel's delivery, whether or not mail is then handed out.
 // A non-empty advisorModel, an alias or a full model id, is written as `advisorModel`; an empty one leaves the key out.
 // A contextCap above zero is written as `autoCompactWindow`; zero leaves the key out.
-// lymPath is the lym binary the python row's live check runs.
+// lymPath is the lym binary the denies that ask lym run.
 // scope is the session's scope, carried as the document's last keys; the zero scope adds none.
 func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, switches guardSwitches, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
 	quotedEventsPath := shell.Posix().Quote(eventsPathPosix)

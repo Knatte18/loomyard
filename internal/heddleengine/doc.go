@@ -70,6 +70,9 @@
 // The orch role is not this package's: it comes from the reader InstallOrchRoleReader installs;
 // with none installed ORCH.md is not written.
 //
+// A render overwrites any edit of a file it renders whole, and git shows no such edit in a worktree.
+// RenderedFile tells such a file, so a guard can refuse the edit before it is made.
+//
 // A prompt target is read as passages appended to a session's system prompt, the shipped ones first.
 // A prompt target reaches the sessions its row names by engine, by strand role, or both:
 // `claude-prompt` reaches every Claude session, `codex-prompt` every Codex session and `orch-prompt` every orch session.
