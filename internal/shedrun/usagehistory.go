@@ -18,8 +18,8 @@ import (
 // UsageHistoryFileName is the name of a hub's session history file.
 const UsageHistoryFileName = "session-history.json"
 
-// usageHistoryLockSuffix ends the name of the history's lock, which sits beside the never-tracked history.
-const usageHistoryLockSuffix = ".lock"
+// hubCacheLockSuffix ends the name of a hub cache's lock, which sits beside the never-tracked cache.
+const hubCacheLockSuffix = ".lock"
 
 // usageHistoryPerKey is how many of the newest spans the history keeps for one recipe, profile, row and role.
 const usageHistoryPerKey = 10
@@ -61,29 +61,37 @@ type usageHistory struct {
 // A history that does not decode is removed and the append starts a new one.
 // The history is a cache a fresh machine starts without.
 func AppendSessionSpan(path string, span SessionSpan) error {
-	appendSpan := func() error {
-		return state.UpdateJSON(path, path+usageHistoryLockSuffix, func(history usageHistory, _ bool) (usageHistory, error) {
-			history.Sessions = append(history.Sessions, span)
-			slices.SortStableFunc(history.Sessions, func(a, b SessionSpan) int { return cmp.Compare(b.Ended.UnixNano(), a.Ended.UnixNano()) })
-			kept := map[SessionKey]int{}
-			history.Sessions = slices.DeleteFunc(history.Sessions, func(held SessionSpan) bool {
-				kept[held.key()]++
-				return kept[held.key()] > usageHistoryPerKey
-			})
-			return history, nil
+	err := updateHubCache(path, func(history usageHistory) usageHistory {
+		history.Sessions = append(history.Sessions, span)
+		slices.SortStableFunc(history.Sessions, func(a, b SessionSpan) int { return cmp.Compare(b.Ended.UnixNano(), a.Ended.UnixNano()) })
+		kept := map[SessionKey]int{}
+		history.Sessions = slices.DeleteFunc(history.Sessions, func(held SessionSpan) bool {
+			kept[held.key()]++
+			return kept[held.key()] > usageHistoryPerKey
 		})
-	}
-	err := appendSpan()
-	if errors.Is(err, state.ErrDecode) {
-		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
-			return fmt.Errorf("shedrun: remove the undecodable session history %s: %w", path, removeErr)
-		}
-		err = appendSpan()
-	}
+		return history
+	})
 	if err != nil {
 		return fmt.Errorf("shedrun: add a session span to the session history %s: %w", path, err)
 	}
 	return nil
+}
+
+// updateHubCache replaces the JSON value of the cache at path by what update makes of it, under the cache's lock.
+// An absent cache gives update the zero value.
+// A cache that does not decode is removed first and counts as absent.
+func updateHubCache[T any](path string, update func(held T) T) error {
+	write := func() error {
+		return state.UpdateJSON(path, path+hubCacheLockSuffix, func(held T, _ bool) (T, error) { return update(held), nil })
+	}
+	err := write()
+	if !errors.Is(err, state.ErrDecode) {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove the undecodable cache: %w", err)
+	}
+	return write()
 }
 
 // ExpectedSessionTime returns how long a session of key is expected to run.
@@ -91,7 +99,7 @@ func AppendSessionSpan(path string, span SessionSpan) error {
 // It reports false while the history holds fewer spans of key than the minimum for an expected time;
 // an absent history holds none.
 func ExpectedSessionTime(path string, key SessionKey) (time.Duration, bool, error) {
-	history, _, err := state.ReadJSON[usageHistory](path, path+usageHistoryLockSuffix)
+	history, _, err := state.ReadJSON[usageHistory](path, path+hubCacheLockSuffix)
 	if err != nil {
 		return 0, false, fmt.Errorf("shedrun: read the session history %s: %w", path, err)
 	}

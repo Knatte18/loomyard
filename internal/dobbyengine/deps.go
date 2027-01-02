@@ -315,6 +315,10 @@ type Deps struct {
 	// It is set on the prime's dobby alone.
 	// A nil Logins.Accounts keeps nothing.
 	Logins LoginDeps
+	// EngineVersions reads the version of each engine's program that the hub's sessions last moved onto, keyed by engine.
+	// It is set on the prime's dobby alone.
+	// A nil EngineVersions watches none.
+	EngineVersions func() (map[string]string, error)
 	// FarmThreads reads the farms' gate runs, set on the prime's dobby alone; an empty FarmThreads.RunLogDir watches none.
 	FarmThreads FarmThreadDeps
 	// LockDir is the directory whose held locks are watched, set on the prime's dobby alone; empty watches none.

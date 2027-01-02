@@ -46,7 +46,9 @@ func weekCases() []computeCase {
 	awaitingAtWrite := battenStatusOf(awaiting, "", stateChange(running, awaiting, "Plan-Write", 2))
 
 	tests := []struct {
-		name  string
+		name string
+		// by is the version the report groups by, none when empty.
+		by    string
 		setup func(w *world)
 		check func(t *testing.T, report Report)
 	}{
@@ -186,7 +188,7 @@ func weekCases() []computeCase {
 				w.fullRun("c", "tc", 102, nil, nil, nil)
 			},
 			check: func(t *testing.T, report Report) {
-				want := &SegmentWeek{Mean: floatPtr(3), Runs: 2, Lacking: 1, Outcomes: map[string]int{"accepted": 2}}
+				want := &SegmentFigures{Mean: floatPtr(3), Runs: 2, Lacking: 1, Outcomes: map[string]int{"accepted": 2}}
 				if got := weekOf(t, report, "2026-W02").Rounds["plan"]; !reflect.DeepEqual(got, want) {
 					t.Errorf("plan rounds = %+v; want %+v", got, want)
 				}
@@ -271,6 +273,49 @@ func weekCases() []computeCase {
 			},
 		},
 		{
+			name: "runs group by lym build in the order the builds first ran, each with its own landings, and one naming no build is unknown",
+			by:   GroupByLymBuild,
+			setup: func(w *world) {
+				onBuild := func(build string) map[string]string {
+					return usageFiles(map[string]string{"a": versionedSessionText("claude", "2.1.358", build)}, "", "")
+				}
+				w.parentCommit("T1", 50, "land")
+				w.parentCommit("U1", 60, "a landing of no run")
+				w.boardCommit("bd", 1, boardTask("a", "", "chore"))
+				w.exactRun("a", "ta", 99, "T1", finalizeDone)
+				w.fullRun("b", "tb", 100, nil, nil, onBuild("bbb"))
+				w.fullRun("c", "tc", 200, nil, nil, onBuild("aaa"))
+				w.fullRun("d", "td", 201, nil, nil, onBuild("bbb"))
+				w.fullRun("e", "te", 202, nil, nil, usageFiles(map[string]string{"a": "{"}, "", ""))
+			},
+			check: func(t *testing.T, report Report) {
+				type group struct {
+					version        string
+					runs, landings int
+				}
+				var got []group
+				for _, version := range report.Versions {
+					landings := 0
+					for _, count := range version.Landings {
+						landings += count
+					}
+					got = append(got, group{version.Version, version.Runs, landings})
+				}
+				if want := []group{{"unknown", 2, 1}, {"bbb", 2, 0}, {"aaa", 1, 0}}; !slices.Equal(got, want) {
+					t.Errorf("versions = %v; want %v", got, want)
+				}
+				if len(report.Weeks) != 2 {
+					t.Errorf("weeks = %d; want the 2 a report without versions has", len(report.Weeks))
+				}
+				if !slices.ContainsFunc(report.Findings, func(finding Finding) bool { return strings.Contains(finding.Error, "session-a.json") }) {
+					t.Errorf("findings = %v; want one naming the undecodable session-a.json", report.Findings)
+				}
+				if rows := sectionRows(RenderMarkdown(report), HeadingWakes, "bbb"); len(rows) != 1 || rows[0][1] != "2" {
+					t.Errorf("markdown wake rows of bbb = %v; want one of 2 runs", rows)
+				}
+			},
+		},
+		{
 			name: "the JSON envelope carries its eight keys and an absent wake source encodes as null",
 			setup: func(w *world) {
 				w.fullRun("a", "ta", 100, nil, nil, nil)
@@ -306,9 +351,9 @@ func weekCases() []computeCase {
 			},
 		},
 	}
-	opts := Options{Since: at(-500), FreshDays: 3, HaltChaseMin: 10}
 	var cases []computeCase
 	for _, tt := range tests {
+		opts := Options{Since: at(-500), FreshDays: 3, HaltChaseMin: 10, By: tt.by}
 		cases = append(cases, computeCase{name: tt.name, opts: opts, world: func(w *world) func(*testing.T, Report) {
 			tt.setup(w)
 			return tt.check

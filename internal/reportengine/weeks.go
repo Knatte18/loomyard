@@ -1,5 +1,5 @@
-// weeks.go aggregates a report's runs, partial runs and landings per ISO week.
-// A week sums a figure over the runs holding its source, stop and failure classes also over runs with batten's alone.
+// weeks.go aggregates a report's runs, partial runs and landings per ISO week, over figures any group of runs can have.
+// A group sums a figure over the runs holding its source, stop and failure classes also over runs with batten's alone.
 // A figure no run holds, and a mean or share nothing carries, is nil and never 0.
 
 package reportengine
@@ -11,7 +11,7 @@ import (
 // sourceNames lists every source a run can hold, in report order.
 var sourceNames = []string{SourceBatten, SourceParentReview, SourceAlignment, SourceLandReadyTasks, SourceHaltNotes, SourceArbiter, SourceDriveReports, SourceDecisions}
 
-// ClassCount counts one stop or failure class over a week: its stops, and the number of the week's runs it occurred in.
+// ClassCount counts one stop or failure class over a group of runs: its stops, and the number of the runs it occurred in.
 type ClassCount struct {
 	Class string `json:"class"`
 	Stops int    `json:"stops"`
@@ -30,26 +30,31 @@ func (c FreshCounts) share() *float64 {
 	return ratio(c.Fresh, c.Fresh+c.Aged)
 }
 
-// SegmentWeek is the review rounds of one segment over a week.
+// SegmentFigures is the review rounds of one segment over a group of runs.
 // Mean averages the rounds over the runs holding the segment, nil when none does.
 // Runs and Lacking count the runs that do and do not hold it, and Outcomes counts the runs per outcome.
-type SegmentWeek struct {
+type SegmentFigures struct {
 	Mean     *float64       `json:"mean"`
 	Runs     int            `json:"runs"`
 	Lacking  int            `json:"lacking"`
 	Outcomes map[string]int `json:"outcomes"`
 }
 
-// Week is the figures of one ISO week.
-// Recipes counts the week's runs per recipe.
+// Week is the figures of one ISO week, with the number of its partial runs.
+type Week struct {
+	Week    string `json:"week"`
+	Partial int    `json:"partial"`
+	Figures
+}
+
+// Figures is what a report says of one group of runs and landings.
+// Recipes counts the runs per recipe.
 // Lacking counts the runs lacking each source.
 // WakesPerRun averages the wakes of every source a run holds, over the runs holding the batten source.
 // WakeRuns counts those runs.
-type Week struct {
-	Week    string         `json:"week"`
+type Figures struct {
 	Runs    int            `json:"runs"`
 	Recipes map[string]int `json:"recipes"`
-	Partial int            `json:"partial"`
 	Lacking map[string]int `json:"lacking"`
 
 	WakesPerRun *float64                  `json:"wakes_per_run"`
@@ -68,12 +73,12 @@ type Week struct {
 	FixShare      *float64       `json:"fix_share"`
 	UnmappedShare *float64       `json:"unmapped_share"`
 
-	Rounds       map[string]*SegmentWeek `json:"rounds"`
-	Arbiter      []ArbiterOutcome        `json:"arbiter"`
-	LLMSteps     map[string]int          `json:"llm_steps"`
-	DriveReports *int                    `json:"drive_reports"`
-	Decisions    map[string]int          `json:"decisions"`
-	Alignment    []AlignmentOutcome      `json:"alignment"`
+	Rounds       map[string]*SegmentFigures `json:"rounds"`
+	Arbiter      []ArbiterOutcome           `json:"arbiter"`
+	LLMSteps     map[string]int             `json:"llm_steps"`
+	DriveReports *int                       `json:"drive_reports"`
+	Decisions    map[string]int             `json:"decisions"`
+	Alignment    []AlignmentOutcome         `json:"alignment"`
 }
 
 // ratio returns numerator over denominator, nil when the denominator is 0.
@@ -131,23 +136,28 @@ func computeWeeks(report Report) []Week {
 
 	weeks := make([]Week, 0, len(ordered))
 	for _, label := range ordered {
-		week := Week{Week: label, Runs: len(runs[label]), Recipes: map[string]int{}, Partial: partial[label], Lacking: absentCounts(runs[label])}
-		for _, run := range runs[label] {
-			week.Recipes[run.Recipe]++
-		}
-		week.fillWakes(runs[label])
-		week.fillStops(runs[label])
-		week.fillLandings(landings[label])
-		week.fillRounds(runs[label])
-		week.fillRepairs(runs[label])
-		weeks = append(weeks, week)
+		weeks = append(weeks, Week{Week: label, Partial: partial[label], Figures: computeFigures(runs[label], landings[label])})
 	}
 	return weeks
 }
 
+// computeFigures returns the figures of a group of runs and landings.
+func computeFigures(runs []RunRow, landings []Landing) Figures {
+	figures := Figures{Runs: len(runs), Recipes: map[string]int{}, Lacking: absentCounts(runs)}
+	for _, run := range runs {
+		figures.Recipes[run.Recipe]++
+	}
+	figures.fillWakes(runs)
+	figures.fillStops(runs)
+	figures.fillLandings(landings)
+	figures.fillRounds(runs)
+	figures.fillRepairs(runs)
+	return figures
+}
+
 // fillWakes sums the wakes, automatic steps and paused changes of the runs.
 // It takes the wake mean over the runs holding the batten source, counting every wake source such a run holds.
-func (w *Week) fillWakes(runs []RunRow) {
+func (f *Figures) fillWakes(runs []RunRow) {
 	var total, counted int
 	for _, run := range runs {
 		inMean := run.Wakes[SourceBatten] != nil
@@ -162,38 +172,38 @@ func (w *Week) fillWakes(runs []RunRow) {
 			if inMean {
 				total += wakes.Total
 			}
-			if w.Wakes == nil {
-				w.Wakes = map[string]map[string]int{}
+			if f.Wakes == nil {
+				f.Wakes = map[string]map[string]int{}
 			}
-			if w.Wakes[source] == nil {
-				w.Wakes[source] = map[string]int{}
+			if f.Wakes[source] == nil {
+				f.Wakes[source] = map[string]int{}
 			}
 			for kind, count := range wakes.Kinds {
-				w.Wakes[source][kind] += count
+				f.Wakes[source][kind] += count
 			}
 		}
 		if run.Automatic != nil {
-			if w.Automatic == nil {
-				w.Automatic = map[string]int{}
+			if f.Automatic == nil {
+				f.Automatic = map[string]int{}
 			}
 			for kind, count := range run.Automatic {
-				w.Automatic[kind] += count
+				f.Automatic[kind] += count
 			}
 		}
 		if run.Paused != nil {
 			paused := *run.Paused
-			if w.Paused != nil {
-				paused += *w.Paused
+			if f.Paused != nil {
+				paused += *f.Paused
 			}
-			w.Paused = &paused
+			f.Paused = &paused
 		}
 	}
-	w.WakeRuns = counted
-	w.WakesPerRun = ratio(total, counted)
+	f.WakeRuns = counted
+	f.WakesPerRun = ratio(total, counted)
 }
 
 // fillStops counts the stop and failure classes over the runs whose stops are known.
-func (w *Week) fillStops(runs []RunRow) {
+func (f *Figures) fillStops(runs []RunRow) {
 	stops := map[string]*ClassCount{}
 	failures := map[string]*ClassCount{}
 	held := false
@@ -222,7 +232,7 @@ func (w *Week) fillStops(runs []RunRow) {
 		}
 	}
 	if held {
-		w.StopClasses, w.FailureClasses = sortedClasses(stops), sortedClasses(failures)
+		f.StopClasses, f.FailureClasses = sortedClasses(stops), sortedClasses(failures)
 	}
 }
 
@@ -241,21 +251,21 @@ func sortedClasses(counts map[string]*ClassCount) []ClassCount {
 	return list
 }
 
-// fillLandings counts the week's landings per kind and the hand landings.
+// fillLandings counts the landings per kind and the hand landings.
 // It rates the fresh-code verdicts of the fix and unmapped landings.
-func (w *Week) fillLandings(landings []Landing) {
-	w.Landings = map[string]int{LandingKindFix: 0, LandingKindFeature: 0, LandingKindOther: 0, LandingKindUnmapped: 0}
+func (f *Figures) fillLandings(landings []Landing) {
+	f.Landings = map[string]int{LandingKindFix: 0, LandingKindFeature: 0, LandingKindOther: 0, LandingKindUnmapped: 0}
 	for _, landing := range landings {
-		w.Landings[landing.Kind]++
+		f.Landings[landing.Kind]++
 		if landing.Hand {
-			w.Hand++
+			f.Hand++
 		}
 		var into *FreshCounts
 		switch landing.Kind {
 		case LandingKindFix:
-			into = &w.Fix
+			into = &f.Fix
 		case LandingKindUnmapped:
-			into = &w.Unmapped
+			into = &f.Unmapped
 		default:
 			continue
 		}
@@ -268,11 +278,11 @@ func (w *Week) fillLandings(landings []Landing) {
 			into.NoPreImage++
 		}
 	}
-	w.FixShare, w.UnmappedShare = w.Fix.share(), w.Unmapped.share()
+	f.FixShare, f.UnmappedShare = f.Fix.share(), f.Unmapped.share()
 }
 
-// fillRounds takes the mean rounds and outcome counts of every segment some run of the week holds.
-func (w *Week) fillRounds(runs []RunRow) {
+// fillRounds takes the mean rounds and outcome counts of every segment some run of runs holds.
+func (f *Figures) fillRounds(runs []RunRow) {
 	names := map[string]bool{}
 	for _, run := range runs {
 		for name := range run.Segments {
@@ -282,9 +292,9 @@ func (w *Week) fillRounds(runs []RunRow) {
 	if len(names) == 0 {
 		return
 	}
-	w.Rounds = map[string]*SegmentWeek{}
+	f.Rounds = map[string]*SegmentFigures{}
 	for name := range names {
-		segment := &SegmentWeek{Outcomes: map[string]int{}}
+		segment := &SegmentFigures{Outcomes: map[string]int{}}
 		total := 0
 		for _, run := range runs {
 			held := run.Segments[name]
@@ -299,13 +309,13 @@ func (w *Week) fillRounds(runs []RunRow) {
 			}
 		}
 		segment.Mean = ratio(total, segment.Runs)
-		w.Rounds[name] = segment
+		f.Rounds[name] = segment
 	}
 }
 
 // fillRepairs sums the arbiter outcomes, LLM steps, drive reports, decisions and alignment outcomes.
 // Each is summed over the runs holding it.
-func (w *Week) fillRepairs(runs []RunRow) {
+func (f *Figures) fillRepairs(runs []RunRow) {
 	arbiter := map[string]*ArbiterOutcome{}
 	type alignmentKey struct{ point, verdict string }
 	alignment := map[alignmentKey]*AlignmentOutcome{}
@@ -333,42 +343,42 @@ func (w *Week) fillRepairs(runs []RunRow) {
 			}
 		}
 		for source, steps := range run.LLMSteps {
-			if w.LLMSteps == nil {
-				w.LLMSteps = map[string]int{}
+			if f.LLMSteps == nil {
+				f.LLMSteps = map[string]int{}
 			}
-			w.LLMSteps[source] += steps
+			f.LLMSteps[source] += steps
 		}
 		if run.DriveReports != nil {
 			reports := *run.DriveReports
-			if w.DriveReports != nil {
-				reports += *w.DriveReports
+			if f.DriveReports != nil {
+				reports += *f.DriveReports
 			}
-			w.DriveReports = &reports
+			f.DriveReports = &reports
 		}
 		if run.Decisions != nil {
-			if w.Decisions == nil {
-				w.Decisions = map[string]int{}
+			if f.Decisions == nil {
+				f.Decisions = map[string]int{}
 			}
 			for author, count := range run.Decisions {
-				w.Decisions[author] += count
+				f.Decisions[author] += count
 			}
 		}
 	}
 
 	if heldArbiter {
-		w.Arbiter = make([]ArbiterOutcome, 0, len(arbiter))
+		f.Arbiter = make([]ArbiterOutcome, 0, len(arbiter))
 		for _, outcome := range arbiter {
-			w.Arbiter = append(w.Arbiter, *outcome)
+			f.Arbiter = append(f.Arbiter, *outcome)
 		}
-		sort.Slice(w.Arbiter, func(i, j int) bool { return w.Arbiter[i].Verdict < w.Arbiter[j].Verdict })
+		sort.Slice(f.Arbiter, func(i, j int) bool { return f.Arbiter[i].Verdict < f.Arbiter[j].Verdict })
 	}
 	if heldAlignment {
-		w.Alignment = make([]AlignmentOutcome, 0, len(alignment))
+		f.Alignment = make([]AlignmentOutcome, 0, len(alignment))
 		for _, outcome := range alignment {
-			w.Alignment = append(w.Alignment, *outcome)
+			f.Alignment = append(f.Alignment, *outcome)
 		}
-		sort.Slice(w.Alignment, func(i, j int) bool {
-			a, b := w.Alignment[i], w.Alignment[j]
+		sort.Slice(f.Alignment, func(i, j int) bool {
+			a, b := f.Alignment[i], f.Alignment[j]
 			if a.Point != b.Point {
 				return a.Point < b.Point
 			}

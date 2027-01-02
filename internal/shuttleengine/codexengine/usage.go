@@ -3,6 +3,7 @@
 package codexengine
 
 import (
+	"os"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -42,27 +43,28 @@ func (c *Codex) SessionUsage(sessionIDs []string, _ string) shuttleengine.Sessio
 // Input is the total's input tokens less its cached ones;
 // Output already holds the reasoning tokens, so they are never added again.
 // A total without cache-write tokens reads cache-write zero, not unknown.
-// Without such a total the usage is the unknown reading.
+// Without such a total the usage is the unknown reading, which still holds the version.
+// The version is the one the rollout's session metadata names.
 func rolloutTotalUsage(path string) (shuttleengine.SessionUsage, bool) {
-	events, err := readRolloutEvents(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return shuttleengine.SessionUsage{}, false
 	}
+	var usage shuttleengine.SessionUsage
+	usage.Version, usage.VersionSince = rolloutVersion(data)
+	events := parseRolloutEvents(data)
 	for i := len(events) - 1; i >= 0; i-- {
 		if events[i].kind != eventTokenCount || !events[i].hasTotal {
 			continue
 		}
 		total := events[i].total
-		usage := shuttleengine.SessionUsage{
-			Known:      true,
-			SplitKnown: true,
-			Input:      total.Input - total.CachedIn,
-			CacheRead:  total.CachedIn,
-			CacheWrite: total.CacheWrite,
-			Output:     total.Output,
-		}
+		usage.Known, usage.SplitKnown = true, true
+		usage.Input = total.Input - total.CachedIn
+		usage.CacheRead = total.CachedIn
+		usage.CacheWrite = total.CacheWrite
+		usage.Output = total.Output
 		usage.Fresh = usage.Input + usage.CacheWrite + usage.Output
 		return usage, true
 	}
-	return shuttleengine.SessionUsage{}, false
+	return usage, false
 }

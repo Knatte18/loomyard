@@ -7,7 +7,7 @@
 //
 // Each teller converts a Location, or a hub path or worktree name, into one engine's geometry:
 // reed, burler, weaver, hub reconcile, pause, dobby and slack.
-// UsageHistoryPath names the hub's session history.
+// UsageFiles names the hub's session history and engine versions.
 // GateSlots is the one constructor of a hub's gate-slot pool.
 // ReedGeometry also tells reed the hub's spawn order:
 // the prime first, then each pair by its run's start time, then pairs without one by name.

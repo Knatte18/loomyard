@@ -309,6 +309,7 @@
 // It alone also trims the build cache of each language the hub's gate config lists.
 // It alone keeps the hub's account logins:
 // it tells the orch of an account near its re-login.
+// It alone tells the orch when the hub's sessions move onto another version of Claude Code or Codex.
 // It alone tells its orch, once, of each lock `status` lists under `long_held_locks`, and it ends no holder.
 // It alone also reads where the hub's terminal windows stand, at most every few minutes.
 // A window moved by hand into a tile of another desktop is recorded as homed there.

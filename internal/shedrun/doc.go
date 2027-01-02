@@ -24,7 +24,8 @@
 // They also cover the batten-watched marker, the stencil pins, the wake and row-notice records and the usage directory.
 // The hub's session history is covered too: the span of each finished agent session, by recipe, profile, row and role,
 // and the median of those spans as the time a new session of the same key is expected to run.
-// Its path is told, since it lies outside every worktree.
+// So are the hub's engine versions: the version of each engine's program that its sessions last moved onto.
+// The paths of these two are told, since they lie outside every worktree.
 // The kept directory is covered too, with the landing record and the index row a landed run keeps in it.
 // Every record is read tolerantly, so an unknown key is kept and never refused.
 //

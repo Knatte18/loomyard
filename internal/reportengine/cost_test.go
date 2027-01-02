@@ -57,6 +57,12 @@ func sessionText(cost string, started, ended time.Time) string {
 	return text + "}"
 }
 
+// versionedSessionText returns the text of a session record of engine on version, recorded by the lym build build.
+// The session costs one dollar.
+func versionedSessionText(engine, version, build string) string {
+	return fmt.Sprintf(`{"session_id":"s","row":"r","role":"x","cost_usd":1,"engine":%q,"engine_version":%q,"lym_build":%q}`, engine, version, build)
+}
+
 // runText returns the text of a run record.
 func runText(recipe, profile string, storedRecord bool) string {
 	return fmt.Sprintf(`{"recipe":%q,"profile":%q,"stored_record":%t}`, recipe, profile, storedRecord)
@@ -119,6 +125,7 @@ func TestComputeCost(t *testing.T) {
 		name         string
 		since        time.Time
 		minRuns      int
+		by           string
 		build        func(w *world)
 		want         []CostCell
 		wantFindings []string
@@ -257,6 +264,28 @@ func TestComputeCost(t *testing.T) {
 			want:         []CostCell{{Recipe: "tapestry", Profile: "p", Runs: 1, MeanUSD: figure(10), MeanHours: figure(1)}},
 			wantFindings: []string{tag("n1")},
 		},
+		{
+			name:    "EngineVersionsSplitACellInTheOrderTheyFirstRan",
+			minRuns: 1,
+			by:      GroupByEngineVersion,
+			build: func(w *world) {
+				run := func(slug string, hour int, sessions map[string]string) {
+					motifRun(w, slug, hour, usageFiles(sessions, runText("motif", "p", false), ""))
+				}
+				older, newer := versionedSessionText("claude", "2.1.99", "b"), versionedSessionText("claude", "2.1.100", "b")
+				run("v1", 40, map[string]string{"a": older})
+				run("v2", 41, map[string]string{"a": sessionText("3", time.Time{}, time.Time{})})
+				run("v3", 42, map[string]string{"a": newer, "b": newer, "c": sessionText("1", time.Time{}, time.Time{})})
+				run("v4", 43, map[string]string{"a": versionedSessionText("codex", "0.164.0", "b"), "b": newer})
+				run("v5", 44, map[string]string{"a": older, "b": older})
+			},
+			want: []CostCell{
+				{Recipe: "motif", Profile: "p", Version: "claude 2.1.99", Runs: 2, MeanUSD: figure(1.5)},
+				{Recipe: "motif", Profile: "p", Version: "unknown", Runs: 1, MeanUSD: figure(3)},
+				{Recipe: "motif", Profile: "p", Version: "claude 2.1.100", Runs: 1, MeanUSD: figure(3)},
+				{Recipe: "motif", Profile: "p", Version: "claude 2.1.100 + codex 0.164.0", Runs: 1, MeanUSD: figure(2)},
+			},
+		},
 		{name: "SpendSplitsByRoleAndModel", minRuns: 1, build: buildRoleAndModelSpend, check: checkRoleAndModelSpend},
 	}
 	for _, tt := range tests {
@@ -269,7 +298,7 @@ func TestComputeCost(t *testing.T) {
 				since = at(0)
 			}
 
-			got, err := ComputeCost(w.sources(), CostOptions{Since: since, MinRuns: tt.minRuns})
+			got, err := ComputeCost(w.sources(), CostOptions{Since: since, MinRuns: tt.minRuns, By: tt.by})
 
 			if err != nil {
 				t.Fatalf("ComputeCost() error = %v; want nil", err)
@@ -283,8 +312,8 @@ func TestComputeCost(t *testing.T) {
 			}
 			for i, want := range tt.want {
 				cell := got.Cells[i]
-				if cell.Recipe != want.Recipe || cell.Profile != want.Profile || cell.StoredRecord != want.StoredRecord || cell.Runs != want.Runs || cell.Note != want.Note {
-					t.Errorf("cell %d = %+v; want recipe %q, profile %q, stored %v, runs %d, note %q", i, cell, want.Recipe, want.Profile, want.StoredRecord, want.Runs, want.Note)
+				if cell.Recipe != want.Recipe || cell.Profile != want.Profile || cell.StoredRecord != want.StoredRecord || cell.Version != want.Version || cell.Runs != want.Runs || cell.Note != want.Note {
+					t.Errorf("cell %d = %+v; want recipe %q, profile %q, stored %v, version %q, runs %d, note %q", i, cell, want.Recipe, want.Profile, want.StoredRecord, want.Version, want.Runs, want.Note)
 				}
 				if !sameFigure(cell.MeanUSD, want.MeanUSD) || !sameFigure(cell.MeanHours, want.MeanHours) {
 					t.Errorf("cell %d means = usd %v, hours %v; want usd %v, hours %v", i, deref(cell.MeanUSD), deref(cell.MeanHours), deref(want.MeanUSD), deref(want.MeanHours))

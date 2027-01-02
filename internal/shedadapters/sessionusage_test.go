@@ -69,12 +69,12 @@ func TestRecordSessionUsage(t *testing.T) {
 	end := shuttleengine.SessionEnd{
 		SessionID: "sess-1", Engine: "claude", Role: "implementer", Model: "opus", Worktree: "/wt",
 		StartedAt: started, EndedAt: started.Add(5 * time.Minute), Outcome: shuttleengine.OutcomeDone,
-		Usage: shuttleengine.SessionUsage{Known: true, SplitKnown: true, Input: 7, CacheWrite: 1, CacheRead: 70, Output: 3},
+		Usage: shuttleengine.SessionUsage{Known: true, SplitKnown: true, Input: 7, CacheWrite: 1, CacheRead: 70, Output: 3, Version: "2.1.358"},
 	}
 	located := []shuttleengine.LocatedSession{{TranscriptRef: shuttleengine.TranscriptRef{ID: "other.jsonl"}}, {TranscriptRef: shuttleengine.TranscriptRef{ID: "sess-1.jsonl"}}}
 	prices := fakePricer{"m1": 1, "m2": 2}
 	base := shedrun.SessionUsageRecord{
-		SessionID: "sess-1", Row: "Implement", Role: "implementer", Model: "opus", Engine: "claude",
+		SessionID: "sess-1", Row: "Implement", Role: "implementer", Model: "opus", Engine: "claude", EngineVersion: "2.1.358",
 		Started: "2026-11-05T09:00:00Z", Ended: "2026-11-05T09:05:00Z",
 	}
 	shuttleReading := func(r shedrun.SessionUsageRecord) shedrun.SessionUsageRecord {
@@ -176,7 +176,7 @@ func TestRecordSessionUsage(t *testing.T) {
 		{name: "NoTranscriptAndARecordedEarlierIDLeavesCountsUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: unlocated}, Pricer: prices}, end: endUnderRecordedID, want: leftUnknown, wantWarn: "cover session ids already recorded"},
 		{name: "UnpricedModelLeavesCostUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: unpriced}, Pricer: prices}, end: end, want: costUnknown},
 		{name: "NoTranscriptReaderTakesShuttleCounts", end: end, want: shuttleReading(base)},
-		{name: "NoTranscriptReaderAndUnsplitUsageLeavesCountsUnknown", end: shuttleengine.SessionEnd{SessionID: "sess-1", Engine: "claude", Role: "implementer", Model: "opus", StartedAt: started, EndedAt: started.Add(5 * time.Minute), Usage: shuttleengine.SessionUsage{Known: true}}, want: base},
+		{name: "NoTranscriptReaderAndUnsplitUsageLeavesCountsUnknown", end: shuttleengine.SessionEnd{SessionID: "sess-1", Engine: "claude", Role: "implementer", Model: "opus", StartedAt: started, EndedAt: started.Add(5 * time.Minute), Usage: shuttleengine.SessionUsage{Known: true, Version: "2.1.358"}}, want: base},
 		{name: "LocateFailureTakesShuttleCounts", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{locateErr: errors.New("projects root unreadable")}, Pricer: prices}, end: end, want: shuttleReading(base), wantWarn: "locate the session transcripts failed"},
 		{name: "ForkReadFailureTakesShuttleCounts", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: withFork, readErr: errors.New("fork vanished")}, Pricer: prices}, end: end, want: shuttleReading(base), wantWarn: "read the session transcripts failed"},
 	}
@@ -276,7 +276,7 @@ func TestUsageRecorder(t *testing.T) {
 				Usage: shuttleengine.SessionUsage{Known: true, SplitKnown: true, Input: 10, CacheRead: 100, Output: 5},
 			}
 
-			UsageRecorder(location, filepath.Join(location.HubPath, "session-history.json"), readers)(end)
+			UsageRecorder(location, hubUsageFiles(location), readers)(end)
 
 			content, err := os.ReadFile(filepath.Join(shedrun.UsageDir(location), "session-sess-1.json"))
 			if err != nil {
@@ -298,6 +298,52 @@ func TestUsageRecorder(t *testing.T) {
 			}
 		})
 	}
+
+	// The hub holds the version a session last moved onto, starting from a file that does not decode.
+	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
+	hub := hubUsageFiles(location)
+	if err := os.WriteFile(hub.EngineVersions, []byte("{"), 0o644); err != nil {
+		t.Fatalf("seed undecodable engine versions: %v", err)
+	}
+	recorder := UsageRecorder(location, hub, nil)
+	for _, step := range []struct {
+		id, engine, version string
+		movedAfter          time.Duration
+		want                map[string]string
+	}{
+		{"s1", "claude", "2.1.296", 0, map[string]string{"claude": "2.1.296"}},
+		{"s2", "claude", "2.1.358", time.Hour, map[string]string{"claude": "2.1.358"}},
+		// A session still on the old version ends after the move.
+		{"s3", "claude", "2.1.296", time.Minute, map[string]string{"claude": "2.1.358"}},
+		{"s4", "claude", "", 2 * time.Hour, map[string]string{"claude": "2.1.358"}},
+		{"s5", "codex", "0.164.0", 0, map[string]string{"claude": "2.1.358", "codex": "0.164.0"}},
+		// A return to an older version is a move like any other.
+		{"s6", "claude", "2.1.296", 3 * time.Hour, map[string]string{"claude": "2.1.296", "codex": "0.164.0"}},
+	} {
+		recorder(shuttleengine.SessionEnd{
+			SessionID: step.id, Engine: step.engine, StartedAt: started, EndedAt: started.Add(4 * time.Hour),
+			Usage: shuttleengine.SessionUsage{Known: true, Version: step.version, VersionSince: started.Add(step.movedAfter)},
+		})
+		held, err := shedrun.ReadEngineVersions(hub.EngineVersions)
+		if err != nil {
+			t.Fatalf("ReadEngineVersions() after %s: %v", step.id, err)
+		}
+		got := map[string]string{}
+		for engine, version := range held {
+			got[engine] = version.Version
+		}
+		if !reflect.DeepEqual(got, step.want) {
+			t.Errorf("engine versions after %s = %v; want %v", step.id, got, step.want)
+		}
+	}
+}
+
+// hubUsageFiles returns paths for the usage files of l's hub, right under the hub.
+func hubUsageFiles(l *lymcwd.Location) shedrun.HubUsageFiles {
+	return shedrun.HubUsageFiles{
+		SessionHistory: filepath.Join(l.HubPath, "session-history.json"),
+		EngineVersions: filepath.Join(l.HubPath, "engine-versions.json"),
+	}
 }
 
 func TestLaunchEstimator(t *testing.T) {
@@ -305,14 +351,14 @@ func TestLaunchEstimator(t *testing.T) {
 	t.Parallel()
 
 	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	history := filepath.Join(location.HubPath, "session-history.json")
+	hub := hubUsageFiles(location)
 	if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), shedengine.Status{CurrentProducer: "Darn-Write"}); err != nil {
 		t.Fatalf("seed the status file: %v", err)
 	}
 	if err := shedrun.WriteRunUsage(shedrun.UsageDir(location), shedrun.RunUsageRecord{Recipe: "darn", Profile: "solid"}); err != nil {
 		t.Fatalf("seed the run record: %v", err)
 	}
-	recorder, estimate := UsageRecorder(location, history, nil), LaunchEstimator(location, history)
+	recorder, estimate := UsageRecorder(location, hub, nil), LaunchEstimator(location, hub.SessionHistory)
 	writer := shuttleengine.Spec{RowName: "Darn-Write", Role: "writer"}
 	started := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	end := func(id, role string, length time.Duration, outcome shuttleengine.Outcome) {

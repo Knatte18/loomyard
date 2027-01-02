@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -46,16 +47,21 @@ type modelTally struct {
 // the counts come from end.Usage, each unknown when it is not split, and the cost is unknown.
 // The counts stay unknown instead when a transcript reader is there and an earlier id has a record with counts.
 // A record that does not read is taken to have them.
+// The engine version is the one end.Usage names, and the lym build is the running one.
 // A failure is only logged, at Warn.
 func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads) {
 	record := shedrun.SessionUsageRecord{
-		SessionID: end.SessionID,
-		Row:       row,
-		Role:      end.Role,
-		Model:     end.Model,
-		Engine:    end.Engine,
-		Started:   formatUsageTime(end.StartedAt),
-		Ended:     formatUsageTime(end.EndedAt),
+		SessionID:     end.SessionID,
+		Row:           row,
+		Role:          end.Role,
+		Model:         end.Model,
+		Engine:        end.Engine,
+		EngineVersion: end.Usage.Version,
+		Started:       formatUsageTime(end.StartedAt),
+		Ended:         formatUsageTime(end.EndedAt),
+	}
+	if build := buildvcs.Running(); build.Revision != "" {
+		record.LymBuild = build.Label()
 	}
 	end.EarlierSessionIDs = joinedSessionIDs(dir, end)
 	record.EarlierSessionIDs = end.EarlierSessionIDs
@@ -117,15 +123,29 @@ func recordedSessions(dir string, sessionIDs []string) map[string]time.Time {
 // and it is empty when the run's status is absent or unreadable.
 // A session's transcripts are read with the capabilities readers holds for its engine;
 // an engine with no entry is recorded from the counts the session ended with, its cost unknown.
-// A session that ended done also adds its span to the hub's session history at historyPath.
+// A session that ended done also adds its span to the session history of hub.
+// A session whose engine version is known notes it in the engine versions of hub.
 // A session already recorded in the usage directory keeps the earlier of its two starts, in the record and in the span.
-func UsageRecorder(l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {
+func UsageRecorder(l *lymcwd.Location, hub shedrun.HubUsageFiles, readers map[string]shuttleengine.RecordReads) func(shuttleengine.SessionEnd) {
 	return func(end shuttleengine.SessionEnd) {
 		row := currentRunRow(l)
 		dir := shedrun.UsageDir(l)
 		end.StartedAt = firstStart(dir, end)
 		RecordSessionUsage(dir, row, end, readers[end.Engine])
-		recordSessionSpan(l, historyPath, row, end)
+		recordSessionSpan(l, hub.SessionHistory, row, end)
+		noteEngineVersion(hub.EngineVersions, end)
+	}
+}
+
+// noteEngineVersion notes the engine version of the session end describes in the engine versions at versionsPath.
+// A session of unknown version notes none, and a failed write is logged at Warn.
+func noteEngineVersion(versionsPath string, end shuttleengine.SessionEnd) {
+	if end.Usage.Version == "" {
+		return
+	}
+	seen := shedrun.EngineVersion{Version: end.Usage.Version, Since: end.Usage.VersionSince}
+	if err := shedrun.NoteEngineVersion(versionsPath, end.Engine, seen); err != nil {
+		logger.Warn("shedadapters: note the session's engine version failed (non-fatal)", "sessionID", end.SessionID, "error", err)
 	}
 }
 
@@ -207,11 +227,11 @@ func LaunchEstimator(l *lymcwd.Location, historyPath string) func(shuttleengine.
 }
 
 // TrackSessionUsage tells runner the session-end hook and the launch estimate of the run in l's worktree,
-// both over the hub's session history at historyPath.
+// both over the files of hub.
 // A session's transcripts are read with the capabilities readers holds for its engine.
-func TrackSessionUsage(runner *shuttleengine.Runner, l *lymcwd.Location, historyPath string, readers map[string]shuttleengine.RecordReads) {
-	runner.SetSessionEnd(UsageRecorder(l, historyPath, readers))
-	runner.SetLaunchEstimate(LaunchEstimator(l, historyPath))
+func TrackSessionUsage(runner *shuttleengine.Runner, l *lymcwd.Location, hub shedrun.HubUsageFiles, readers map[string]shuttleengine.RecordReads) {
+	runner.SetSessionEnd(UsageRecorder(l, hub, readers))
+	runner.SetLaunchEstimate(LaunchEstimator(l, hub.SessionHistory))
 }
 
 // currentRunRow returns the producer the run in l's worktree is at.

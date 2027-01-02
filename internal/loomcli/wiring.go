@@ -491,7 +491,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		return err
 	})
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, loomProgram))
-	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
+	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageFiles(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 	excludeGateWaits(runner, location)
 	runner.SetSkillFilter(hubgeom.TaskSkills(location, gateCfg.Languages))
 	weaverGeom := hubgeom.WeaverGeometry(location)

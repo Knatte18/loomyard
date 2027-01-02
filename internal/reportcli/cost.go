@@ -16,7 +16,7 @@ import (
 
 // costCommand returns the `report cost` verb.
 func costCommand() *cobra.Command {
-	var since, format string
+	var since, by, format string
 	cmd := &cobra.Command{
 		Use:         "cost",
 		Short:       "report what landed runs cost in dollars and hours, per recipe, profile and stored record, with a fixed cost and a cost per 100 changed lines, and the spend split by role and model",
@@ -29,14 +29,16 @@ and, over the runs that landed code, a least-squares fit of a fixed cost plus a
 cost per 100 changed lines, in dollars and in hours, with each fit's correlation.
 A cell with fewer runs than ` + costMinRunsName() + ` reads "too few runs" and
 carries no figure. A run with an unknown session cost enters no dollar figure.
+--by splits each cell by the Claude Code or Codex version, or the lym build,
+its runs' sessions ran on; a run on several joins them with +, and a run whose
+records name none reads "unknown".
 
-It also splits the same runs' spend by session role, by model and by role and
-model together: per group the runs it appears in, its cost, its share of the
-window's cost and its mean cost per run, which is its known cost over every run
-it appears in, unpriced sessions included. A fork a session's record lists
-counts under its own role, the session's role with -fork, or -subagent for a
-subagent started with a fresh context (fork or subagent alone for a session
-with no role); a record with no forks list counts wholly under its role. A
+It also splits the same runs' spend by session role, by model and by both: per
+group the runs it appears in, its cost, its share of the window's cost and its
+mean known cost over every run it appears in, unpriced sessions included. A
+fork a session's record lists counts under the session's role with -fork, or
+-subagent for a subagent started with a fresh context (fork or subagent alone
+for a session with no role); one with no forks list counts under its role. A
 known cost adds its dollars even when another cost of the same run is unknown,
 while such a run gives the cells no dollar figure, so the split can total more
 than the cells over the same window. A part of unknown cost adds no dollars
@@ -61,6 +63,9 @@ Example:
 
 			options, err := parseCostOptions(since, format, time.Now().UTC())
 			if err != nil {
+				return fail(err)
+			}
+			if options.By, err = parseVersionGrouping(by); err != nil {
 				return fail(err)
 			}
 			location, err := resolvePrime(ctx, "cost")
@@ -102,6 +107,7 @@ Example:
 		},
 	}
 	cmd.Flags().StringVar(&since, "since", "", "UTC date (YYYY-MM-DD) the window opens at (default: seven days ago)")
+	cmd.Flags().StringVar(&by, "by", "", "version to split each cell by: engine-version or lym-build (default: none)")
 	cmd.Flags().StringVar(&format, "format", formatJSON, "output form: json or markdown")
 	return cmd
 }

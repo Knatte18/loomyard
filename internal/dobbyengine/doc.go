@@ -740,23 +740,13 @@
 //     so a stuck retry records its repeated outcome once a day and a day's first attempt always records.
 //     The event names the outcome, each fold with its commit count, the old and new tips and the error's text.
 //
-// The archive tag expiry:
-//
-//   - Only the dobby wired with Deps.ArchiveTagExpiry.Expire, the prime's, runs it, right after the board squash.
-//   - An attempt is due once per UTC day, and State.ArchiveTagExpiry keeps the last start, the day that ended
-//     and the last outcome with its day.
-//   - A due attempt starts only with the origin retention on, which Deps.ArchiveTagExpiry.Enabled reads,
-//     the root not read as owned by another machine through Deps.Owner, and no hub pause.
-//   - An attempt that listed origin's tags and branches ends the day whatever the outcomes of its deletes.
-//     One that could not list them, or a pause or a shutdown stopped before its deletes, is tried again at most hourly.
-//   - The verb runs in the background, one attempt at a time, and its outcome is finished at a later tick.
-//     The binary check waits for an attempt in flight, so a re-exec never cuts one short.
-//   - A finished attempt writes one dobby log line naming its outcome.
-//     It records one event when its outcome differs from the last attempt's or that one started on another UTC day.
-//     The event names the outcome and the counts of tags deleted, kept and refused.
+// The archive tag expiry: its rules are told in `archivetagexpiry.go`.
 //
 // The login keep: only the dobby wired with Deps.Logins.Accounts, the prime's, runs it.
 // It tells the orch once of each account whose login runs out soon or ran out.
+//
+// The engine version watch: only the dobby wired with Deps.EngineVersions, the prime's, runs it.
+// It tells the orch once when the hub's sessions move onto another version of an engine's program.
 //
 // The farm thread watch: the prime's dobby tells the operator once of each change in the threads farm gate records name.
 // The line goes to Slack while the operator is away and Slack reaches them, else to the orch through Deps.Notice.

@@ -19,6 +19,9 @@ type Options struct {
 	// Zero counts no stop as slow.
 	HaltChaseMin int
 
+	// By is the version the report also groups its runs by, GroupByEngineVersion or GroupByLymBuild, empty for none.
+	By string
+
 	// joinOnly leaves every landing's freshness unjudged, so no landing is blamed.
 	// It also leaves each run's own records unread past its seed, status and index row.
 	// Every mapped landing keeps the kind of no labels,
@@ -43,6 +46,7 @@ type Selection struct {
 	BoardTip      string    `json:"board_tip"`
 	Since         time.Time `json:"since"`
 	FreshDays     int       `json:"fresh_days"`
+	By            string    `json:"by,omitempty"`
 }
 
 // Finding is one record that could not be read, identified by its run's tag and anchor-relative file, with the error.
@@ -60,6 +64,9 @@ type Report struct {
 	Partial   []PartialRun `json:"partial"`
 	Landings  []Landing    `json:"landings"`
 	Weeks     []Week       `json:"weeks"`
+
+	// Versions holds the runs grouped by version, in the order the versions first ran, and is nil without Options.By.
+	Versions []VersionGroup `json:"versions,omitempty"`
 
 	// OrchSettles tallies, per stop class sorted by class, the stops handed back to the orch that a later entry moved on.
 	OrchSettles []OrchSettle `json:"orch_settles"`
@@ -88,6 +95,7 @@ func Compute(src Sources, opts Options) (Report, error) {
 			BoardTip:      src.BoardTip,
 			Since:         opts.Since,
 			FreshDays:     opts.FreshDays,
+			By:            opts.By,
 		},
 		Runs:     []RunRow{},
 		Partial:  []PartialRun{},
@@ -112,6 +120,12 @@ func Compute(src Sources, opts Options) (Report, error) {
 	}
 	report.OrchSettles = computeOrchSettles(report.Runs, opts.HaltChaseMin)
 	report.Weeks = computeWeeks(report)
+	if opts.By != "" {
+		if err := readRunVersions(src, opts.By, &report); err != nil {
+			return Report{}, err
+		}
+		report.Versions = computeVersions(report)
+	}
 	report.Absent = absentCounts(report.Runs)
 	return report, nil
 }

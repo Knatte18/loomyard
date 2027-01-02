@@ -118,6 +118,8 @@ type State struct {
 	ArchiveTagExpiry DailyJobState `json:"archive_tag_expiry,omitzero"`
 	// Logins is the prime's dobby's memory of the login notices it posted.
 	Logins LoginsState `json:"logins,omitzero"`
+	// EngineVersions is the version of each engine's program the prime's dobby last saw or told the orch of.
+	EngineVersions map[string]string `json:"engine_versions,omitempty"`
 	// FarmThreads is the prime's dobby's memory of the thread count of each farm.
 	FarmThreads FarmThreadsState `json:"farm_threads,omitzero"`
 	// LocksTold holds the long holds of a lock that the prime's dobby told the orch of and whose process still holds it.

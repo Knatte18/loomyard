@@ -524,7 +524,7 @@ func (c *battenCLI) primeShuttle(dirs configengine.Dirs) (sheddriver.AgentShuttl
 		var taskLocation *lymcwd.Location
 		taskLocation, err = taskWorktreeLocation(location, c.slug)
 		if err == nil {
-			shedadapters.TrackSessionUsage(runner, taskLocation, hubgeom.UsageHistoryPath(taskLocation), shuttleengines.RecordReaders(dirs))
+			shedadapters.TrackSessionUsage(runner, taskLocation, hubgeom.UsageFiles(taskLocation), shuttleengines.RecordReaders(dirs))
 		}
 	}
 	if err != nil {

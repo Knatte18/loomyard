@@ -1,5 +1,18 @@
 // archivetagexpiry.go implements the prime dobby's daily expiry of the records store's archive tags on origin.
 // It names the outcomes of an attempt and answers whether one may still delete.
+//
+//   - Only the dobby wired with Deps.ArchiveTagExpiry.Expire, the prime's, runs it, right after the board squash.
+//   - An attempt is due once per UTC day, and State.ArchiveTagExpiry keeps the last start, the day that ended
+//     and the last outcome with its day.
+//   - A due attempt starts only with the origin retention on, which Deps.ArchiveTagExpiry.Enabled reads,
+//     the root not read as owned by another machine through Deps.Owner, and no hub pause.
+//   - An attempt that listed origin's tags and branches ends the day whatever the outcomes of its deletes.
+//     One that could not list them, or a pause or a shutdown stopped before its deletes, is tried again at most hourly.
+//   - The verb runs in the background, one attempt at a time, and its outcome is finished at a later tick.
+//     The binary check waits for an attempt in flight, so a re-exec never cuts one short.
+//   - A finished attempt writes one dobby log line naming its outcome.
+//     It records one event when its outcome differs from the last attempt's or that one started on another UTC day.
+//     The event names the outcome and the counts of tags deleted, kept and refused.
 
 package dobbyengine
 

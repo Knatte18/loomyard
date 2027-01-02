@@ -8,6 +8,9 @@ status: open
 outcome: >-
   open; of the eight choices, a run's agents can now start in tents when tent.agents names their kind;
   the list is empty by default, and no Claude session has been tried in a tent.
+  Usage records now name the Claude Code or Codex version and the lym build,
+  the orch is told of a version change, and the cost and convergence reports group by it;
+  the update channel is still not set.
   A landing now also halts on the Claude Code settings, hook scripts and MCP server file,
   and on the Codex config, hook and rule files.
 ```
@@ -18,7 +21,7 @@ It falls short in five places:
 
 - Its agents run with all the user's rights.
 - Nothing stops a run that spends far more than its kind does.
-- Nothing records which Claude Code version did the work, so a drop in quality after an update cannot be traced.
+- The Claude Code version of each session is recorded and reported, but nothing holds back an update of Claude Code.
 - Nobody uses the changed program before it lands, and nothing shows the operator which landings deserve a look.
 - Whether the way it uses Claude subscriptions is allowed is not settled by any page found.
 
@@ -366,8 +369,9 @@ What the sources say:
 **lym: partly.**
 It sets model and effort itself, keeps recorded sessions with their Claude Code version as test data,
 and has contract tests that can record them again.
-But no run records the version it ran on (`SessionUsageRecord` in `internal/shedrun/usage.go` has no such field),
-nothing says that it changed, and nothing holds an update back.
+Each session's usage record names the version it ran on (`SessionUsageRecord` in `internal/shedrun/usage.go`),
+and the orch gets one mail when that version changes.
+But nothing holds an update back.
 One assumption has already gone stale unseen:
 the package doc of `internal/shuttleengine/claudeengine` leaves `autoContinueAtUsageLimit` unset so that a limited session waits,
 while the documentation now says that Claude Code continues by itself unless told not to.
@@ -494,7 +498,7 @@ Ranked by what each gives for its size.
   Do not build a fixed set of trial tasks: two runs of one setup differ by as much as two harnesses do
   ([2610.04433](https://arxiv.org/pdf/2610.04433), measured), so it would need many runs to show anything.
 - **Size:** about 300 to 500 lines.
-- **Gives:** an answer to "did it get worse, and since when", which no record can give today.
+- **Gives:** an answer to "did it get worse, and since when", which no record could give at the study's date.
 
 ### 4. Stop a run that costs many times what its kind does
 

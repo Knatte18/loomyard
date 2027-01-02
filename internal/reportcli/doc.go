@@ -1,8 +1,9 @@
 // Package reportcli is the report module, which serves these verbs:
 //
-//   - `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`, the convergence report.
+//   - `lym report convergence [--since <date>] [--fresh-days <n>] [--by engine-version|lym-build] [--format json|markdown]`,
+//     the convergence report.
 //   - `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`, the timing report.
-//   - `lym report cost [--since <date>] [--format json|markdown]`, the cost report.
+//   - `lym report cost [--since <date>] [--by engine-version|lym-build] [--format json|markdown]`, the cost report.
 //   - `lym report raddle [--format json|markdown]`, the predicted-against-actual cost of each filed Sketch.
 //   - `lym report replies`, the count of creel's expected replies.
 //   - `lym report landed [--since <date>] [--slug <slug>] [--tag <tag>] [--extract <dir>]`,
@@ -31,7 +32,8 @@
 // and the dobby log and the orch's transcripts of the prime and of each worktree with a dobby log.
 // `--format` is `json` (the default) or `markdown`.
 // `--fresh-days` is an integer of at least 1 and defaults to 3.
-// `--by` is `day` (the default) or `week`, the bucket width.
+// The `--by` of `timing` is `day` (the default) or `week`, the bucket width.
+// The `--by` of `convergence` and `cost` names the version their runs are grouped by, and defaults to none.
 // `cost` reads `report.cost_min_runs` from the hub's `report.yaml`.
 // `raddle` takes no date.
 //
@@ -69,6 +71,7 @@
 // With `json` each verb prints one `{"ok":true}` envelope:
 //
 //   - `convergence` holds `selection`, `runs`, `partial`, `landings`, `weeks`, `orch_settles`, `absent` and `findings`.
+//     With `--by` it also holds `versions`.
 //     `convergence` reads `beam.halt_chase_min` from the prime worktree as the threshold of a slow orch settle.
 //   - `timing` holds `selection`, `runs`, `phases`, `buckets`, `sleep_note` and `findings`.
 //   - `cost` holds `selection`, `cells`, `by_role`, `by_model`, `by_role_model`, `warnings` and `findings`.

@@ -1,5 +1,5 @@
 // markdown.go renders a Report as markdown: the selection, then one section per board question.
-// Each section is a table over the report's weeks.
+// Each section is a table over the report's weeks, or over its versions when it groups by them.
 
 package reportengine
 
@@ -22,7 +22,37 @@ const (
 	HeadingOrchSettles = "## How long does the orch take to settle a stop?"
 )
 
+// figureGroup is one group of a rendered table: the cell that leads each of its rows, and its figures.
+type figureGroup struct {
+	label   string
+	figures Figures
+}
+
+// figureGroups returns the groups the tables of r are rendered over, with the heading of the column that names them.
+// They are the versions of a report that groups by them, and the weeks of any other.
+func figureGroups(r Report) (heading string, groups []figureGroup) {
+	if r.Selection.By != "" {
+		for _, version := range r.Versions {
+			groups = append(groups, figureGroup{label: version.Version, figures: version.Figures})
+		}
+		return versionHeading(r.Selection.By), groups
+	}
+	for _, week := range r.Weeks {
+		groups = append(groups, figureGroup{label: week.Week, figures: week.Figures})
+	}
+	return "Week", groups
+}
+
+// versionHeading returns the heading of a column of the versions by names.
+func versionHeading(by string) string {
+	if by == GroupByLymBuild {
+		return "Lym build"
+	}
+	return "Engine version"
+}
+
 // RenderMarkdown renders r as one document: the selection it was computed over, then one section per board question.
+// A report that groups by a version shows its versions in place of its weeks.
 // A figure the report holds as nil renders as no data.
 func RenderMarkdown(r Report) string {
 	var b strings.Builder
@@ -42,17 +72,18 @@ func RenderMarkdown(r Report) string {
 	fmt.Fprintf(&b, "- runs: %d, partial runs: %d, landings: %d, landings elsewhere: %d, findings: %d\n",
 		len(r.Runs), len(r.Partial), len(r.Landings)-elsewhere, elsewhere, len(r.Findings))
 
+	heading, groups := figureGroups(r)
 	b.WriteString("\n" + HeadingWakes + "\n\n")
-	table(&b, []string{"Week", "Runs", "Runs by recipe", "Runs counted", "Wakes per run", "Wakes by kind", "Automatic steps", "Paused"}, wakeRows(r.Weeks))
+	table(&b, []string{heading, "Runs", "Runs by recipe", "Runs counted", "Wakes per run", "Wakes by kind", "Automatic steps", "Paused"}, wakeRows(groups))
 
 	b.WriteString("\n" + HeadingStops + "\n\n")
-	table(&b, []string{"Week", "Kind", "Class", "Stops", "Runs recurred in"}, stopRows(r.Weeks))
+	table(&b, []string{heading, "Kind", "Class", "Stops", "Runs recurred in"}, stopRows(groups))
 
 	b.WriteString("\n" + HeadingFreshFixes + "\n\n")
-	table(&b, []string{"Week", "Fix", "Feature", "Other", "Unmapped", "Hand", "Fix share", "Fix fresh / aged / no pre-image", "Unmapped share", "Unmapped fresh / aged / no pre-image"}, freshRows(r.Weeks))
+	table(&b, []string{heading, "Fix", "Feature", "Other", "Unmapped", "Hand", "Fix share", "Fix fresh / aged / no pre-image", "Unmapped share", "Unmapped fresh / aged / no pre-image"}, freshRows(groups))
 
 	b.WriteString("\n" + HeadingRounds + "\n\n")
-	table(&b, []string{"Week", "Segment", "Mean rounds", "Runs", "Lacking", "Outcomes"}, roundRows(r.Weeks))
+	table(&b, []string{heading, "Segment", "Mean rounds", "Runs", "Lacking", "Outcomes"}, roundRows(groups))
 
 	b.WriteString("\n" + HeadingOrchSettles + "\n\n")
 	table(&b, []string{"Class", "Settled", "Over chase", "Median"}, orchSettleRows(r.OrchSettles))
@@ -136,29 +167,31 @@ func formatWakes(wakes map[string]map[string]int) string {
 	return strings.Join(parts, "; ")
 }
 
-// wakeRows spells each week's run, wake, automatic step and paused figures as a table row.
-func wakeRows(weeks []Week) [][]string {
-	rows := make([][]string, len(weeks))
-	for i, w := range weeks {
-		rows[i] = []string{w.Week, fmt.Sprint(w.Runs), formatCounts(w.Recipes), fmt.Sprint(w.WakeRuns), formatFloat(w.WakesPerRun), formatWakes(w.Wakes), formatCounts(w.Automatic), formatInt(w.Paused)}
+// wakeRows spells each group's run, wake, automatic step and paused figures as a table row.
+func wakeRows(groups []figureGroup) [][]string {
+	rows := make([][]string, len(groups))
+	for i, group := range groups {
+		f := group.figures
+		rows[i] = []string{group.label, fmt.Sprint(f.Runs), formatCounts(f.Recipes), fmt.Sprint(f.WakeRuns), formatFloat(f.WakesPerRun), formatWakes(f.Wakes), formatCounts(f.Automatic), formatInt(f.Paused)}
 	}
 	return rows
 }
 
-// stopRows spells each stop and failure class of each week as a table row; a kind a week holds as nil gets one no-data row.
-func stopRows(weeks []Week) [][]string {
+// stopRows spells each stop and failure class of each group as a table row.
+// A kind a group holds as nil gets one no-data row.
+func stopRows(groups []figureGroup) [][]string {
 	var rows [][]string
-	for _, w := range weeks {
+	for _, group := range groups {
 		for _, set := range []struct {
 			kind    string
 			classes []ClassCount
-		}{{"stop", w.StopClasses}, {"failure", w.FailureClasses}} {
+		}{{"stop", group.figures.StopClasses}, {"failure", group.figures.FailureClasses}} {
 			if set.classes == nil {
-				rows = append(rows, []string{w.Week, set.kind, noData, noData, noData})
+				rows = append(rows, []string{group.label, set.kind, noData, noData, noData})
 				continue
 			}
 			for _, class := range set.classes {
-				rows = append(rows, []string{w.Week, set.kind, class.Class, fmt.Sprint(class.Stops), fmt.Sprint(class.Runs)})
+				rows = append(rows, []string{group.label, set.kind, class.Class, fmt.Sprint(class.Stops), fmt.Sprint(class.Runs)})
 			}
 		}
 	}
@@ -170,34 +203,36 @@ func freshCountsCell(c FreshCounts) string {
 	return fmt.Sprintf("%d / %d / %d", c.Fresh, c.Aged, c.NoPreImage)
 }
 
-// freshRows spells each week as a table row: its landings by kind, its hand figure,
+// freshRows spells each group as a table row: its landings by kind, its hand figure,
 // and the fix and unmapped shares with their fresh, aged and no pre-image counts.
-func freshRows(weeks []Week) [][]string {
-	rows := make([][]string, len(weeks))
-	for i, w := range weeks {
+func freshRows(groups []figureGroup) [][]string {
+	rows := make([][]string, len(groups))
+	for i, group := range groups {
+		f := group.figures
 		rows[i] = []string{
-			w.Week,
-			fmt.Sprint(w.Landings[LandingKindFix]), fmt.Sprint(w.Landings[LandingKindFeature]), fmt.Sprint(w.Landings[LandingKindOther]), fmt.Sprint(w.Landings[LandingKindUnmapped]),
-			fmt.Sprint(w.Hand),
-			formatFloat(w.FixShare), freshCountsCell(w.Fix),
-			formatFloat(w.UnmappedShare), freshCountsCell(w.Unmapped),
+			group.label,
+			fmt.Sprint(f.Landings[LandingKindFix]), fmt.Sprint(f.Landings[LandingKindFeature]), fmt.Sprint(f.Landings[LandingKindOther]), fmt.Sprint(f.Landings[LandingKindUnmapped]),
+			fmt.Sprint(f.Hand),
+			formatFloat(f.FixShare), freshCountsCell(f.Fix),
+			formatFloat(f.UnmappedShare), freshCountsCell(f.Unmapped),
 		}
 	}
 	return rows
 }
 
-// roundRows spells each segment of each week as a table row, in order of segment name.
-func roundRows(weeks []Week) [][]string {
+// roundRows spells each segment of each group as a table row, in order of segment name.
+func roundRows(groups []figureGroup) [][]string {
 	var rows [][]string
-	for _, w := range weeks {
-		segments := make([]string, 0, len(w.Rounds))
-		for segment := range w.Rounds {
+	for _, group := range groups {
+		rounds := group.figures.Rounds
+		segments := make([]string, 0, len(rounds))
+		for segment := range rounds {
 			segments = append(segments, segment)
 		}
 		sort.Strings(segments)
 		for _, segment := range segments {
-			held := w.Rounds[segment]
-			rows = append(rows, []string{w.Week, segment, formatFloat(held.Mean), fmt.Sprint(held.Runs), fmt.Sprint(held.Lacking), formatCounts(held.Outcomes)})
+			held := rounds[segment]
+			rows = append(rows, []string{group.label, segment, formatFloat(held.Mean), fmt.Sprint(held.Runs), fmt.Sprint(held.Lacking), formatCounts(held.Outcomes)})
 		}
 	}
 	return rows

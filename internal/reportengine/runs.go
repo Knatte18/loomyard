@@ -38,6 +38,9 @@ type RunRow struct {
 	Week      string          `json:"week"`
 	Sources   map[string]bool `json:"sources"`
 
+	// Version is the version the run is grouped by, empty when the report groups by none.
+	Version string `json:"version,omitempty"`
+
 	// Wakes maps each wake source to its wakes, nil for a source the run lacks.
 	Wakes map[string]*WakeSource `json:"wakes"`
 

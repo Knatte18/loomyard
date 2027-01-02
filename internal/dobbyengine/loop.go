@@ -395,11 +395,14 @@ type daemon struct {
 	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.
 	cacheTrim         <-chan cacheTrimOutcome
 	cacheTrimFailures logger.Episode
-	// The times are when the hub's logins were last kept and the farms' runs last read; the episodes guard those steps.
-	lastLoginKeep      time.Time
-	loginKeepFailures  logger.Episode
-	lastFarmThreadRead time.Time
-	farmThreadFailures logger.Episode
+	// The times are when the hub's logins were last kept and the engine versions and the farms' runs last read;
+	// the episodes guard those steps.
+	lastLoginKeep         time.Time
+	loginKeepFailures     logger.Episode
+	lastVersionRead       time.Time
+	engineVersionFailures logger.Episode
+	lastFarmThreadRead    time.Time
+	farmThreadFailures    logger.Episode
 	// heldLockFailures is the failure episode of the watch of the hub's held locks.
 	heldLockFailures logger.Episode
 	// lastReportRemoval is when the old agent reports were last removed, and reportRemovalFailures guards that step.
@@ -704,6 +707,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	stepFailed(&d.boltSquashFailures, d.geom.WorktreeName, "squash the board branch", d.squashBoard(ctx, now))
 	stepFailed(&d.archiveTagExpiryFailures, d.geom.WorktreeName, "expire origin's archive tags", d.expireArchiveTags(ctx, now))
 	stepFailed(&d.loginKeepFailures, d.geom.WorktreeName, "keep the hub's logins", d.keepLogins(ctx, now))
+	stepFailed(&d.engineVersionFailures, d.geom.WorktreeName, "watch the engine versions", d.watchEngineVersions(ctx, now))
 	stepFailed(&d.farmThreadFailures, d.geom.WorktreeName, "watch the farms' threads", d.watchFarmThreads(ctx, now))
 	if scheduling {
 		d.clearDoneRuns(now)

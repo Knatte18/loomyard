@@ -1,5 +1,6 @@
 // dobbyprime.go fills the seams only the prime's dobby is given, such as its Tick, the upkeep checks' gate call,
-// the watches over the hub's caches, logins and farms, and the daily jobs on the board branch and origin.
+// the watches over the hub's caches, logins, engine versions and farms,
+// and the daily jobs on the board branch and origin.
 
 package beamcli
 
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/tentconfig"
@@ -40,6 +42,22 @@ func hubLogins(prime *lymcwd.Location) dobbyengine.LoginDeps {
 			overview, _, err := hubgeom.ReadAccountOverview(prime)
 			return overview.Accounts, err
 		},
+	}
+}
+
+// hubEngineVersions returns the read of the engine versions of prime's hub, each engine's version keyed by its name.
+func hubEngineVersions(prime *lymcwd.Location) func() (map[string]string, error) {
+	path := hubgeom.UsageFiles(prime).EngineVersions
+	return func() (map[string]string, error) {
+		held, err := shedrun.ReadEngineVersions(path)
+		if err != nil {
+			return nil, err
+		}
+		versions := make(map[string]string, len(held))
+		for engine, version := range held {
+			versions[engine] = version.Version
+		}
+		return versions, nil
 	}
 }
 

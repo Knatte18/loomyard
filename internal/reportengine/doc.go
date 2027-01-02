@@ -137,6 +137,19 @@
 // A figure no run holds, and a mean or share nothing carries, is nil and never 0.
 // Report.Absent counts, per source, the selected runs lacking it.
 //
+// # Versions
+//
+// Options.By and CostOptions.By group runs by the version of the engine's program or by the lym build.
+// A run's version is what the usage records at its tag name.
+// A run whose sessions name several versions groups with the runs of the same set.
+// A run whose sessions name none, such as one older than these keys, groups under "unknown".
+// A session that names none beside others that do is passed over.
+// Report.Versions then holds one VersionGroup per version, and the version that ran first comes first.
+// Such a group has the figures of a Week, over its runs and the landings those runs made.
+// An unmapped landing enters none.
+// The markdown shows the versions in place of the weeks.
+// The cost cells split by version in the same order, and CostOptions.MinRuns holds for each split cell.
+//
 // # Timing
 //
 // ComputeTiming runs no process and reads no clock.

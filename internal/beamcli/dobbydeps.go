@@ -617,6 +617,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	}
 	if geom.Slug == "" {
 		deps.UpkeepCall = hubUpkeepCall(prime)
+		deps.EngineVersions = hubEngineVersions(prime)
 		deps.FarmThreads, deps.LockDir = hubFarmThreads(prime), geom.HubRoot
 		deps.KeepCamp = hubCampKeep(prime)
 		deps.TrimBuildCache, deps.Logins, deps.BoltSquash, deps.ArchiveTagExpiry = hubCacheTrim(prime), hubLogins(prime), hubBoltSquash(prime, geom), hubArchiveTagExpiry(prime)

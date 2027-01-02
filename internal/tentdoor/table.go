@@ -203,7 +203,7 @@ var agentRows = []Row{
 
 	{Command: "loom sampler-done", roles: sampler},
 
-	{Command: "report cost", roles: costReaders, Flags: []Flag{{Name: "format", Kind: Word}, {Name: "since", Kind: Word}}},
+	{Command: "report cost", roles: costReaders, Flags: []Flag{{Name: "by", Kind: Word}, {Name: "format", Kind: Word}, {Name: "since", Kind: Word}}},
 	{Command: "report timing", roles: costReaders, Flags: []Flag{{Name: "by", Kind: Word}, {Name: "format", Kind: Word}, {Name: "since", Kind: Word}}},
 	{Command: "report stretch", roles: roleRule{named: []string{string(agentconfig.RoleDarn), agentname.RoleOrch}}, Flags: []Flag{
 		{Name: "format", Kind: Word}, {Name: "since", Kind: Word}, {Name: "until", Kind: Word},

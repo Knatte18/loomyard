@@ -197,7 +197,7 @@ func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error)
 	if err != nil {
 		return nil, err
 	}
-	shedadapters.TrackSessionUsage(access.Runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
+	shedadapters.TrackSessionUsage(access.Runner, location, hubgeom.UsageFiles(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 	return access.Runner, nil
 }
 

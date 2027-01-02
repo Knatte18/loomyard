@@ -138,7 +138,7 @@ func newStrandRig(location *lymcwd.Location, languages langtable.Table) (strandR
 	runner := access.Runner
 	runner.SetSkillFilter(hubgeom.TaskSkills(location, languages))
 	runner.SetGateWaits(CallWaitsIn(location))
-	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
+	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageFiles(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, cardFixerProgram))
 	return strandRig{
 		runner:     runner,

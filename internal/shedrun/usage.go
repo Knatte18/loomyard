@@ -99,6 +99,8 @@ type ForkUsage struct {
 // The counts cover those ids too, each message once, as far as their records could be read.
 // What the own record of such an id already counts is left out.
 // Counts taken from the reading made at the session's end, for lack of transcripts, may not cover the listed ids.
+// EngineVersion is the version of the engine's program the session last ran on, absent when unknown.
+// LymBuild is the label of the lym build that wrote the record, absent for a build that carries no revision.
 type SessionUsageRecord struct {
 	SessionID         string       `json:"session_id"`
 	EarlierSessionIDs []string     `json:"earlier_session_ids,omitempty"`
@@ -106,6 +108,8 @@ type SessionUsageRecord struct {
 	Role              string       `json:"role"`
 	Model             string       `json:"model"`
 	Engine            string       `json:"engine"`
+	EngineVersion     string       `json:"engine_version,omitempty"`
+	LymBuild          string       `json:"lym_build,omitempty"`
 	InputTokens       *int64       `json:"input_tokens"`
 	CacheWriteTokens  *int64       `json:"cache_write_tokens"`
 	CacheReadTokens   *int64       `json:"cache_read_tokens"`

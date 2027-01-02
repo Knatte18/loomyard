@@ -85,7 +85,7 @@ func resolvePrime(ctx context.Context, verb string) (*lymcwd.Location, error) {
 
 // convergenceCommand returns the `report convergence` verb.
 func convergenceCommand() *cobra.Command {
-	var since, format string
+	var since, by, format string
 	var freshDays int
 	cmd := &cobra.Command{
 		Use:         "convergence",
@@ -105,6 +105,11 @@ settled, how many of those took longer than the chase threshold, which is the
 prime worktree's beam.halt_chase_min, and the median settle time (the
 "orch_settles" list).
 
+--by also groups the runs, each with its own landings, by the Claude Code or
+Codex version, or the lym build, their sessions ran on, oldest first (the
+"versions" list, which the markdown shows in place of the weeks). A run on
+several joins them with +, and a run whose records name none reads "unknown".
+
 It runs from the hub's prime worktree only and reads git history, with the
 archive tags the records repository or its origin holds, fetching the commits
 only origin holds.
@@ -123,6 +128,9 @@ Example:
 			now := time.Now().UTC()
 			options, err := parseOptions(since, freshDays, format, now)
 			if err != nil {
+				return fail(err)
+			}
+			if options.By, err = parseVersionGrouping(by); err != nil {
 				return fail(err)
 			}
 
@@ -153,7 +161,7 @@ Example:
 				fmt.Fprint(out, reportengine.RenderMarkdown(report))
 				return nil
 			}
-			clihelp.SetExit(ctx, output.Ok(out, map[string]any{
+			fields := map[string]any{
 				"selection":    report.Selection,
 				"runs":         report.Runs,
 				"partial":      report.Partial,
@@ -162,14 +170,28 @@ Example:
 				"orch_settles": report.OrchSettles,
 				"absent":       report.Absent,
 				"findings":     report.Findings,
-			}))
+			}
+			if options.By != "" {
+				fields["versions"] = report.Versions
+			}
+			clihelp.SetExit(ctx, output.Ok(out, fields))
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&since, "since", "", "UTC date (YYYY-MM-DD) before which a run is left out (default: twelve weeks ago)")
 	cmd.Flags().IntVar(&freshDays, "fresh-days", defaultFreshDays, "days a fix may trail the landing it repairs and still count as repairing fresh code; at least 1")
+	cmd.Flags().StringVar(&by, "by", "", "version to also group the runs by: engine-version or lym-build (default: none)")
 	cmd.Flags().StringVar(&format, "format", formatJSON, "output form: json or markdown")
 	return cmd
+}
+
+// parseVersionGrouping returns the version grouping that the value of --by names, none when it is empty.
+func parseVersionGrouping(by string) (string, error) {
+	switch by {
+	case "", reportengine.GroupByEngineVersion, reportengine.GroupByLymBuild:
+		return by, nil
+	}
+	return "", fmt.Errorf("report: --by %q is not a version to group by: expected %s or %s", by, reportengine.GroupByEngineVersion, reportengine.GroupByLymBuild)
 }
 
 // parseOptions validates the flags before anything is read.

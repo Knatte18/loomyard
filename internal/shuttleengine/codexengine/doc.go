@@ -38,6 +38,7 @@
 // The standing items ride the launch line as the `developer_instructions` setting.
 // Codex has no session registry, so liveness reads unproven.
 // The engine prices no messages, so a run's dollar cost stays unknown.
+// A session's usage reading also gives the Codex version that its rollout's session metadata names.
 //
 // The installed rows of the shell guard table ride the launch line as one PreToolUse hook matching Bash.
 // Codex takes all hooks of an event as one argument, whose size Linux bounds.

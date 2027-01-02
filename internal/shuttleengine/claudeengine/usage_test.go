@@ -266,6 +266,21 @@ func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 			},
 		},
 		{
+			name: "the version is the newest transcript's last, since the first line of its last stretch",
+			parent: []string{
+				`{"type":"user","version":"2.1.358","timestamp":"2026-11-05T08:00:00Z"}`,
+				`{"type":"user","version":"2.1.296","timestamp":"2026-11-05T09:00:00Z"}`,
+				`{"type":"system","version":"2.1.358","timestamp":"2026-11-05T10:00:00Z"}`,
+				`{"type":"custom-title","timestamp":"2026-11-05T10:30:00Z"}`,
+				`{"type":"user","version":"2.1.358","timestamp":"2026-11-05T11:00:00Z"}`,
+			},
+			earlier: []string{`{"type":"user","version":"2.1.400","timestamp":"2026-11-05T12:00:00Z"}`},
+			want: shuttleengine.SessionUsage{
+				Known: true, SplitKnown: true,
+				Version: "2.1.358", VersionSince: time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC),
+			},
+		},
+		{
 			name:         "a missing transcript reads unknown",
 			noTranscript: true,
 			want:         shuttleengine.SessionUsage{},
@@ -290,9 +305,9 @@ func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 		},
 		{
 			name:            "a subagents path that is a file reads unknown",
-			parent:          parentLines,
+			parent:          append([]string{`{"type":"user","version":"2.1.358","timestamp":"2026-11-05T08:00:00Z"}`}, parentLines...),
 			subagentsIsFile: true,
-			want:            shuttleengine.SessionUsage{},
+			want:            shuttleengine.SessionUsage{Version: "2.1.358", VersionSince: time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)},
 		},
 	}
 	for _, tt := range tests {

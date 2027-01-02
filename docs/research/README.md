@@ -323,8 +323,11 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   Outcome: open; two rules for the scribe plugin are not written: a fake behaves only as the real thing is known to behave,
   and a handoff says when it was written and has its reader check the branches and issues it names.
 - [harness-needs-web](harness-needs-web.md) — what a harness for unattended coding agents must get right by papers, vendors and users, how well lym meets each need, and eight ranked choices.
-  Outcome: open; nothing has yet acted on the eight choices,
-  but a landing now also halts on the Claude Code settings, hook scripts and MCP server file,
+  Outcome: open; a run's agents can now start in tents when tent.agents names their kind,
+  usage records now name the Claude Code or Codex version and the lym build,
+  the orch is told of a version change, and the cost and convergence reports group by it,
+  while the update channel is still not set;
+  a landing now also halts on the Claude Code settings, hook scripts and MCP server file,
   and on the Codex config, hook and rule files.
 
 ## testing — test practice

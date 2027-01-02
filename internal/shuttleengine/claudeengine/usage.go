@@ -208,23 +208,34 @@ var _ shuttleengine.UsageReader = (*Claude)(nil)
 // The totals include the forks, which are also reported separately as their count and their own sums.
 // A missing subagents directory is zero forks.
 // A session with no transcript adds nothing, and the reading is unknown when none has one.
+// The version is the one the newest session with a transcript last ran on.
+// It is empty when that session's own transcript cannot be read.
+// When the transcripts of any session cannot be read, the reading is unknown and holds the version alone.
 func (c *Claude) SessionUsage(sessionIDs []string, workdir string) shuttleengine.SessionUsage {
 	var reads []shuttleengine.SessionRead
+	var newest versionStretch
+	failed := false
 	for _, sessionID := range sessionIDs {
 		read, found, err := c.readForUsage(sessionID, workdir)
 		if err != nil {
-			return shuttleengine.SessionUsage{}
+			failed = true
+			newest = read.version
+			continue
 		}
 		if found {
-			reads = append(reads, read)
+			reads = append(reads, read.session)
+			newest = read.version
 		}
+	}
+	if failed {
+		return shuttleengine.SessionUsage{Version: newest.version, VersionSince: newest.since}
 	}
 	if len(reads) == 0 {
 		return shuttleengine.SessionUsage{}
 	}
 
 	run := shuttleengine.JoinSessionReads(reads)
-	reading := shuttleengine.SessionUsage{Known: true, SplitKnown: true}
+	reading := shuttleengine.SessionUsage{Known: true, SplitKnown: true, Version: newest.version, VersionSince: newest.since}
 	addUsage(&reading, run.Main.Entries)
 	parentFresh, parentCacheRead := reading.Fresh, reading.CacheRead
 	for _, fork := range run.Forks {
@@ -236,35 +247,42 @@ func (c *Claude) SessionUsage(sessionIDs []string, workdir string) shuttleengine
 	return reading
 }
 
+// usageRead is a session's transcripts read for its usage, with the version its own transcript last names.
+type usageRead struct {
+	session shuttleengine.SessionRead
+	version versionStretch
+}
+
 // readForUsage reads the entries of session sessionID and of its forks from the project directory of workdir.
 // The session's own sidechain lines are left out.
 // It reports false for a session with no transcript.
-func (c *Claude) readForUsage(sessionID, workdir string) (shuttleengine.SessionRead, bool, error) {
+// With an error the read holds at most the version, which it has when the session's own transcript was read.
+func (c *Claude) readForUsage(sessionID, workdir string) (usageRead, bool, error) {
 	projectDir, err := c.sessionProjectDir(sessionID, workdir)
 	if err != nil {
-		return shuttleengine.SessionRead{}, false, err
+		return usageRead{}, false, err
 	}
 	parentPath := transcriptPathIn(projectDir, sessionID)
 	parent, err := parseTranscript(parentPath, sessionID, false, nil)
 	if errors.Is(err, fs.ErrNotExist) {
-		return shuttleengine.SessionRead{}, false, nil
+		return usageRead{}, false, nil
 	}
 	if err != nil {
-		return shuttleengine.SessionRead{}, false, err
+		return usageRead{}, false, err
 	}
 	files, err := subagentTranscripts(subagentsDirOf(parentPath))
 	if err != nil {
-		return shuttleengine.SessionRead{}, false, err
+		return usageRead{version: parent.version}, false, err
 	}
 	read := shuttleengine.SessionRead{Main: shuttleengine.TranscriptRead{ID: sessionID, Entries: parent.entries}}
 	for _, file := range files {
 		fork, err := parseTranscript(file.path, sessionID+"/"+file.Name(), true, parent.countedIDs)
 		if err != nil {
-			return shuttleengine.SessionRead{}, false, err
+			return usageRead{version: parent.version}, false, err
 		}
 		read.Forks = append(read.Forks, shuttleengine.TranscriptRead{ID: file.Name(), Entries: fork.entries})
 	}
-	return read, true, nil
+	return usageRead{session: read, version: parent.version}, true, nil
 }
 
 // addUsage adds the usage that entries carry to the totals of reading, and leaves its fork figures as they are.
@@ -310,6 +328,8 @@ type claudeRecord struct {
 	Type      string `json:"type"`
 	UUID      string `json:"uuid"`
 	Timestamp string `json:"timestamp"`
+	// Version is the Claude Code version that wrote the line, empty on the line types that name none.
+	Version string `json:"version"`
 	// IsSidechain marks a line written by a sub-agent rather than the main chain.
 	IsSidechain bool `json:"isSidechain"`
 	// IsCompactSummary marks the user line that holds a compaction's summary.
@@ -481,9 +501,28 @@ func recordToolResults(content json.RawMessage) []shuttleengine.ToolResult {
 	return results
 }
 
+// versionStretch is the last unbroken stretch of transcript lines that one Claude Code version wrote.
+// since is the UTC time of its first line, zero when that line carries none.
+// The zero value is a transcript that names no version.
+type versionStretch struct {
+	version string
+	since   time.Time
+}
+
+// extend takes in the next line, written at at by version.
+// A line that names no version changes nothing.
+func (s *versionStretch) extend(version string, at time.Time) {
+	if version == "" || version == s.version {
+		return
+	}
+	*s = versionStretch{version: version, since: at.UTC()}
+}
+
 // parsedTranscript is the result of reading one Claude transcript.
 type parsedTranscript struct {
 	entries []shuttleengine.TranscriptEntry
+	// version is the version the transcript last names, whatever the type of the lines that name it.
+	version versionStretch
 	// name is the latest non-empty customTitle of a custom-title line.
 	name string
 	// started is the time of the first line whose timestamp parses, whatever the line's type.
@@ -525,6 +564,7 @@ func parseTranscript(path, transcriptKey string, includeSidechain bool, skipIDs 
 			if parsed.started.IsZero() && timeErr == nil {
 				parsed.started = at
 			}
+			parsed.version.extend(record.Version, at)
 			if record.Type == "custom-title" && record.CustomTitle != "" {
 				parsed.name = record.CustomTitle
 			}

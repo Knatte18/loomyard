@@ -32,6 +32,9 @@ type CostOptions struct {
 
 	// MinRuns is the number of runs a cell needs before it shows its figures.
 	MinRuns int
+
+	// By is the version the cells are split by, GroupByEngineVersion or GroupByLymBuild, empty for none.
+	By string
 }
 
 // CostSelection records what a cost report was computed over.
@@ -40,6 +43,7 @@ type CostSelection struct {
 	RecordsTip    string    `json:"records_tip"`
 	Since         time.Time `json:"since"`
 	MinRuns       int       `json:"min_runs"`
+	By            string    `json:"by,omitempty"`
 	SnapshotAt    time.Time `json:"snapshot_at"`
 }
 
@@ -55,6 +59,7 @@ type CostFit struct {
 }
 
 // CostCell is the cost of the landed runs of one recipe, profile and stored-record flag.
+// Version is the version they ran on, and is empty unless the report splits its cells by one.
 // Runs counts every run of the cell, whether or not it carries a dollar or an hour figure.
 // A cell with fewer runs than its minimum run count carries Note and no figure.
 // MeanUSD and MeanHours are over the runs holding that figure and nil when none does,
@@ -63,6 +68,7 @@ type CostCell struct {
 	Recipe       string   `json:"recipe"`
 	Profile      string   `json:"profile"`
 	StoredRecord bool     `json:"stored_record"`
+	Version      string   `json:"version,omitempty"`
 	Runs         int      `json:"runs"`
 	Note         string   `json:"note,omitempty"`
 	MeanUSD      *float64 `json:"mean_usd"`
@@ -89,6 +95,7 @@ type costCellKey struct {
 	recipe       string
 	profile      string
 	storedRecord bool
+	version      string
 }
 
 // costRun is one landed run's figures.
@@ -108,6 +115,7 @@ type costRun struct {
 // For a recipe with no Finalize row, a run is landed when its status at the tag is done.
 // A tapestry run whose stored-record flag is set counts in the arras cell of its profile and flag.
 // Such a run walked arras's rows from a record stored before it started.
+// Under opts.By a cell holds only runs of one version.
 // A run's dollars are the sum of its sessions' costs,
 // absent when it has no session or any session has an unknown cost.
 // A run's hours are its active time when the timing covers the run, otherwise the union of its sessions' spans,
@@ -121,7 +129,7 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	defer src.keepReads()
 	since := opts.Since.UTC()
 	report := CostReport{
-		Selection: CostSelection{RecordsBranch: src.RecordsBranch, RecordsTip: src.RecordsTip, Since: since, MinRuns: opts.MinRuns, SnapshotAt: src.SnapshotAt},
+		Selection: CostSelection{RecordsBranch: src.RecordsBranch, RecordsTip: src.RecordsTip, Since: since, MinRuns: opts.MinRuns, By: opts.By, SnapshotAt: src.SnapshotAt},
 		Cells:     []CostCell{},
 		Findings:  []Finding{},
 	}
@@ -132,6 +140,8 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	}
 
 	groups := map[costCellKey][]costRun{}
+	// keys holds the key of each group in the order of its first run, since src.Tags lists the oldest commit first.
+	var keys []costCellKey
 	split := newCostSplit()
 	for _, tag := range src.Tags {
 		if tag.Committed.UTC().Before(since) {
@@ -165,6 +175,12 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 		}
 
 		key := costCellKey{recipe: costCellRecipe(usage.Run), profile: usage.Run.Profile, storedRecord: usage.Run.StoredRecord}
+		if opts.By != "" {
+			key.version = runVersion(usage.Sessions, opts.By)
+		}
+		if groups[key] == nil {
+			keys = append(keys, key)
+		}
 		groups[key] = append(groups[key], priceRun(usage, activeSeconds, tag.Name))
 		split.addRun(usage.Sessions)
 	}
@@ -177,7 +193,7 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	report.ByModel = split.shares(split.byModel)
 	report.ByRoleModel = split.shares(split.byRoleModel)
 	report.Warnings = unpricedModelWarnings(report.ByModel)
-	report.Cells = costCells(groups, opts.MinRuns)
+	report.Cells = costCells(keys, groups, opts.MinRuns)
 	return report, nil
 }
 
@@ -200,12 +216,9 @@ func landedActiveSeconds(src Sources, since time.Time) (map[string]int64, []Find
 }
 
 // costCells returns the cell of each group, sorted by recipe, then profile, a cell with stored records last.
-func costCells(groups map[costCellKey][]costRun, minRuns int) []CostCell {
-	keys := make([]costCellKey, 0, len(groups))
-	for key := range groups {
-		keys = append(keys, key)
-	}
-	sort.Slice(keys, func(i, j int) bool {
+// Cells that differ in their version alone keep the order of keys, which it sorts in place.
+func costCells(keys []costCellKey, groups map[costCellKey][]costRun, minRuns int) []CostCell {
+	sort.SliceStable(keys, func(i, j int) bool {
 		a, b := keys[i], keys[j]
 		if a.recipe != b.recipe {
 			return a.recipe < b.recipe
@@ -349,7 +362,7 @@ func sessionSpans(sessions []shedrun.SessionUsageRecord) time.Duration {
 // Under minRuns it keeps only the run count and sets the note.
 // Otherwise it fills the means and the fits.
 func costCell(key costCellKey, runs []costRun, minRuns int) CostCell {
-	cell := CostCell{Recipe: key.recipe, Profile: key.profile, StoredRecord: key.storedRecord, Runs: len(runs)}
+	cell := CostCell{Recipe: key.recipe, Profile: key.profile, StoredRecord: key.storedRecord, Version: key.version, Runs: len(runs)}
 	if len(runs) < minRuns {
 		cell.Note = CostNoteTooFewRuns
 		return cell

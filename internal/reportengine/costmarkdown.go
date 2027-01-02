@@ -34,7 +34,11 @@ func RenderCostMarkdown(report CostReport) string {
 	}
 
 	b.WriteString("\n" + HeadingCostCells + "\n\n")
-	header := []string{"Recipe", "Profile", "Stored record", "Runs", "Mean USD", "Mean hours", "USD fixed", "USD per 100 lines", "USD correlation", "Hours fixed", "Hours per 100 lines", "Hours correlation", "Note"}
+	header := []string{"Recipe", "Profile", "Stored record"}
+	if s.By != "" {
+		header = append(header, versionHeading(s.By))
+	}
+	header = append(header, "Runs", "Mean USD", "Mean hours", "USD fixed", "USD per 100 lines", "USD correlation", "Hours fixed", "Hours per 100 lines", "Hours correlation", "Note")
 	table(&b, header, costRows(report.Cells))
 
 	b.WriteString("\n" + HeadingCostByRole + "\n\n")
@@ -76,10 +80,15 @@ func nameOrNoData(name string) string {
 }
 
 // costRows spells each cell as one table row, and an empty note as no data.
+// Only a cell that has a version gets a column for it.
 func costRows(cells []CostCell) [][]string {
 	rows := make([][]string, len(cells))
 	for i, cell := range cells {
-		row := []string{cell.Recipe, cell.Profile, fmt.Sprint(cell.StoredRecord), fmt.Sprint(cell.Runs), formatFigure(cell.MeanUSD), formatFigure(cell.MeanHours)}
+		row := []string{cell.Recipe, cell.Profile, fmt.Sprint(cell.StoredRecord)}
+		if cell.Version != "" {
+			row = append(row, cell.Version)
+		}
+		row = append(row, fmt.Sprint(cell.Runs), formatFigure(cell.MeanUSD), formatFigure(cell.MeanHours))
 		row = append(row, fitColumns(cell.USDFit)...)
 		row = append(row, fitColumns(cell.HoursFit)...)
 		note := cell.Note

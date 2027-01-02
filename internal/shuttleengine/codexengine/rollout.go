@@ -1,6 +1,7 @@
 // rollout.go reads the rollout that records a Codex session's turns, which every hook payload names in transcript_path.
 // It answers whether a turn was interrupted, which ends a turn with no Stop hook.
 // It answers how many tokens the session's context holds, from the whole rollout or from a tail of it.
+// It also answers which Codex version the session started on.
 
 package codexengine
 
@@ -15,8 +16,9 @@ import (
 
 var _ shuttleengine.SessionProber = (*Codex)(nil)
 
-// Rollout event types this file reads.
+// Rollout line and event types this file reads.
 const (
+	rolloutSessionMeta    = "session_meta"
 	rolloutEventMessage   = "event_msg"
 	eventTaskComplete     = "task_complete"
 	eventTurnAborted      = "turn_aborted"
@@ -103,6 +105,31 @@ func parseRolloutEvents(data []byte) []rolloutEvent {
 		events = append(events, event)
 	}
 	return events
+}
+
+// rolloutVersion returns the Codex version that the first session_meta line of rollout text data names.
+// The time is that line's in UTC, and zero when the line carries none or names no version.
+// It returns "" for a rollout with no such line.
+func rolloutVersion(data []byte) (string, time.Time) {
+	for line := range strings.Lines(string(data)) {
+		var parsed struct {
+			Timestamp string `json:"timestamp"`
+			Type      string `json:"type"`
+			Payload   struct {
+				CLIVersion string `json:"cli_version"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal([]byte(line), &parsed) != nil || parsed.Type != rolloutSessionMeta {
+			continue
+		}
+		if parsed.Payload.CLIVersion == "" {
+			return "", time.Time{}
+		}
+		// A failed parse gives the zero time.
+		at, _ := time.Parse(time.RFC3339Nano, parsed.Timestamp)
+		return parsed.Payload.CLIVersion, at.UTC()
+	}
+	return "", time.Time{}
 }
 
 // payloadField returns the string at key in the hook payload raw, or "" when raw does not parse or key is not a string.
