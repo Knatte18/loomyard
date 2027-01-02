@@ -535,6 +535,8 @@ func priorRoundsBlock(p *Profile) string {
 // It lists each prior finding with the fixer's disposition of it, and the decision-record entries added since.
 // An entry that amends the plan is listed and marked whether it was added since or earlier.
 // The rulings recorded since are listed after the entries.
+// A hardener round's block states that round's exemption from the rules on a finding's severity and site.
+// A block with an entry that amends the plan exempts the cards such an entry names from the changed-file rule.
 func priorFindingsBlock(round *RoundContext) string {
 	var b strings.Builder
 	b.WriteString(priorFindingsHeading)
@@ -548,6 +550,11 @@ func priorFindingsBlock(round *RoundContext) string {
 		b.WriteString("This round is incremental.\n")
 	} else {
 		b.WriteString("This round is a full round.\n")
+	}
+	if round.HardenerRound {
+		b.WriteString("This is a hardener round, exempt from the rules below on a new finding's severity and site and on a carried finding's location path.\n")
+		b.WriteString("Raise each fault you drove at the severity it has and at the site that fixes it, whether or not the changes file lists it, " +
+			"and move a carried finding to any file.\n")
 	}
 	b.WriteString("\n")
 	for _, prior := range round.Prior {
@@ -585,7 +592,7 @@ func priorFindingsBlock(round *RoundContext) string {
 	}
 	if len(round.AmendingTexts) > 0 {
 		b.WriteString("\nThe entries marked as amending the plan amend the approved plan.\n")
-		b.WriteString("A new BLOCKING finding on a card an amending entry names is admitted whether or not the changes file lists that card.\n")
+		b.WriteString("A new BLOCKING finding on a card an amending entry names is admitted whether or not the changes file lists that card, and a carried finding may move to one.\n")
 		b.WriteString("Raise one on each named card that does not yet carry the amendment.\n")
 	}
 	if len(round.Rulings) > 0 {

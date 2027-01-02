@@ -6,6 +6,7 @@ package shedrecipe
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -36,6 +38,11 @@ func seatEngine(choice shuttleengine.ModelChoice, defaultEngine string) string {
 		return choice.Engine
 	}
 	return defaultEngine
+}
+
+// namesPlan reports whether one of paths, relative to the anchor with forward slashes, is the plan directory.
+func namesPlan(paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool { return path.Clean(p) == planparser.PlanDirRel() })
 }
 
 // reviewTargetSnapshot returns the target snapshot of a review segment.
@@ -62,6 +69,8 @@ func reviewTargetSnapshot(env Env, runSubdir string) shedadapters.TargetSnapshot
 // A row that names a setting records its round's fans;
 // a row that names none runs solo and records nothing.
 // The optional bool key "harden_round", set true, wraps the producer in the campaign's round row.
+// A profile whose fasit paths name the plan directory gets the rubric's with_plan branches;
+// any other gets the rubric without them.
 func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	runSubdir, err := configString(cfg, "run_subdir", true)
 	if err != nil {
@@ -119,7 +128,16 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 	if err != nil {
 		return nil, err
 	}
-	notes, err := reviewRubricNotes(row, env, runDir)
+	fasitCfg, err := configMap(profileCfg, "fasit", false)
+	if err != nil {
+		return nil, err
+	}
+	fasit, err := burlerRoundFileSet("BurlerReview", "fasit", fasitCfg)
+	if err != nil {
+		return nil, err
+	}
+	withPlan := namesPlan(fasit.Paths)
+	notes, err := reviewRubricNotes(row, env, runDir, withPlan)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +151,7 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 		return nil, err
 	}
 	rubric := func(review shuttleengine.ModelChoice) (string, error) {
-		roundNotes, err := reviewRubricNotes(row, env, runDir)
+		roundNotes, err := reviewRubricNotes(row, env, runDir, withPlan)
 		if err != nil {
 			return "", err
 		}
@@ -178,10 +196,12 @@ func amendmentTitlesAt(path string) func() ([]string, error) {
 }
 
 // reviewRubricNotes gathers the notes that fill a review row's rubric stencil from env and the run directory's records.
-func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.RubricNotes, error) {
+// withPlan says the row's answer key holds a plan.
+func reviewRubricNotes(row RowIdentity, env Env, runDir string, withPlan bool) (shedadapters.RubricNotes, error) {
 	notes := shedadapters.RubricNotes{
 		GateTiers: env.GateTiers,
 		Amendment: shedadapters.AmendmentNote(runDir),
+		WithPlan:  withPlan,
 	}
 	if env.RunRecord != nil {
 		notes.RunRecord = env.RunRecord()

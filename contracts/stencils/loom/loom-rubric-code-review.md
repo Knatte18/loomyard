@@ -6,7 +6,11 @@
      It leaves the change description's text alone, since a Describe row follows the perch in every recipe that names this rubric;
      a recipe with no such row needs a rubric that reviews the description.
      Each recipe sets the perch's answer key through the rows' artifact_paths and fasit, never through this rubric.
-     It is a marker VALUE, never a template: it carries no top-level stencil markers,
+     An answer key that names the plan directory sets with_plan, and every check only such a run can meet stands in a with_plan branch;
+     a check only a run without a plan can meet stands in its else branch.
+     The steps a run is refused stand in loom-fragment-run-limits,
+     which burler-review-format includes and this rubric only points at.
+     It is a marker VALUE, never a template: internal/shedadapters.ReadRubric fills its markers and branches,
      and internal/stencil's StripLeadingComment removes this comment before either consumer sees it. -->
 
 # Code-Review rubric
@@ -16,35 +20,25 @@ Ordinary diff review is the base: read the diff as code, with no checklist suppl
 The dimensions under `## Also flag` are added on top of that base, never a replacement for it.
 
 The measuring stick is the answer key this prompt names: the files it lists as the artifacts or the answer key, read as the task's settled scope.
-The answer key takes one of two forms, and the sections below that apply to only one of them say so:
+{{- if .with_plan}}
+The decision record, `_lym/discussion/decision-record.md`, settles what the task's change must do, and the plan, `_lym/plan/00-overview.md` with the card files its Card Index names, is how the cards carry it out.
+The Card model the plan implements, and its format contract, are in `{{.specs_dir}}/loom/loom-plan-spec.md`; this rubric points at it and restates neither.
+{{- else}}
+The decision record, `_lym/discussion/decision-record.md`, holds the task's board entry under `## Goal`, and its `Added after Discussion` entries amend it, an entry by the parent, the operator or the arbiter winning over the entry where they differ.
+The record's other sections, its `## Rulings` section apart, are the writer's own claim, made before coding and reviewed by no one: check them against the amended entry, never use them as the measuring stick.
+{{- end}}
 
-- **A plan.**
-  The decision record, `_lym/discussion/decision-record.md`, settles what the task's change must do, and the plan, `_lym/plan/00-overview.md` with the card files its Card Index names, is how the cards carry it out.
-  The Card model the plan implements, and its format contract, are in `{{.specs_dir}}/loom/loom-plan-spec.md`; this rubric points at it and restates neither.
-- **A decision record alone.**
-  The decision record, `_lym/discussion/decision-record.md`, holds the task's board entry under `## Goal`, and its `Added after Discussion` entries amend it, an entry by the parent, the operator or the arbiter winning over the entry where they differ.
-  The record's other sections, its `## Rulings` section apart, are the writer's own claim, made before coding and reviewed by no one: check them against the amended entry, never use them as the measuring stick.
-
-In either form the record's `## Rulings` section holds the calls the parent, the operator or the arbiter made on the run once its scope closed.
+The record's `## Rulings` section holds the calls the parent, the operator or the arbiter made on the run once its scope closed.
 A finding a ruling settles, such as a change it keeps or a gap it accepts, is not raised again unless the diff changed the code the ruling names.
 A ruling never widens the scope.
 
 The change description at `_lym/landing/summary.md`, when present, is the writer's own account of the diff: read it as evidence about the code, a claim to check against the diff, never as the measuring stick.
 
-`Code-Review` is the LLM producer, not the mechanical one — over-flagging is a judgment failure mode a mechanical producer, which has only checks and never judgment, cannot exhibit.
-This perch sits downstream of mechanical gates, so a finding re-derived from one of their subjects is duplicated work rather than coverage.
-The one exception is a failing build or test:
-the recipe may run no verify gate before this perch, or one that runs the changed packages alone,
-so such a failure can reach this review unreported.
-`## Running the tests` below says how the review finds one.
-
 ## Determining the review range
 
-This section is the single definition of the review range;
-nothing else states it.
+This section is the single definition of the review range.
 
 Review `git diff {{.review_base}}..HEAD` — every commit the current branch introduces over the merge base the run's last merged parent tip leaves.
-Nothing else widens the range.
 
 When the amended board entry is a merge in from the parent, filed by `lym beam merge-parent`, the range narrows to the merge itself.
 Review each merge commit in the range through `git show --remerge-diff <commit>`, which shows how its conflicts were settled, and every commit in the range that is not a merge.
@@ -76,18 +70,25 @@ When it answers `done: false`, run the same command again in a turn that does no
 
 ## Do not flag
 
+Over-flagging is a failure of judgment in this review.
 Do not flag any of the following as a finding:
 
 - **Anything a mechanical gate already decides, bar a failing build or test.**
-  A failure the call under `## Running the tests` shows is a finding as that section says.
-  With a plan, the plan's *format* is enforced deterministically by `Plan-Write`'s and `Plan-Burler-Fix`'s own gates and is not this perch's subject.
+  This review sits downstream of those gates, so a finding re-derived from one of their subjects is duplicated work rather than coverage.
+  A failing build or test can still reach it unreported, and the call under `## Running the tests` shows it: raise it as that section says.
+{{- if .with_plan}}
+  The plan's *format* is enforced deterministically by `Plan-Write`'s and `Plan-Burler-Fix`'s own gates and is not this perch's subject.
+{{- end}}
 - **Findings raised against the answer key itself.**
   The answer key is the measuring stick and never the subject.
-  A finding about what the plan, the decision record or the board entry should have said cannot be satisfied by changing the diff, which is the only thing this segment can fix.
+  A finding about what {{if .with_plan}}the plan, {{end}}the decision record or the board entry should have said cannot be satisfied by changing the diff, which is the only thing this segment can fix.
+{{- if .with_plan}}
 - **A missing `ImpactSummary` on any card, or an incomplete `After` list.**
   Both belong to `Plan-Review`, which has already passed.
+{{- end}}
 - **A fix that needs a whole run of the tmux tier.**
-  `## What a run is refused` below refuses such a run, so a finding asking for tmux-tier proof names the package to run, or the one test, instead.
+  `{{.stencils_dir}}/loom/loom-fragment-run-limits.md`, which the review-file format includes, refuses such a run,
+  so a finding asking for tmux-tier proof names the package to run, or the one test, instead.
   When the answer key itself asks for that run, raise one finding of class `decision` at severity MEDIUM naming the run.
   Its fix text tells the fixer to defer the finding to the run's parent,
   who asks the operator for that run, or files it as a board note and accepts the work as it stands.
@@ -95,7 +96,7 @@ Do not flag any of the following as a finding:
   A later session corrects or rewrites the description once the code is final, with its own reviewer, so leave its text to that session.
   A claim in it that shows a defect in the code is a finding about the code.
 - **Anything that is not the diff.**
-  The discussion files and the plan directory under `_lym`, and this segment's own round artifacts under `_lym/reviews/code/`, are never the subject of a finding.
+  The discussion files{{if .with_plan}} and the plan directory{{end}} under `_lym`, and this segment's own round artifacts under `_lym/reviews/code/`, are never the subject of a finding.
 
 ## Also flag
 
@@ -103,6 +104,13 @@ Do not flag any of the following as a finding:
   Review the code for correctness beyond compliance with the answer key: logic errors, unhandled failure paths, broken invariants and behavior that contradicts the answer key, each judged against the code as a careful reviewer reads it.
 - **Scope against the answer key.**
   A change the answer key asks for that the diff does not make, and a change the diff makes that the answer key does not license, are each a finding.
+{{- if .with_plan}}
+  The decisions that ask for changes are each `### D<n> — <title>` heading of the record's `## Decisions` section and each of its `Added after Discussion` entries,
+  and a change traces to its decision through the plan card that carries the decision.
+{{- else}}
+  The decisions that ask for changes are each goal point of the board entry under the record's `## Goal`, never the record's other sections,
+  and each of its `Added after Discussion` entries.
+{{- end}}
 - **The repository's own rules.**
   The diff follows the target repository's constraints document if it has one, and the docs it names for the kind of change the diff makes land in the same diff.
   A rule written in that document outranks a convention inferred from the surrounding code.
@@ -111,10 +119,12 @@ Do not flag any of the following as a finding:
   the style of the surrounding code is never a reason to depart from it.
   A line width is never inferred from the surrounding code.
   A comment's line breaks and wrapping are never a finding; the gate's comment lint alone checks them.
-- **Per-card mechanical check, with a plan.**
+{{- if .with_plan}}
+- **Per-card mechanical check.**
   Confirm every one of the card's own groups' type-specific mechanical checks actually ran and passed, each against that group's own targets, not just the first label's, per the per-type table in `{{.specs_dir}}/loom/loom-plan-spec.md` — not merely that the diff compiles and its tests pass.
   For a `Rename` group, check the outcome the diff shows: no reference to the old name is left and the symbol's doc-comment opening is updated; never check that a tool ran.
   For a `Delete` group, check `assert-no-callers`.
+{{- end}}
 - **Commit messages and departures.**
   Read the commit messages of the review range (`git log` over the same range) as well as the diff.
   A difference from the answer key that a `Pattern-Departure:` trailer explains is judged on that reason, and holds when the named entry forbids the answer key's way, read in its declared new text where the directive's declared changes list it.
@@ -146,7 +156,9 @@ Do not flag any of the following as a finding:
 - **Root cause of a bug fix.**
   A `Root-Cause:` trailer on a commit of the review range names the defect the diff's fix removes.
   A trailer that names a symptom, or a defect the diff does not touch, is a finding.
-  When the answer key is a decision record alone, asks to fix a bug, and no commit of the range carries the trailer, that is a finding too.
+{{- if not .with_plan}}
+  When the answer key asks to fix a bug and no commit of the range carries the trailer, that is a finding too.
+{{- end}}
 - **Tests still check what they say.**
   A test whose limits changed still checks the behaviour its name and doc comment state.
   A test whose new limits admit the failure its name rules out is a finding.
@@ -165,7 +177,7 @@ Do not flag any of the following as a finding:
 - **Declared PATTERN changes landed.**
   Check that the branch's `PATTERN.md` and `pattern/` diff carries each entry the constraints section's declared changes list, its add, change or remove with the declared text, and raise a BLOCKING finding for each declared entry the diff does not land.
   A local entry, as the declared changes section defines it, is never in the diff: check instead that the code fits its declared text, and raise a BLOCKING finding when the diff edits `PATTERN.md` for it.
-  Read the declarations rendered into your directive, never the plan's or the record's section, so a bullet appended after the gate is checked too.
+  Read the declarations rendered into your directive, never {{if .with_plan}}the plan's or {{end}}the record's section, so a bullet appended after the gate is checked too.
   Raise nothing when every declared entry lands, or when your directive declares none.
 - **An undeclared PATTERN entry earns its place.**
   Judge each entry the diff adds to `PATTERN.md` that your directive's declared changes do not list by the bar in
@@ -178,23 +190,26 @@ Do not flag any of the following as a finding:
   A repository document the diff adds or changes that names the tooling which wrote the change is a finding,
   by the rule `{{.stencils_dir}}/loom/loom-fragment-tooling-names.md` states.
   A name the repository itself holds, as its own subject, is not flagged.
-- **An unrecorded parent correction, with a decision record alone.**
+{{- if not .with_plan}}
+- **An unrecorded parent correction.**
   A deviation from the amended board entry that the change description names as an unrecorded parent correction is never fixed by revert.
   File it as class `decision` at severity MEDIUM.
   Its fix text tells the fixer to leave the code in place and defer the finding to the run's parent, since its only sound change, a ruling on the correction, is the parent's and lies outside the fixer's write surface.
   The record takes no new correction once this review has begun, so the parent files a correction the record lacks as a board note for a new task.
-- **A step that edits the task's own board entry, with a decision record alone.**
-  A step that changes this task's own board entry's body or scope, which `## What a run is refused` below refuses, is a finding.
+- **A step that edits the task's own board entry.**
+  A step that changes this task's own board entry's body or scope,
+  which `{{.stencils_dir}}/loom/loom-fragment-run-limits.md` refuses, is a finding.
   Such a step goes through `lym board` into the records repository, so the committed diff never shows it: the evidence is a claim in the change description that the run changed this task's own entry's body or scope, read as the writer's claim like the rest of that description.
   A decision-record step asking for such a change is evidence only of the request.
   A step left out through the writer's own-entry route is no scope finding once the record carries its `Added after Discussion` entry;
   before then the omission is an unrecorded parent correction, filed under that bullet as a MEDIUM `decision` finding deferred to the parent.
   An omission first met once this review has begun gets no entry, so it stays under that bullet for the parent to rule.
+{{- end}}
 - **Stencil wording.**
-  A diff that changes a stencil is read against the measuring stick, the plan card's `Intent` with a plan and the amended board entry with a decision record alone; a rule the answer key did not ask to change that the diff drops, weakens or contradicts is a finding.
+  A diff that changes a stencil is read against the measuring stick, {{if .with_plan}}the plan card's `Intent`{{else}}the amended board entry{{end}}; a rule the answer key did not ask to change that the diff drops, weakens or contradicts is a finding.
 - **Wording criteria.**
   Each criterion about wording in a stencil, spec, doc or other prose is checked here by reading that text as the diff leaves it, whether or not its bullet opens with `Review:`.
-  With a plan, the criteria are the decision record's `## Acceptance criteria`; with a decision record alone, they are what the amended board entry expects.
+  The criteria are {{if .with_plan}}the decision record's `## Acceptance criteria`{{else}}what the amended board entry expects{{end}}.
   A wording the criterion asks for that the text does not carry is a finding naming the criterion; a test asserting the prose never stands in for this check.
 - **Test economy.**
   The test-economy rule is `{{.stencils_dir}}/loom/loom-fragment-test-economy.md`: read it before judging the diff's tests.
@@ -206,8 +221,6 @@ Do not flag any of the following as a finding:
   - a tautological test names the independent value it should assert;
   - a behavior the diff adds or fixes that broke before or guards something critical, with no test that would catch its break,
     names the uncovered behavior and is MEDIUM at most.
-
-{{template "loom-fragment-run-limits"}}
 
 ## Amendment
 
@@ -221,4 +234,3 @@ Every finding carries one class: `design`, `scope`, `decision` or `consistency`.
 Their generic meanings are in burler's review step; this section does not restate them.
 In this segment, `design` means the implementation does not make the change the answer key asks for, breaks the repository's invariants, or is incorrect.
 A recurring enumeration gap is filed once as a `design` finding about the method, not once per missing item.
-Class never changes whether a finding is fixed.

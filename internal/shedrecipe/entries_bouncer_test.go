@@ -34,7 +34,8 @@ func TestBouncerEntry_HappyPath(t *testing.T) {
 	env.RunRecord = func() string { return note }
 	env.GateTiers = "- tier1: build first\n- gate card: [1]"
 	writeStencil(t, env.StencilsDir, "bouncer-template-seed", "{{.rubric}}\n")
-	writeStencil(t, env.StencilsDir, "bouncer-rubric", "Record: {{.run_record}}\nTiers:\n{{.gate_tiers}}\n")
+	writeStencil(t, env.StencilsDir, "bouncer-rubric", "Record: {{.run_record}}\nTiers:\n{{.gate_tiers}}\n{{if .with_plan}}Check each card.\n{{end}}")
+	cfg["artifact_paths"] = []string{"_lym/discussion/decision-record.md", "_lym/plan"}
 	producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 	if err != nil {
 		t.Fatalf("bouncerEntry() error = %v; want nil", err)
@@ -48,6 +49,9 @@ func TestBouncerEntry_HappyPath(t *testing.T) {
 	}
 	if len(fake.Specs) != 1 || !strings.Contains(fake.Specs[0].Prompt, env.GateTiers) {
 		t.Errorf("seed specs = %+v; want one whose prompt carries the env's gate tier lines", fake.Specs)
+	}
+	if len(fake.Specs) != 1 || !strings.Contains(fake.Specs[0].Prompt, "Check each card.") {
+		t.Errorf("seed specs = %+v; want one whose prompt carries the plan branch, since artifact_paths names the plan", fake.Specs)
 	}
 }
 

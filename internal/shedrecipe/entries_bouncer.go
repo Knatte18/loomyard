@@ -41,6 +41,8 @@ func rolePrefixKey(entry string, cfg Config) (string, error) {
 // bouncerEntry is the Constructor for the "Bouncer" registry row.
 // It creates the run directory the segment's rows share.
 // Each seam key names an Env closure, and an absent key leaves that closure unset.
+// Artifact paths that name the plan directory get the rubric's with_plan branches;
+// any others get the rubric without them.
 // The optional key "seed_stencil" names the seed pass's template in place of the shared one.
 // The optional bool key "harden_round", set true,
 // fills the Bouncer's seed brief, round facts, live-red and halt seams from the campaign.
@@ -293,6 +295,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		SpecsDir:          env.SpecsDir,
 		RunRecord:         env.RunRecord,
 		ReviewBase:        env.ReviewBase,
+		WithPlan:          namesPlan(artifactPaths),
 		GateTiers:         env.GateTiers,
 		RubricStencil:     rubricStencil,
 		SeedStencil:       seedStencil,

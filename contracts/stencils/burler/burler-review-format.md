@@ -115,16 +115,10 @@ Frontmatter rules, all strict:
 - `prior` is a list, written only when the review step's prior-rounds section lists prior findings.
   It holds one entry per listed finding, each with its `id`, a `status` and an optional `answer`.
   `status` is exactly one of `resolved`, `open`, `outdated`, `withdrawn`.
-  `withdrawn` is for a finding the fixer disputed and you accept.
-  An `open` entry for a disputed finding carries an `answer` to the rebuttal.
-  A held `decision`-class finding takes `resolved` or `open` only, and `resolved` needs an `answer` quoting the title of a listed added entry.
+  The review step's rules for the prior findings say which status a finding takes, when it needs an `answer`,
+  and where a carried or new finding may sit.
 - `carries` is an optional key of a finding: the `id` of the `open` prior finding it carries forward.
   Every `open` entry is carried by exactly one finding, and a finding with no `carries` is new.
-  A carried finding keeps its `class`, keeps or lowers its `severity`, and keeps its location path or moves to a file the changes file lists.
-- In an incremental round a new finding is `BLOCKING` and sits on a changed hunk, in a file the changes file lists.
-  A card a listed added entry marked as amending the plan names is exempt from the file rule.
-- A hardener round's findings are exempt from the incremental round's rule above and from a carried finding's file rule:
-  a new finding takes the severity it has and sits where the fault lives, and a carried finding may move to any file.
 
 Below the closing `---`, write prose: exactly one `### [SEVERITY] <title>` block per finding, each carrying `**Location:**` and `**Issue:**` lines.
 The change lives in the finding's `fix` key; no prose `**Fix:**` line restates it.

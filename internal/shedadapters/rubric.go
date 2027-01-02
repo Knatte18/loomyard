@@ -1,4 +1,5 @@
-// rubric.go holds ReadRubric, which reads a stencil-sourced rubric, strips its banner and fills its markers.
+// rubric.go holds ReadRubric, which reads a stencil-sourced rubric, strips its banner and fills its markers,
+// and the notes a Bouncer fills them from.
 
 package shedadapters
 
@@ -6,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
@@ -24,6 +26,8 @@ type RubricNotes struct {
 	Amendment string
 	// ReviewBase fills review_base with the commit the Code-Review rubric's review range starts from.
 	ReviewBase string
+	// WithPlan says the answer key holds a plan, which renders a rubric's with_plan branches.
+	WithPlan bool
 }
 
 // ReadRubric reads the rubric stencil name from stencilsDir and strips its stamp banner.
@@ -42,6 +46,10 @@ func ReadRubric(stencilsDir, engine, name, specsDir string, notes RubricNotes) (
 		return "", fmt.Errorf("shedadapters: read rubric %q: %w", name, err)
 	}
 	stripped := stencil.StripLeadingComment(string(raw))
+	withPlan := ""
+	if notes.WithPlan {
+		withPlan = "yes"
+	}
 	filled, err := stencil.Fill([]byte(stripped), map[string]string{
 		"specs_dir":    specsDir,
 		"stencils_dir": stencilsDir,
@@ -49,6 +57,7 @@ func ReadRubric(stencilsDir, engine, name, specsDir string, notes RubricNotes) (
 		"gate_tiers":   noteOrNone(notes.GateTiers),
 		"amendment":    noteOrNone(notes.Amendment),
 		"review_base":  noteOrNone(notes.ReviewBase),
+		"with_plan":    withPlan,
 	})
 	if err != nil {
 		return "", fmt.Errorf("shedadapters: read rubric %q: %w", name, err)
@@ -62,4 +71,21 @@ func noteOrNone(note string) string {
 		return noNote
 	}
 	return note
+}
+
+// rubricNotes gathers the notes that fill the rubric's markers.
+// Each note is blank when no function is configured for it.
+func (b *Bouncer) rubricNotes() RubricNotes {
+	notes := RubricNotes{GateTiers: b.cfg.GateTiers, Amendment: AmendmentNote(b.cfg.RunDir), WithPlan: b.cfg.WithPlan}
+	if b.cfg.RunRecord != nil {
+		notes.RunRecord = b.cfg.RunRecord()
+	}
+	if b.cfg.ReviewBase != nil {
+		base, err := b.cfg.ReviewBase()
+		if err != nil {
+			logger.Warn("shedadapters: Bouncer: read the review base", "bouncer", b.cfg.Name, "error", err)
+		}
+		notes.ReviewBase = base
+	}
+	return notes
 }

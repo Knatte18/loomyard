@@ -319,12 +319,26 @@ func TestBurlerReviewEntry_RubricStencil(t *testing.T) {
 	}
 
 	t.Run("ResolvesSeededStencilContent", func(t *testing.T) {
-		env := newTestEnv(t)
-		writeStencil(t, env.StencilsDir, "round-rubric", "BLOCKING: a round bug.\n")
+		const record = "_lym/discussion/decision-record.md"
+		for _, tt := range []struct {
+			fasit []string
+			want  string
+		}{
+			{fasit: nil, want: "BLOCKING: a round bug.\n"},
+			{fasit: []string{record}, want: "BLOCKING: a round bug.\n"},
+			{fasit: []string{record, "_lym/plan"}, want: "BLOCKING: a round bug.\nCheck each card.\n"},
+		} {
+			env := newTestEnv(t)
+			writeStencil(t, env.StencilsDir, "round-rubric", "BLOCKING: a round bug.\n{{if .with_plan}}Check each card.\n{{end}}")
+			cfg := Config{
+				"run_subdir": "review-segment",
+				"profile":    map[string]any{"rubric_stencil": "round-rubric", "fasit": map[string]any{"paths": tt.fasit}},
+			}
 
-		profile, _ := captureReview(t, "review-row", stencilCfg, env)
-		if profile.Rubric != "BLOCKING: a round bug.\n" {
-			t.Errorf("profile.Rubric = %q; want %q", profile.Rubric, "BLOCKING: a round bug.\n")
+			profile, _ := captureReview(t, "review-row", cfg, env)
+			if profile.Rubric != tt.want {
+				t.Errorf("with the fasit %v: profile.Rubric = %q; want %q", tt.fasit, profile.Rubric, tt.want)
+			}
 		}
 	})
 

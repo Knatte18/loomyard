@@ -437,6 +437,9 @@ func roundContextRows() []promptRow {
 	carried := round()
 	carried.AmendingTexts = []string{"entry from an earlier round"}
 
+	hardener := round(PriorFinding{Finding: earlier("E1")})
+	hardener.HardenerRound = true
+
 	ruledLater := round(
 		PriorFinding{Held: true, InScope: true, Finding: earlier("E1")},
 		PriorFinding{Held: true, Finding: earlier("E2")},
@@ -511,6 +514,8 @@ func roundContextRows() []promptRow {
 			absent: []string{"Entries added to the decision record since the previous round"},
 		},
 		{name: "NoAmendingEntryHasNoParagraph", round: twoAdded, absent: []string{amendsPlanMark, "amend the approved plan"}},
+		{name: "HardenerRoundStatesItsExemption", round: hardener, want: []string{"This is a hardener round"}},
+		{name: "OtherRoundStatesNoHardenerExemption", round: withChanges, absent: []string{"hardener round"}},
 	}
 
 	var rows []promptRow

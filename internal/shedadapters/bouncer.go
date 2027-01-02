@@ -88,6 +88,8 @@ type BouncerConfig struct {
 	// ReviewBase returns the commit the rubric's review_base marker is filled from.
 	// Nil, an error and an empty answer render `none`, which the Code-Review rubric reads as an undetermined review range.
 	ReviewBase func() (string, error)
+	// WithPlan says the answer key holds a plan, which renders the rubric's with_plan branches.
+	WithPlan bool
 	// RubricStencil is the stencilstore name of the rubric this Bouncer's judge applies.
 	RubricStencil string
 	// SeedStencil is the stencilstore name of the seed pass's prompt template; empty takes the shared seed template.
@@ -1402,23 +1404,6 @@ func (b *Bouncer) seedCall(ctx context.Context) (shedengine.Outcome, shedengine.
 		return "", shedengine.OutputPointer{}, cerr
 	}
 	return shedengine.Stuck, shedengine.OutputPointer{GenerationStart: generationStart}, nil
-}
-
-// rubricNotes gathers the notes that fill the rubric's markers.
-// Each note is blank when no function is configured for it.
-func (b *Bouncer) rubricNotes() RubricNotes {
-	notes := RubricNotes{GateTiers: b.cfg.GateTiers, Amendment: AmendmentNote(b.cfg.RunDir)}
-	if b.cfg.RunRecord != nil {
-		notes.RunRecord = b.cfg.RunRecord()
-	}
-	if b.cfg.ReviewBase != nil {
-		base, err := b.cfg.ReviewBase()
-		if err != nil {
-			logger.Warn("shedadapters: Bouncer: read the review base", "bouncer", b.cfg.Name, "error", err)
-		}
-		notes.ReviewBase = base
-	}
-	return notes
 }
 
 // runSeedSpawn attempts one seed pass writing focusPathValue,

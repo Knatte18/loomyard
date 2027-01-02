@@ -63,6 +63,8 @@ var shedrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/langtable",
 	// internal/lostchecks is imported for the Report type of Env.LostChecks; it is pure and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/lostchecks",
+	// internal/planparser is imported for the relative plan directory an answer key names; only that name is read here.
+	"github.com/Knatte18/loomyard/internal/planparser",
 }
 
 // shedrecipeDeniedLymcwdImport is the exact import path the told-geometry rule excludes

@@ -55,8 +55,6 @@ a section without that heading has none of them.
   Keep or lower its severity.
   Keep its location path, or move it to a file the changes file lists.
   When there is no changes file, name the moved site in the `summary` and the `fix`.
-- In an incremental round, raise a new finding only at `BLOCKING`, and only on a changed hunk.
+- In an incremental round, raise a new finding only at `BLOCKING`, and only on a changed hunk, in a file the changes file lists.
   Locate a regression a fix caused in an untouched file at the changed line that causes it, and name the broken site in its `summary`.
-  A card that an added entry marked as amending the plan names may be located whether or not the changes file lists it.
-- In a hardener round, raise each fault you drove at the severity it has and at the site that fixes it, whether or not the changes file lists it,
-  and move a carried finding to any file.
+- An exemption from these rules that the section above states wins over them.

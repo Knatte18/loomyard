@@ -3,14 +3,14 @@
      a run of more than one test of a `tier3` that is not billed,
      and a script in a language the repository is not written in or a read of lym's record files in place of its verb.
      The writers of a design, a plan or code include it with the bare {{template "loom-fragment-run-limits"}},
-     and so do the rubrics that review them, the review-file format and the arbiter.
+     and so do the Discussion-Review and Plan-Review rubrics, the review-file format and the arbiter.
      Each says beside it only what its own reader does about a breach.
      It declares no marker and no engine block. -->
 
 ## What a run is refused
 
 A run's sessions work inside these limits.
-A step, decision, card or fix that crosses one is refused, and the one who acts in the run's place is named with each.
+A step, decision or fix that crosses one is refused, and the one who acts in the run's place is named with each.
 
 - **The task's own board entry.**
   A run never changes its own task's board entry's body or scope, through `lym board` or otherwise, because the run's board lock refuses such a change.
