@@ -710,16 +710,17 @@ func (d *goDriver) watched() bool {
 // A moved run is never parked and gets no friction note.
 // An unmoved run returns stop itself.
 func (d *goDriver) recheck(stop Stop) (next Stop, exit bool, err error) {
+	// The lock is probed first because a holder that releases it during the wait may have written the status.
+	held, err := d.deps.RunLockHeld()
+	if err != nil {
+		return Stop{}, false, fmt.Errorf("probing the run lock: %w", err)
+	}
 	status, found, err := d.deps.ReadStatus()
 	if err != nil {
 		return Stop{}, false, fmt.Errorf("re-reading the status: %w", err)
 	}
 	if !found {
 		return Stop{}, false, fmt.Errorf("re-reading the status: the run has no status file")
-	}
-	held, err := d.deps.RunLockHeld()
-	if err != nil {
-		return Stop{}, false, fmt.Errorf("probing the run lock: %w", err)
 	}
 	if held || (status.State == shedengine.StateRunning && stop.Key().State != string(shedengine.StateRunning)) {
 		d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleRunningExit, "another process is running the run", "")
