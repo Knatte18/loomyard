@@ -65,7 +65,7 @@ func hubAccountOf(account shuttleengine.AccountUsage) boardengine.HubAccount {
 }
 
 // accountBlock draws a window's account block from reads of the accounts.
-// It reads them again once overviewRefresh has passed.
+// It reads them again once the refresh interval has passed.
 // It is not safe for concurrent use.
 type accountBlock struct {
 	// read reads the accounts; kept is false when no engine keeps accounts.

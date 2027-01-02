@@ -95,7 +95,7 @@ type dobbyRunsRead struct {
 	alive  bool
 	record dobbyengine.State
 	runs   []dobbyengine.RunView
-	// from is dobbyengine.RunsFromSaved or dobbyengine.RunsFromBuilt.
+	// from tells whether the runs were drawn from the saved listing record or built from the run files.
 	from string
 	// listedAt is when the saved listing record was written, zero when unknown or when the runs were built.
 	listedAt time.Time

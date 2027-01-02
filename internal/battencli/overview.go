@@ -579,7 +579,7 @@ func (r *DobbyRunCells) resolveChildImplementer(slug string, now time.Time) (str
 }
 
 // childDialog returns the dialog wait of the task worktree of slug at now.
-// A wait that begins or ends while the child's status stands still shows once overviewRefresh has passed.
+// A wait that begins or ends while the child's status stands still shows once the refresh interval has passed.
 // It returns no wait when the worktree or its sessions do not read.
 func (r *DobbyRunCells) childDialog(slug string, now time.Time) dialogWait {
 	pair, err := r.childPair(slug)
@@ -726,7 +726,7 @@ type overviewSource struct {
 
 // newOverviewSource returns the source of the window of worktree, in the hub of prime.
 // It draws the orchs against thresholds and reads the time from now.
-// It lists the orchs again only once overviewRefresh has passed.
+// It lists the orchs again only once the refresh interval has passed.
 func newOverviewSource(prime, worktree *lymcwd.Location, thresholds overviewThresholds, now func() time.Time) *overviewSource {
 	label := worktree.WorktreeName
 	if label == prime.WorktreeName {
@@ -915,9 +915,10 @@ session takes; they are read again every 30 seconds. Below them comes one
 orch line per orch -- the session's context reading against the soft and hard
 thresholds, its cycle phase and cycle count -- for the worktree's own orch and
 the orch of every beam below it; the prime's window shows every orch. It redraws
-in place until it is signalled. A source is read again when its file changes, or
-every 30 seconds where no file tells of the change, as for a dialog an agent
-waits on or a dobby that died.
+in place until it is signalled. A source is read again when the file watched for
+it changes, and at least every 30 seconds; a change no watched file shows, such
+as a dialog an agent waits on, a dobby that died, a changed beam.yaml or a run
+another dobby drives, shows within 30 seconds.
 It runs from the prime and from any beam.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

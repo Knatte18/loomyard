@@ -46,7 +46,7 @@ type heldRead[T any] struct {
 	value  T
 }
 
-// get returns the held value while every one of files is unchanged and overviewRefresh has not passed at now.
+// get returns the held value while every one of files is unchanged and the refresh interval has not passed at now.
 // Otherwise it returns what read answers, and holds it unless read fails.
 // files are the same at every call.
 func (h *heldRead[T]) get(now time.Time, files []string, read func() (T, error)) (T, error) {
@@ -75,8 +75,11 @@ func heldFor[T any](reads map[string]*heldRead[T], slug string) *heldRead[T] {
 }
 
 // heldDobbyView builds the View of a dobby for a window that is redrawn often.
-// It reads the dobby's runs, the board and the pause record again only when their files change or overviewRefresh passes.
-// Whether the dobby or a run's driver is live has no file to watch, so it shows at the next such read.
+// It reads the dobby's runs again when the dobby's state or listing record, the board or the pause record changes,
+// and the board and the pause record each when its own file changes.
+// It also reads each again once the refresh interval has passed.
+// A change none of these files tells of shows at the next such read, such as:
+// a dobby that died, a driver's lock, a changed config, a run another dobby drives or a run's own seed or status.
 // It is not safe for concurrent use.
 type heldDobbyView struct {
 	reader *DobbyViewReader
@@ -88,19 +91,26 @@ type heldDobbyView struct {
 // read builds the View at now.
 func (v *heldDobbyView) read(now time.Time) (dobbyengine.View, error) {
 	geom := v.reader.geom
-	runs, err := v.runs.get(now, []string{geom.StatePath, geom.ListingPath}, func() (dobbyRunsRead, error) {
+	boardFile := filepath.Join(geom.BoardDir, boardengine.BoardFileRel())
+	// Runs built from their files draw on the board and the pause record too.
+	runsFiles := []string{geom.StatePath, geom.ListingPath, boardFile, v.reader.pauseRecord}
+	runs, err := v.runs.get(now, runsFiles, func() (dobbyRunsRead, error) {
 		v.reader.parents.ForgetBoardAnswers()
 		return v.reader.readRuns(now)
 	})
 	if err != nil {
 		return dobbyengine.View{}, err
 	}
-	board, err := v.board.get(now, []string{filepath.Join(geom.BoardDir, boardengine.BoardFileRel())}, func() (dobbyBoardRead, error) {
+	board, err := v.board.get(now, []string{boardFile}, func() (dobbyBoardRead, error) {
 		v.reader.parents.ForgetBoardAnswers()
 		return v.reader.readBoard()
 	})
 	if err != nil {
 		return dobbyengine.View{}, err
+	}
+	// A read without the hub's run slots is drawn but not held, so the next redraw tries them again.
+	if board.hub == nil {
+		v.board = heldRead[dobbyBoardRead]{}
 	}
 	pauses, err := v.pauses.get(now, []string{v.reader.pauseRecord}, func() (pauserecord.Record, error) {
 		return pauserecord.Read(v.reader.pauseRecord)

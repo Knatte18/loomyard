@@ -178,7 +178,7 @@ func parseOverviewStamp(stamp string) time.Time {
 }
 
 // weaveSessions reads the session figures recorded under task worktrees.
-// It reads a worktree's sessions again only once overviewRefresh has passed.
+// It reads a worktree's sessions again only once the refresh interval has passed.
 // It is not safe for concurrent use.
 type weaveSessions struct {
 	// readers holds each engine's transcript reader by engine name.
