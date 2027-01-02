@@ -179,10 +179,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 ## docs — the project as a whole
 
 - [outside-review-2026-12-27](outside-review-2026-12-27.md) — an independent agent's review of the whole project, with 23 ranked findings.
-  Outcome: open; what stands is a spending limit, public CI and race-detector runs, a supported container setup, a statement of which systems are supported,
-  the account step in Getting started, state files that are not forced to disk, and the copyright line of `LICENSE`.
-- [first-hour-walkthrough](first-hour-walkthrough.md) — how far a stranger with a Go or a C# project gets from the README and the guides alone, and what the messages say at the usual mistakes.
-  Outcome: open; the seven choices wait for an answer, and five faults are filed as bug notes.
+  Outcome: open; what stands is a spending limit, public CI and race-detector runs, a supported container setup,
+  state files that are not forced to disk, and the copyright line of `LICENSE`.
 
 ## engines — candidate agent engines
 
@@ -319,7 +317,7 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 - [agent-code-checks-web](agent-code-checks-web.md) — which checks catch errors in code that agents write, by published studies, and which of them lym lacks, with the C# tool for each and seven ranked choices.
   Outcome: open; the fix cap's miss of Rust's inline tests is fixed by `fix-cap-misses-rust-tests`,
-  and the study's choices are not yet acted on.
+  the analyzer settings and Stryker.NET are in the .NET hub guide, and the other choices are not yet acted on.
 - [no-fake-other-modules](no-fake-other-modules.md) — the rule against faking another module in tests, and every stand-in found, with a verdict for each.
   Outcome: open; standing fakes remain, among them the kits `shedfake`, `shuttlefake` and `creelfake` and those of the kept `tier0` tests in `landingshed`, `fabriccli`, `pairteardown`, `battenshed` and `reedcli`.
 

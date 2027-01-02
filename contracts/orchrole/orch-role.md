@@ -279,6 +279,19 @@ Every status report on a run gives its attach command, for the operator to type 
 To the operator, a fabric checkout is one worktree: say "worktree", never "pair".
 Talk to the operator in the language they write; every file, board entry, review file and agent message is in English.
 
+## Setting up a language
+
+A new hub lists no language, and lands tasks untested.
+When the operator asks you to set up a language or its tests:
+
+- `lym config preset <language>`, run from the prime, writes a language's usual setup;
+  its `--help` names the languages that have a preset.
+- The language pages are in LoomYard's repository, not in this hub's:
+  <https://github.com/Knatte18/loomyard/tree/main/docs/languages>.
+  Read `README.md` there and the language's `<language>-hub.md`.
+- Set a language with no preset key by key, as its page says.
+- A preset cannot know everything, such as a module's folder, so check what it wrote against the page.
+
 ## The board
 
 The `ly:board` skill holds the mechanics of the board,

@@ -5,6 +5,27 @@ and tests only the classes it touches,
 and only the landing gates run the whole solution.
 Project names below are examples, so use the hub's own.
 
+## The smallest setup
+
+A build step and one tier make the gates build and test a solution.
+Run this from the hub's prime, with your solution's file for `App.sln`:
+
+```
+lym config gate --layer default \
+  --set 'languages.dotnet.build={command: "dotnet build App.sln", timeout_min: 30}' \
+  --set 'tiers.tier0={command: "dotnet test {targets} --no-build {filter} {args}", all_targets: App.sln, counter: vstest, shared_build: true, timeout_min: 30}'
+```
+
+This is for a hub with no other language; for one that has another,
+see [a hub of several languages](README.md#setting-up-a-hub-of-several-languages).
+These add the C# review lenses, the C# skills and the [refusal of a raw `dotnet test`](#refusing-raw-test-runs):
+
+```
+lym config lenses --layer default --set lens_set=csharp
+lym config language --layer default --set 'skills=[scribe:csharp-code, scribe:csharp-testing]'
+lym config gate --layer default --set 'refuse_raw=[dotnet test]'
+```
+
 ## The dotnet scoper
 
 A computed, `--base` or `--card` scope of a tier of the `dotnet` row
@@ -342,6 +363,36 @@ a pattern ending in a slash matches every file below that directory.
 It loads and restores each project and adds a build, on this machine even when the tiers run on the farm,
 so time it on a large solution before you turn it on.
 
+## Analyzers
+
+Many rules of the [.NET analyzers](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/overview),
+which are in the SDK, are off or only suggestions by default.
+Widening them is the repository owner's choice.
+
+`Directory.Build.props` widens the set:
+
+```xml
+<PropertyGroup>
+  <AnalysisMode>Recommended</AnalysisMode>
+</PropertyGroup>
+```
+
+`.editorconfig` makes single rules warnings:
+
+```ini
+[*.cs]
+dotnet_diagnostic.CA2016.severity = warning
+dotnet_diagnostic.CA2012.severity = warning
+dotnet_diagnostic.CA1849.severity = warning
+```
+
+- CA2016 finds a `CancellationToken` that is not passed on, CA2012 a `ValueTask` used wrongly,
+  and CA1849 a blocking call in an async method.
+- A warning fails no build.
+  Add `-warnaserror` to the command of [the build step](#the-build-step) to make warnings fail it.
+- A widened set on old code gives many warnings at once, so fix those before you add `-warnaserror`.
+- Projects targeting .NET Standard or .NET Framework need `<EnableNETAnalyzers>true</EnableNETAnalyzers>`.
+
 ## A complexity limit in the build
 
 .NET's limit on a method's cyclomatic complexity, rule
@@ -381,6 +432,15 @@ The `Directory.Build.props` beside it, created when there is none, hands it to t
   build with `--no-incremental` (add `-p:TreatWarningsAsErrors=false` when warnings are errors),
   and take the highest complexity the warnings name.
   Without a threshold of your own the limit is 25.
+
+## Mutation testing with Stryker.NET
+
+[Stryker.NET](https://stryker-mutator.io/docs/stryker-net/getting-started/) shows weak tests:
+it changes the code and reports each change that no test fails on.
+Run it by hand, outside the gates, on code where a missed fault is costly.
+Install it with `dotnet new tool-manifest` and `dotnet tool install dotnet-stryker`,
+then run `dotnet stryker --since:main --break-at 60 --skip-version-check` in the test project's folder,
+which tests only what changed since `main` and exits 1 under a score of 60.
 
 ## Gate keys
 
