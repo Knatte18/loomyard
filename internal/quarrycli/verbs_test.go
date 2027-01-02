@@ -355,6 +355,8 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 		hard bool
 		// scratch makes .scratch a link to a directory outside the fixture.
 		scratch bool
+		// scratchFiles are files under the .scratch link, keyed by path from the link.
+		scratchFiles map[string]string
 		// dir is the directory the command runs in, from the fixture's root.
 		dir  string
 		args []string
@@ -429,6 +431,44 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 				"sub/a.go":            "package sub\n\nfunc Bar() {}\n",
 				".scratch/dropped.go": "// Foo does.\nfunc Foo() {}\n",
 			},
+		},
+		{
+			name:         "SpanFromScratchLink",
+			scratch:      true,
+			scratchFiles: map[string]string{"held.go": twoFuncs},
+			args:         []string{"move", ".scratch/held.go:3-4", "sub/c.go"},
+			wantFiles: map[string]string{
+				".scratch/held.go": "package sub\n\nfunc Bar() {}\n",
+				"sub/c.go":         "package sub\n\nfunc Baz() {}\n\n// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name:         "SpanWithinFileUnderScratchLink",
+			scratch:      true,
+			scratchFiles: map[string]string{"held.go": twoFuncs},
+			args:         []string{"move", ".scratch/held.go:3-4", ".scratch/held.go"},
+			wantFiles: map[string]string{
+				".scratch/held.go": "package sub\n\nfunc Bar() {}\n\n// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name:         "GlyphBelowScratchLink",
+			files:        map[string]string{".gitignore": ".scratch/\n"},
+			scratch:      true,
+			scratchFiles: map[string]string{"trial/held.go": twoFuncs},
+			args:         []string{"move", ".scratch/trial#Foo", "sub/c.go"},
+			wantFiles: map[string]string{
+				".scratch/trial/held.go": "package sub\n\nfunc Bar() {}\n",
+				"sub/c.go":               "package sub\n\nfunc Baz() {}\n\n// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name:         "GlyphDirectlyInScratchLinkRefused",
+			scratch:      true,
+			scratchFiles: map[string]string{"held.go": twoFuncs},
+			args:         []string{"move", ".scratch#Foo", "sub/c.go"},
+			wantFiles:    map[string]string{".scratch/held.go": twoFuncs, "sub/c.go": oneFunc},
+			wantExit:     1,
 		},
 		{
 			name: "SpanToLinkOfItsOwnFile",
@@ -651,7 +691,17 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			maps.Copy(files, tt.files)
 			root := writeFixtureRepo(t, files)
 			if tt.scratch {
-				if err := os.Symlink(t.TempDir(), filepath.Join(root, ".scratch")); err != nil {
+				target := t.TempDir()
+				for rel, content := range tt.scratchFiles {
+					path := filepath.Join(target, rel)
+					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+						t.Fatalf("MkdirAll for %q failed: %v", rel, err)
+					}
+					if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+						t.Fatalf("WriteFile(%q) failed: %v", rel, err)
+					}
+				}
+				if err := os.Symlink(target, filepath.Join(root, ".scratch")); err != nil {
 					t.Fatalf("linking .scratch failed: %v", err)
 				}
 			}

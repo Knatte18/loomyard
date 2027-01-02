@@ -1990,7 +1990,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym quarry move` moves a declaration, named by glyph,
   or a `path:start-end` line span to another file or within one, byte for byte,
   so an agent whose shell edits are refused never retypes a block to move it.
-  The destination may lie under the worktree's `.scratch` link, which takes a block out of the code.
+  Either end may lie under the worktree's `.scratch` link, which takes a block out of the code and brings it back.
   `lym quarry reencode` converts one file of the worktree to UTF-8 from the encoding its `--from` names,
   so an agent whose edit tools refuse the file never writes it again from what it read.
   It refuses a file whose bytes the result does not encode back to, one that holds UTF-8 already,
