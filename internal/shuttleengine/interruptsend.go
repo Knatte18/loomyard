@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode"
 )
 
 // Interrupt stops run's in-progress turn without killing its pane or session.
@@ -205,14 +204,4 @@ func sendVerified(sc sendContext, text string) error {
 		return nil
 	}
 	return pasteVerified(sc, text)
-}
-
-// normalizePaneText lowercases s and strips whitespace for canonical matching.
-func normalizePaneText(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return -1
-		}
-		return unicode.ToLower(r)
-	}, s)
 }
