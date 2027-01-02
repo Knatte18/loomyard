@@ -23,7 +23,7 @@ const (
 // landingHold is one read of what holds a run's landing.
 // The zero value is a landing nothing holds.
 type landingHold struct {
-	// actions are the handles of the actions that hold the landing.
+	// actions name the actions that hold the landing, each by handle and slug.
 	actions []string
 	// unread is the error of a failed read, which holds the landing too.
 	unread error
@@ -44,7 +44,7 @@ func (h landingHold) stands() bool {
 	return h.unread != nil || len(h.actions) > 0
 }
 
-// holder names what holds the landing, as in "action A3";
+// holder names what holds the landing, as in "action A3 deploy-release";
 // it is empty when nothing does.
 func (h landingHold) holder() string {
 	switch {
@@ -112,7 +112,7 @@ func (w *holdWait) end() {
 }
 
 // waitForHold waits, with no parent lock held, until nothing holds the run's landing.
-// The run's board status shows the handles of the actions that hold it meanwhile.
+// The run's board status names the actions that hold it meanwhile.
 // A failed read of the holds holds the landing too, and is tried again.
 // A run with nothing left to land waits for nothing.
 // An entry the run already has in the landing queue is kept out of every batch while the run waits.

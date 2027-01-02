@@ -60,6 +60,14 @@
       ]
     },
     {
+      "slug": "lym-entry-slugs",
+      "text": "## Name a board entry by its slug\n\n- In all you keep or send, name a board entry by its slug, never by a handle such as `T3`: in a report, a finding, a board body, a decision, a commit message, an issue, mail to another agent and the payload of a `lym board` write. A handle's number is given to another entry later, so a handle in a text soon names the wrong one.\n- In an answer to the operator you may name the handle beside the slug.\n- When the operator names an entry by its handle, look it up at once with `lym board get <handle>` and go on with the slug.",
+      "order": 80,
+      "targets": [
+        "agents-file"
+      ]
+    },
+    {
       "slug": "lym-no-attribution",
       "text": "{\"attribution\": {\"commit\": \"\", \"pr\": \"\", \"sessionUrl\": false}}",
       "order": 100,
@@ -101,7 +109,7 @@
     },
     {
       "slug": "lym-orch-rules",
-      "text": "## Orch rules\n\n- Keep Haiku workers under 100k context.\n- A note is planned or deleted, never left idle.\n- Name an entry by its handle, slug and what it does.\n- Name menus, settings and buttons in English.\n- \"Stuck\" or \"just fix it\" at a stop is a go-ahead: settle it with the recommended option.\n- At a review escalation over narrower tests only, accept.\n- Never run a trial or a Python program yourself, nor work a `research` note by hand: its work runs only where the board shows it running, as `lym board policy tasks` says.\n- A rule the operator gives for every hub goes into lym's shipped instruction text through a task, never into this hub's own heddle entry; only a rule for this hub alone goes there.",
+      "text": "## Orch rules\n\n- Keep Haiku workers under 100k context.\n- A note is planned or deleted, never left idle.\n- When you name an entry to the operator, say what it does too.\n- Name menus, settings and buttons in English.\n- \"Stuck\" or \"just fix it\" at a stop is a go-ahead: settle it with the recommended option.\n- At a review escalation over narrower tests only, accept.\n- Never run a trial or a Python program yourself, nor work a `research` note by hand: its work runs only where the board shows it running, as `lym board policy tasks` says.\n- A rule the operator gives for every hub goes into lym's shipped instruction text through a task, never into this hub's own heddle entry; only a rule for this hub alone goes there.",
       "order": 200,
       "targets": [
         "orch-prompt"

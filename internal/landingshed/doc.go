@@ -57,7 +57,7 @@
 //
 // An action of the board can hold a run's landing until it is done.
 // A held run waits in Finalize with no parent lock held, before it merges the parent and joins the landing queue.
-// Its board status shows the handles of the actions, and its wait record names what holds it.
+// Its board status shows the handle and slug of each action, and its wait record names what holds it.
 // A hold that appears later, up to the move of the parent or the merge of the pull request on GitHub,
 // takes the run's queue entry out, frees the lock and sends the run back to the wait.
 // A batch leaves a held run out, and the batch wait waits for no held run.

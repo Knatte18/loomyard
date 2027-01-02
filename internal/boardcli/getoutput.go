@@ -57,7 +57,7 @@ func movedHandleNotice(selector any, task boardengine.Task) string {
 	if !isHandle || strings.EqualFold(string(handle), task.Handle) {
 		return ""
 	}
-	return fmt.Sprintf("the entry %s named is now %s, slug %s: use the new handle or the slug", handle, task.Handle, task.Slug)
+	return fmt.Sprintf("the entry %s named is now %s, slug %s: name it by the slug", handle, task.Handle, task.Slug)
 }
 
 // projectMember is one member of a project as `get` prints it.

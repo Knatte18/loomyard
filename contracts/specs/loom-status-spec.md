@@ -200,7 +200,7 @@ Its elapsed is measured from the start of the current pause.
 A parent lock wait renders `<producer>: waiting for the parent lock on <branch> held by <slug> <elapsed>`.
 Its elapsed is measured from the record's start.
 A held landing renders `<producer>: the landing is held by <holder> <elapsed>`,
-where `<holder>` is `action <handle>`, `actions <handle>, <handle>` or `an unreadable board`.
+where `<holder>` is `action <handle> <slug>`, `actions <handle> <slug>, <handle> <slug>` or `an unreadable board`.
 Its elapsed is measured from the record's start too.
 A push lock wait renders `<producer>: waiting for the push lock <elapsed>`.
 Its elapsed is measured from the push's first attempt, which already waited for the lock.

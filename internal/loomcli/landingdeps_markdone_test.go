@@ -71,10 +71,10 @@ func TestLandingDeps_MarkTaskDone(t *testing.T) {
 				}
 			}
 
-			if got, err := deps.Hold.Actions(); err != nil || !slices.Equal(got, []string{"A1"}) {
-				t.Errorf("Hold.Actions() = %v, %v; want the handle of the open action alone", got, err)
+			if got, err := deps.Hold.Actions(); err != nil || !slices.Equal(got, []string{"A1 deploy"}) {
+				t.Errorf("Hold.Actions() = %v, %v; want the handle and slug of the open action alone", got, err)
 			}
-			for _, shown := range []struct{ detail, want string }{{"A1", "landing · Finalize · A1"}, {"", "landing · Finalize"}} {
+			for _, shown := range []struct{ detail, want string }{{"A1 deploy", "landing · Finalize · A1 deploy"}, {"", "landing · Finalize"}} {
 				if err := deps.Hold.ShowStatus(shown.detail); err != nil {
 					t.Fatalf("Hold.ShowStatus(%q) error = %v; want nil", shown.detail, err)
 				}

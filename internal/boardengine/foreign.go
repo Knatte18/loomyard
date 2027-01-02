@@ -58,24 +58,29 @@ type ForeignRecord struct {
 	Entries map[string]ForeignEntry
 }
 
-// Shown returns how the board files and the listings name the dependency ref,
+// Shown returns how the board files name the dependency ref,
 // with the slug replaced by the entry's handle at the last read that found it, such as `ten:T3`.
 // An entry no read has found yet is named by its slug.
 // A gone entry is marked gone, and one whose hub's board did not read at the last try is marked unread.
 func (r ForeignRecord) Shown(ref string) string {
 	hub, slug, _ := ParseForeignRef(ref)
-	entry := r.Entries[ref]
-	if entry.Handle != "" {
-		slug = entry.Handle
+	if handle := r.Entries[ref].Handle; handle != "" {
+		slug = handle
 	}
-	shown := hub + ForeignRefSeparator + slug
+	return hub + ForeignRefSeparator + slug + r.mark(ref)
+}
+
+// mark returns the words that follow the name of the dependency ref:
+// that its entry is gone, that its hub's board did not read at the last try, or nothing.
+func (r ForeignRecord) mark(ref string) string {
+	entry := r.Entries[ref]
 	switch {
 	case entry.State == ForeignGone:
-		return shown + " (gone)"
+		return " (gone)"
 	case entry.Unread != "" || entry.State == "":
-		return shown + " (unread)"
+		return " (unread)"
 	}
-	return shown
+	return ""
 }
 
 // ForeignBoard is one read of another hub's board: its entries, or why the read failed.

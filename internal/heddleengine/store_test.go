@@ -206,6 +206,7 @@ func TestStore(t *testing.T) {
 			{"lym-quotes", "agents-file", "## Quote word for word", false},
 			{"lym-build-places", "agents-file", "## Build nothing under `.scratch`, `.lym` or `_lym`", false},
 			{"lym-private-names", "agents-file", "## ", true},
+			{"lym-entry-slugs", "agents-file", "## ", true},
 			{"lym-no-attribution", "claude-settings", "", false},
 			{"lym-plugins", "claude-settings", "", false},
 			{"lym-tool-deny", "claude-settings", "", false},

@@ -529,7 +529,7 @@ type Deps struct {
 
 // HoldDeps carries the told seams through which Finalize reads and shows what holds the run's landing.
 type HoldDeps struct {
-	// Actions reads the handles of the board's actions that hold the run's landing, none when nothing does.
+	// Actions names the board's actions that hold the run's landing, each by handle and slug, none when nothing does.
 	// An error holds the landing too, since a hold may stand behind it.
 	// Nil reads as none.
 	Actions func() ([]string, error)

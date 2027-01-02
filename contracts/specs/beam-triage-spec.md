@@ -18,6 +18,10 @@ Never take a note the line does not list.
   holds a reason in `triage_skip`, or is titled `Decision for <slug>:`.
 - Leave out a note whose `goal_need` is `can_wait`, and never bundle it into another note's task.
 - Leave out a setup step, a note whose body holds a `## Setup step` section: an orch takes it, and it never becomes a task.
+- Before you settle a `bug` note, check what the package doc, the spec and the help say of the behavior it reports.
+  Where one of them states that behavior as the rule, the note is a proposal to change the design and no bug:
+  leave it a note, in no group, also under an approved goal, and settle it as your section below says.
+  A text that names the behavior as a known fault or a limit does not state it as the rule, and such a note stays a bug.
 - Judge every other listed note of a project with an approved goal, which `lym board goal <slug>` shows, against that goal:
   - Where the goal is not reached without its work, make it a task, whatever its type.
     A note marked `needed` is such a note, also where every check is met:
@@ -104,6 +108,8 @@ Its prompt lists its notes and the board writes open to it, and the board refuse
   a note that needs another is reported `waits` and escalated to the orch, naming the profile.
 - A note it believes needs a Discussion, where the rule set or its writes give it no motif task,
   it escalates to the orch with its reason.
+- A `bug` note whose behavior a text states as the rule is reported `waits` and escalated to the orch,
+  with the line that states the rule and where it stands.
 - A `triage_skip` reason it sets opens with the opening its prompt names.
 
 ## The orch
@@ -125,6 +131,8 @@ Its prompt lists its notes and the board writes open to it, and the board refuse
   and report it to the operator.
 - A `feature` note is the `feature-note` row's: where it reads `operator`, the note goes into no group,
   and you propose it to the operator.
+- A `bug` note whose behavior a text states as the rule goes to the operator at every level, whatever a row reads:
+  give them the line that states the rule, and make a task of the note only on their yes.
 - A line the triage agent handed on ends with the tasks it made, the notes it removed, and its question or reason:
   settle the notes it left by these rules.
   It may ask you to release the agent's tasks still drafts in the same step; release them by the rules above.

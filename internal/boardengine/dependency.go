@@ -117,10 +117,16 @@ func endsUnlanded(entries []Task, entry Task) bool {
 	return entry.Kind == KindProject && !newDependencies(entries).met(entry.Slug)
 }
 
-// shownPending returns the dependencies of task that are not met, in depends_on order, each under its display name.
+// shownPending returns the dependencies of task that are not met, in depends_on order.
+// Each is named by its slug, another hub's entry by its depends_on value, such as `ten:standing-approval`.
+// A dependency that is gone, unread or removed before it landed is marked so.
 func (d Dependencies) shownPending(task Task) []string {
 	var shown []string
 	for _, dep := range d.Pending(task) {
+		if _, _, foreign := ParseForeignRef(dep); foreign {
+			shown = append(shown, dep+d.foreign.mark(dep))
+			continue
+		}
 		shown = append(shown, d.shown(dep))
 	}
 	return shown

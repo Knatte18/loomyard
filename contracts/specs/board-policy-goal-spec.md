@@ -202,7 +202,8 @@ The bugs and enhancements found on the way belong in the finished result, so the
 - A note's `goal_need` says `needed`, the goal is not reached without it, or `can_wait`:
   `lym board upsert '{"slug":"<slug>","goal_need":"can_wait"}'`.
 - With auto on, lym hands each note to triage within five minutes, whatever its type, and at once when nothing runs.
-- A note marked `needed` becomes a task as any other note does, a setup step excepted.
+- A note marked `needed` becomes a task as any other note does,
+  except a setup step and a note `lym beam triage-rules` says to leave a note.
 - A note marked `can_wait` stays a note unless the polish round takes it: triage leaves it out,
   and until the goal is reached the board takes a task made of it from the operator alone.
 - Where the mark is wrong, change it, with a `"why"`.

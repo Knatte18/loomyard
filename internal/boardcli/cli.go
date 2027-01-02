@@ -200,9 +200,8 @@ Fields:
 
 Examples:
   lym board promote '{"slug":"my-note"}'
-  lym board promote B4
-  lym board promote S3
-  lym board promote '{"handle":"B4","depends_on":["other-task"]}'` + slugLimitNote(),
+  lym board promote my-note
+  lym board promote '{"slug":"my-note","depends_on":["other-task"]}'` + slugLimitNote(),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -403,7 +402,7 @@ Output:
 
 Examples:
   lym board queue '{"slug":"my-task","to":"first"}'
-  lym board queue '{"handle":"T7","before":"T4"}'` + slugLimitNote(),
+  lym board queue '{"slug":"my-task","before":"other-task"}'` + slugLimitNote(),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -770,7 +769,7 @@ Fields:
 
 Examples:
   lym board remove '{"slug":"my-task"}'
-  lym board remove T4` + slugLimitNote(),
+  lym board remove my-task` + slugLimitNote(),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -903,7 +902,7 @@ beside "prime_owner", the machine that owns the hub's prime ("" when none is rec
 A task's "owner_machine" is its effective owner, its beam's or root's; only a beam project records one.
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
 then the compact one-line-per-task listing (handle, kind, priority, age, time since last revision, slug, title, labels,
-"project <slug>" for an entry under a project, the account, "after <names>" of unmet dependencies (ten:T3 is another hub's),
+"project <slug>" for an entry under a project, the account, "after <names>" of unmet dependencies (ten:fix is another hub's),
 "q<n>" for a released task's place in its release queue, "GOAL: <state>" for a goal project, [status], "script <name>" for an action) instead of JSON; errors stay JSON.
 A released task's "queue" is its 1-based place in its parent's release queue; "lym board queue" moves it.
 An entry's "pending" lists its dependencies not yet met, a note's included, and its "project" is the slug of its project, absent when it has none.

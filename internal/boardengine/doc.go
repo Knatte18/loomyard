@@ -48,10 +48,10 @@
 // Each machine refreshes only the waits of the entries it drives.
 // Machines that drive different entries therefore never overwrite each other's reads.
 // Such a dependency is met once the record holds the entry seen done, and an entry gone unseen done keeps the wait.
-// The board files and the listings name it by its hub's shortname and handle, such as `ten:T3`.
-// They name it by its slug only while no read has found the entry.
-// They mark it gone, or unread with the last handle seen while its hub's board does not read on this machine.
-// The unread mark is a cache under the board's `.lym`.
+// The board files name it as `ten:T3`, its hub's shortname and handle, or by its slug while no read has found it.
+// The listings, which agents read, name it by its slug alone.
+// Both mark it gone, or unread while its hub's board does not read on this machine.
+// The unread mark is a cache under the board's `.lym`, and the board files keep the last handle seen with it.
 //
 // Membership is the project key on a task or note and the order key on a project.
 // A write that sets or changes one is judged, and each refusal names the entry, the field and the slug at fault.

@@ -170,7 +170,7 @@ func laneText(t boardengine.BriefTask) string {
 
 // afterText returns the listing's after cell of t:
 // "after" and the names of its unmet dependencies, or "" when it waits on none.
-// An entry of another hub is named by its hub's shortname and handle, such as `ten:T3`.
+// An entry of another hub is named by its hub's shortname and slug, such as `ten:standing-approval`.
 func afterText(t boardengine.BriefTask) string {
 	if len(t.After) == 0 {
 		return ""

@@ -128,7 +128,7 @@ func TestForeignWaitsOnTheBoard(t *testing.T) {
 	if _, err := b.SetDeps("waiter", []string{"ten:standing-approval"}); err != nil {
 		t.Fatalf("SetDeps(ten:standing-approval): %v", err)
 	}
-	assertWaiter(t, b, []string{"ten:standing-approval"}, []string{"ten:T3"}, "A")
+	assertWaiter(t, b, []string{"ten:standing-approval"}, []string{"ten:standing-approval"}, "A")
 
 	refresh := func() {
 		t.Helper()
@@ -138,7 +138,7 @@ func TestForeignWaitsOnTheBoard(t *testing.T) {
 	}
 	otherHubErr = errors.New("board.json does not parse")
 	refresh()
-	assertWaiter(t, b, []string{"ten:standing-approval"}, []string{"ten:T3 (unread)"}, "A")
+	assertWaiter(t, b, []string{"ten:standing-approval"}, []string{"ten:standing-approval (unread)"}, "A")
 
 	// A directory takes the overview's place, so the overview cannot be written.
 	overview := filepath.Join(boardPath, "Home.md")
@@ -155,7 +155,7 @@ func TestForeignWaitsOnTheBoard(t *testing.T) {
 	if _, err := b.RefreshForeignWaits(read, namesNone); err != nil {
 		t.Errorf("RefreshForeignWaits naming no wait = %v; want nil", err)
 	}
-	assertWaiter(t, b, []string{"ten:standing-approval"}, []string{"ten:T3 (unread)"}, "A")
+	assertWaiter(t, b, []string{"ten:standing-approval"}, []string{"ten:standing-approval (unread)"}, "A")
 	if _, err := b.RefreshForeignWaits(read, boardengine.ForeignRefs); err == nil {
 		t.Error("RefreshForeignWaits over an unwritable overview = nil; want the render's error")
 	}

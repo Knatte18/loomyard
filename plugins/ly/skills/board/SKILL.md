@@ -35,9 +35,8 @@ An entry keeps its handle until a promote or a change of its type gives it a new
 `get` still finds it by the old one until that handle is given out again.
 A new entry takes the lowest number that has been free for a day, so an old handle can name another entry:
 check the title before you act on a handle from an earlier day.
-`get`, `promote`, `set-status`, `set-deps`, `rename`, `remove` and `queue` take a `handle` in place of the `slug`,
-and `get`, `promote` and `remove` also take either one bare as the whole argument.
-`upsert`, and `merge`'s `upsert` and `remove_slugs`, name an entry by slug.
+`lym board get T4` gives the slug of an entry the operator named by its handle; every other call names the entry by that slug.
+`get`, `promote` and `remove` take a slug bare as the whole argument.
 
 Every entry carries `labels`: a note exactly one type label, a task or project one or more, and any other labels.
 Run `lym board labels` before you choose them.
@@ -54,7 +53,7 @@ Find and read entries:
 ```
 lym board list --text
 lym board find --text retry backoff
-lym board get T4
+lym board get my-note
 ```
 
 Create an entry, or change the fields the payload names:
@@ -73,7 +72,7 @@ lym board upsert '{"slug":"my-note"}' --body-file body.md
 Make a note a task, set what it waits on, and release it:
 
 ```
-lym board promote B2
+lym board promote my-note
 lym board set-deps '{"slug":"my-note","depends_on":["other-task"]}'
 lym board set-status '{"slug":"my-note","status":null}'
 ```

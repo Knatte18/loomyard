@@ -320,7 +320,7 @@ func (s *Store) notFoundError(selector any) error {
 		return fmt.Errorf("%w: %v: that handle's entry is now %q; way forward: name it by that slug",
 			ErrTaskNotFound, selector, moved.Slug)
 	}
-	return fmt.Errorf("%w: %v: that entry's handle is now %s; way forward: name it by that handle or its slug %q",
+	return fmt.Errorf("%w: %v: that entry's handle is now %s; way forward: name it by its slug %q",
 		ErrTaskNotFound, selector, moved.Handle, moved.Slug)
 }
 

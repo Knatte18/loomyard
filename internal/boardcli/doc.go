@@ -110,7 +110,7 @@
 // `release-offers` prints, and writes nothing, the draft releases the worktree's autonomy module offers the orch.
 //
 // `list --text` shows, on each row of an entry that waits on an unmet dependency, `after` and the names it waits on:
-// a slug of this board, or another hub's entry as its shortname and handle, such as `ten:T3`.
+// a slug of this board, or another hub's entry as its hub's shortname and slug, such as `ten:standing-approval`.
 // It shows the entry's project after the labels, as `project <slug>`, then its lane as `lane <lane>`,
 // then the account a running task runs on, as `account <letter> [<number>]`.
 // The number comes from the task's worktree row on this machine, and the letter is the hub's letter for that number now.

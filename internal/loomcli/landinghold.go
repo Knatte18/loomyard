@@ -4,8 +4,8 @@
 package loomcli
 
 import (
-	"cmp"
 	"fmt"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -17,7 +17,7 @@ import (
 
 // landingHoldDeps builds the hold seams of the run of the worktree l.
 // Every call reads or writes the hub's local board anew.
-// An action with no handle is named by its slug.
+// An action is named by its handle and slug, and by its slug alone when it has no handle.
 func landingHoldDeps(l *lymcwd.Location) landingshed.HoldDeps {
 	slug := seedSlug(l.WorktreeName)
 	boardDir := fabriclayout.BoardDir(l.HubPath)
@@ -31,11 +31,11 @@ func landingHoldDeps(l *lymcwd.Location) landingshed.HoldDeps {
 			if len(tasks) == 0 {
 				return nil, fmt.Errorf("the board at %s holds no entry, so it cannot tell what holds the landing", boardDir)
 			}
-			var handles []string
+			var names []string
 			for _, action := range boardengine.HoldingActions(tasks, slug) {
-				handles = append(handles, cmp.Or(action.Handle, action.Slug))
+				names = append(names, strings.TrimSpace(action.Handle+" "+action.Slug))
 			}
-			return handles, nil
+			return names, nil
 		},
 		ShowStatus: func(detail string) error {
 			board, err := boardengine.OpenHub(l.HubPath)
