@@ -206,6 +206,8 @@
 // Once every session is down it ends the processes that serve the whole hub:
 // the Slack relay, the detached pushers, the creel daemon and last the gate farm's listener.
 // Each comes back with the next start or the next verb that needs it, and a push cut off stays owed.
+// Bound: the script of a running action is left running, since one cut short leaves its work half done.
+// The report names the action as a failed step, and `lym action stop <slug>` ends it.
 // Bound: a gate call run outside the hub's sessions is not ended.
 // Neither is a detached gate runner started from the prime or a plain worktree of the hub's repository.
 // Such a runner has no pair to be registered under;

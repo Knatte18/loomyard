@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/actioncli"
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -86,15 +87,16 @@ type hubStopSteps struct {
 	beamDown    func(location *lymcwd.Location) (orchcli.BeamDownReport, error)
 	reap        func() (tenderengine.ReapReport, error)
 	lift        func(ref tenderengine.EntryRef) (tenderengine.ResumeReport, error)
-	// services are the processes that serve the whole hub, in the order they are ended.
+	// services are the processes that serve the whole hub, in the order the stop ends or reports them.
 	services []hubService
 }
 
-// hubService is a kind of process that serves the whole hub, and how the hub stop ends it.
+// hubService is a kind of process that the hub stop ends or reports once every session is down.
 type hubService struct {
 	// name is what a failed end names the process by, such as "the Slack relay".
 	name string
 	// end ends the processes and returns them, none when none runs.
+	// Its error also names a process it leaves running on purpose.
 	end func() ([]runproc.Ended, error)
 }
 
@@ -231,6 +233,7 @@ func hubStopStepsFor(ctx context.Context, prime *lymcwd.Location, requester stri
 }
 
 // hubServicesOf returns the processes that serve the whole hub of prime, in the order the hub stop ends them.
+// The last entry ends nothing: its error names the actions that still run.
 func hubServicesOf(prime *lymcwd.Location) []hubService {
 	return []hubService{
 		{"the Slack relay", func() ([]runproc.Ended, error) { return stopRelayAndAwaitLock(prime.HubPath) }},
@@ -240,7 +243,22 @@ func hubServicesOf(prime *lymcwd.Location) []hubService {
 		// The events the daemon records start the board's pusher, so the pushers are ended again after it.
 		{"the pushers started meanwhile", func() ([]runproc.Ended, error) { return endPushersAndAwaitLocks(prime.HubPath) }},
 		{"the gate farm's listener", func() ([]runproc.Ended, error) { return gatecli.StopFarmListener(prime, farmIdleWait) }},
+		{"the scripts of running actions", func() ([]runproc.Ended, error) { return nil, reportRunningActions(prime) }},
 	}
+}
+
+// reportRunningActions returns an error that names each action of the hub of prime that still runs, nil when none does.
+// It ends none of them.
+func reportRunningActions(prime *lymcwd.Location) error {
+	slugs, err := actioncli.RunningActions(prime)
+	if err != nil {
+		return err
+	}
+	var running []error
+	for _, slug := range slugs {
+		running = append(running, fmt.Errorf("the action %s still runs and is left running, since a script cut short leaves its work half done; way forward: let it end, or end it with `lym action stop %s`", slug, slug))
+	}
+	return errors.Join(running...)
 }
 
 // stopRelayAndAwaitLock ends the relay of the hub at hub and returns what it ended, once the relay's lock is free.
@@ -290,6 +308,7 @@ func hubStopWorktrees(prime *lymcwd.Location) (beams, tasks []*lymcwd.Location, 
 // It takes down the prime's and each beam's orch and dobby, and downs the beams' reed sessions.
 // It then ends the run processes no run owns, lifts the pause entry it owns, and downs the prime's reed session.
 // It ends the processes that serve the whole hub last.
+// The script of a running action is left running and named as a failed step.
 // Another's hub entry that stood before it covers the stop and stays.
 // It goes on past an unconfirmed pause, naming what withheld it, and past every failed step, naming each.
 func runHubStop(prime *lymcwd.Location, steps hubStopSteps) hubStopReport {

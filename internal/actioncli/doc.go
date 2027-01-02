@@ -6,4 +6,5 @@
 //
 // DobbyActions gives what starts, settles and reports the hub's actions.
 // Neither the end nor the memory cap of the dobby that started a run takes its script.
+// RunningActions names the actions whose runners live.
 package actioncli

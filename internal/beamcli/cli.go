@@ -523,18 +523,19 @@ It prints what it stopped.
 
 With --all it takes down the hub, whoever owns each worktree, and writes no
 tracked record.
-It re-starts itself detached in the prime, printing that pid, so ending
-the calling session does not cut it. It shows what it waits for on the hub's
+It re-starts itself detached in the prime, printing that pid, so it
+outlives the calling session. It shows what it waits for on the hub's
 terminals. While a stop runs, a second one only says so, and no orch or dobby starts.
-The detached process pauses the hub and waits for hibernate's confirmation that every
-session is idle, no network call is in flight and no land lock is held; past
-hibernate's wait it goes on and names what was still busy. It then downs each task
-pair's processes and reed session as "lym reed down" does, takes down the prime's and
-each beam's orch and dobby, downs the beams' reed sessions, ends the run processes no
-run owns as "lym tender reap" does, lifts its own pause entry, one a killed stop
-left included, and downs the prime's reed session. Last it ends what serves the whole
+It pauses the hub and waits, as hibernate does, until every session is idle, no
+network call is in flight and no land lock is held; past that wait it goes on and
+names what was busy. It then downs each task pair's processes and reed session, takes
+down the prime's and each beam's orch and dobby, downs the beams' reed sessions, ends
+the run processes no run owns, lifts its own pause entry, one a killed stop left
+included, and downs the prime's reed session. Last it ends what serves the whole
 hub: the Slack relay, the pushers, the creel daemon and, once no gate uses it, the
 farm listener. Another caller's hub pause, and a Bolt hold, stay.
+A running action's script is left running and named as a failed step;
+"lym action stop <slug>" ends it.
 Its report goes to lym's log. "lym beam start --all" or "lym s" brings the hub back.
 
 Example:

@@ -1,4 +1,5 @@
 // hubstop_integration_linux_test.go drives the hub stop over real processes that serve the whole hub.
+// The runner of an action is left running and named.
 // A second stop during a running one starts nothing.
 
 package beamcli
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
@@ -39,7 +42,7 @@ import (
 	"github.com/Knatte18/lymnet/farmlisten"
 )
 
-func TestHubStop_EndsEveryProcessThatServesTheHub(t *testing.T) {
+func TestHubStop_EndsEveryProcessThatServesTheHubAndNamesARunningAction(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -72,21 +75,7 @@ func TestHubStop_EndsEveryProcessThatServesTheHub(t *testing.T) {
 	}
 	for _, service := range services {
 		cmd := service.cmd
-		cmd.Dir = h.PrimeWorktree()
-		cmd.Env = append(cmd.Environ(), standalonestate.StateHomeEnv+"="+t.TempDir())
-		proc.Detach(cmd)
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start %s: %v", service.name, err)
-		}
-		exited := make(chan struct{})
-		go func() {
-			_ = cmd.Wait()
-			close(exited)
-		}()
-		t.Cleanup(func() {
-			_ = cmd.Process.Kill()
-			<-exited
-		})
+		startHubProcess(t, service.name, h.PrimeWorktree(), cmd)
 		if service.role != "" {
 			record := runproc.ChildRecord(cmd.Process.Pid, service.role, append([]string{lym}, service.argv...))
 			if err := runproc.Register(fabriclayout.RunProcDir(h.Path), runproc.HubOwner, record); err != nil {
@@ -98,6 +87,27 @@ func TestHubStop_EndsEveryProcessThatServesTheHub(t *testing.T) {
 			return err == nil && held
 		})
 	}
+
+	// The test holds the land lock, so the action's runner waits for it and needs no action on the board.
+	landLock := shedrun.LandLock(h.Location)
+	if err := os.MkdirAll(filepath.Dir(landLock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	held, free, err := lock.AcquireWriteLockWithin(landLock, lock.ProbeGrace)
+	if err != nil || !free {
+		t.Fatalf("take the land lock = %v, %v; want the lock", free, err)
+	}
+	// Registered before the runner starts, so the runner is killed before the lock comes free.
+	t.Cleanup(func() { _ = held.Release() })
+	runner := execkit.Command(lym, "action", "run", "ship", "r1")
+	// With no user bus to ask, the runner stays in the scope that caps the test run.
+	runner.Env = append(runner.Environ(), "DBUS_SESSION_BUS_ADDRESS=", "XDG_RUNTIME_DIR=")
+	startHubProcess(t, "an action's runner", h.PrimeWorktree(), runner)
+	runnerRegistered := func() bool {
+		registered, err := runproc.IsRegistered(fabriclayout.RunProcDir(h.Path), runproc.HubOwner, runproc.RoleActionRunner, runner.Process.Pid)
+		return err == nil && registered
+	}
+	pollkit.WaitFor(t, time.Minute, 50*time.Millisecond, "the action's runner to register itself", runnerRegistered)
 
 	running, acquired, err := acquireHubStopLock(h.Path)
 	if err != nil || !acquired {
@@ -125,14 +135,37 @@ func TestHubStop_EndsEveryProcessThatServesTheHub(t *testing.T) {
 
 	report := runHubStop(h.Location, steps)
 
-	if len(report.Failures) != 0 {
-		t.Errorf("runHubStop() failures = %q; want none", report.Failures)
+	if len(report.Failures) != 1 || !strings.Contains(report.Failures[0], "`lym action stop ship`") {
+		t.Errorf("runHubStop() failures = %q; want only the running action, with the command that ends it", report.Failures)
+	}
+	if !runnerRegistered() {
+		t.Error("the action's runner is gone after the stop; want it left running")
 	}
 	for _, service := range services {
 		if held, err := lock.Held(service.lockPath); err != nil || held {
-			t.Errorf("Held() of the lock of %s after the stop = %v, %v; want the process ended", service.name, held, err)
+			t.Errorf("Held() of the lock of %s after the stop = %v, %v; want false", service.name, held, err)
 		}
 	}
+}
+
+// startHubProcess starts cmd detached in dir with a state home of its own, and ends it with the test.
+func startHubProcess(t *testing.T, name, dir string, cmd *exec.Cmd) {
+	t.Helper()
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), standalonestate.StateHomeEnv+"="+t.TempDir())
+	proc.Detach(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start %s: %v", name, err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	})
 }
 
 // lockHolder returns the command of a child of this test binary that holds the lock at path until it is ended.

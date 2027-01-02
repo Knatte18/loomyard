@@ -1,4 +1,5 @@
 // launch.go starts the detached runner of a run and moves a running one into a scope of its own.
+// It also lists the actions whose runners live.
 
 package actioncli
 
@@ -11,9 +12,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/actionengine"
 	"github.com/Knatte18/loomyard/internal/battencli"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
@@ -42,7 +45,7 @@ func launchRunner(prime *lymcwd.Location, slug, runID string) error {
 	}
 	defer log.Close()
 
-	command := exec.Command(lym, groupName, runnerVerb, slug, runID)
+	command := exec.Command(lym, runnerArgs(slug, runID)...)
 	command.Dir = prime.AnchorPath()
 	command.Env = battencli.CommandEnv(os.Environ())
 	command.Stdout, command.Stderr = log, log
@@ -53,6 +56,32 @@ func launchRunner(prime *lymcwd.Location, slug, runID string) error {
 	proc.Reap(command)
 	logger.Info("actioncli: started an action's runner", "exe", lym, "action", slug, "run", runID, "dir", command.Dir, "pid", command.Process.Pid, "log", run.RunnerLog())
 	return nil
+}
+
+// runnerArgs returns the arguments a runner of the run runID of the action slug is started with.
+func runnerArgs(slug, runID string) []string {
+	return []string{groupName, runnerVerb, slug, runID}
+}
+
+// RunningActions returns the slug of each action with a live runner in the hub of prime.
+// A runner that still waits to start its script counts.
+func RunningActions(prime *lymcwd.Location) ([]string, error) {
+	records, err := runproc.List(fabriclayout.RunProcDir(prime.HubPath), runproc.HubOwner)
+	if err != nil {
+		return nil, err
+	}
+	var slugs []string
+	for _, record := range records {
+		if record.Role != runproc.RoleActionRunner {
+			continue
+		}
+		// The executable comes before the arguments.
+		if len(record.Argv) != 1+len(runnerArgs("", "")) {
+			return nil, fmt.Errorf("the record of the action runner %d names no action: %q", record.PID, record.Argv)
+		}
+		slugs = append(slugs, record.Argv[3])
+	}
+	return slugs, nil
 }
 
 // runOf returns the run runID of the action slug in the hub of prime.
