@@ -1,4 +1,4 @@
-// farmpeerlink_integration_linux_test.go checks, on one live farm, which gate runs reach it under the peer link.
+// farmpeerlink_integration_linux_test.go checks, on live farms, which gate runs reach a farm under the peer link.
 // Its cases vary the sender's linked peers, the hub's farm switch and the server's policy.
 // It also checks that an own-user runner, a built farm server in own-user mode, takes a sender's run.
 
@@ -59,6 +59,16 @@ type peerLink struct {
 	serverFlags []string
 }
 
+// newPeerLink returns a link over a new farm rig, with the fixture of its held runs written and no farm started.
+func newPeerLink(t *testing.T) *peerLink {
+	t.Helper()
+	// The farm's pool has one slot, so it serves one run at a time.
+	holdHeavyTree(t, gateTreeUnits)
+	link := &peerLink{rig: newFarmRig(t)}
+	link.writeHoldingFixture(t)
+	return link
+}
+
 // linkRunnerName is the machine name the sender's record gives the own-user runner.
 const linkRunnerName = "osl46"
 
@@ -89,21 +99,27 @@ func TestPeerLinkFlows(t *testing.T) {
 
 	t.Run("PeerLinkDecidesWhichRunsReachAFarm", func(t *testing.T) {
 		t.Parallel()
-		rig := newFarmRig(t)
-		link := &peerLink{rig: rig}
-		link.writeHoldingFixture(t)
+		link := newPeerLink(t)
 
 		// The call that needs no farm runs first, since a farm turned off would drain a live listener.
 		link.stayWithNoFarm(t)
 		link.startFarm(t)
 		link.reachFarmOfTheLinkedPeer(t)
 		link.stayWhenPeerIsAtItsCap(t)
+		link.stayWhenAnotherPeerIsLinked(t)
+		link.dropAnEarlierBuildsPairing(t)
+	})
+
+	// The server rereads its policy at most once a second, so the policy changes have a farm of their own.
+	t.Run("TheServersPolicyDecidesWhichRunsItsFarmTakes", func(t *testing.T) {
+		t.Parallel()
+		link := newPeerLink(t)
+
+		link.startFarm(t)
 		link.stayUnderOriginAndPeerRefusals(t)
 		link.stayWhileServingIsOff(t)
 		link.stayWithNoPolicy(t)
 		link.stayAfterEitherSideForgets(t)
-		link.stayWhenAnotherPeerIsLinked(t)
-		link.dropAnEarlierBuildsPairing(t)
 	})
 
 	t.Run("AnOwnUserRunnerTakesRunsOverThePeerLink", func(t *testing.T) {
@@ -225,11 +241,9 @@ func (l *peerLink) reaches(t *testing.T) {
 // stayWithNoFarm checks that a call stays here while the hub's farm switch is off, before any farm runs.
 func (l *peerLink) stayWithNoFarm(t *testing.T) {
 	t.Helper()
-	t.Run("TheHubsSwitchOffKeepsEveryRunHere", func(t *testing.T) {
-		l.approve(t, farmPeer(rigPeerName, peerLinkFarmSSH))
-		setGateKey(t, l.rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
-		l.stays(t, "gate.farm.enabled is false")
-	})
+	l.approve(t, farmPeer(rigPeerName, peerLinkFarmSSH))
+	setGateKey(t, l.rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
+	l.stays(t, "gate.farm.enabled is false")
 }
 
 // peerPolicy returns a policy with the given number of slots that accepts one peer for origin.

@@ -6,9 +6,9 @@ commit: 4efd326e5
 by: farm-new-cpu-gate-times, farm-32-threads-gate-times, farm-pair-watch-limit and septim-six-gates, darn writers on claude-opus-5-6
 status: open
 outcome: >-
-  open; two ways to shorten `internal/gatecli`'s farm flow test are left:
-  raising the package's limit of 12 heavy-process units,
-  and letting a test set the farm's policy reread below one second.
+  open; one way to shorten `internal/gatecli`'s farm flow test is left:
+  letting a test set the farm's policy reread below one second.
+  The package's limit of 12 heavy-process units has since been raised.
   That three whole gates fit at once and six do not is carried by [farm-disk-measure-decisions](farm-disk-measure-decisions.md);
   the rest is done.
 ```
