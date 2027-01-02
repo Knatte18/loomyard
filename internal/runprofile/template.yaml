@@ -5,7 +5,9 @@
 # a tapestry block sets the plan perch's keys under the arras module, the discussion perch's keys under the motif module and the other perches' keys under loom;
 # an arras block holds its profile's tapestry block but the motif module, since an arras run has no Discussion.
 # A task names a profile in its board entry's profile field, or takes its recipe's entry under defaults when it names none, a discussed task taking light instead when light holds a block for its recipe;
-# batten's Seed-Child writes the block of the recipe the task runs into the pair's local config, with the task's own run_settings layered on top.
+# batten's Seed-Child writes the block of the recipe the task runs into the pair's local config, with the task's own run_settings layered on top;
+# it refuses a profile that holds no block for that recipe, as speed holds none for tapestry and arras, and wide none for arras.
+# `lym board entry-types` says when to choose each profile.
 # Each perch's hard cap is its rounds plus one, so `lym loom circling continue` can grant one more round.
 # The Code-Review perch's rounds climb from speed to wide in a darn or sampler block, which sets no other review perch;
 # that perch keeps one round in every tapestry and arras block, where the plan perch gives solid more review than light.
@@ -13,11 +15,11 @@
 # a darn run's Code-Review perch is its only review,
 # so it judges the entry's work items, decisions and acceptance steps as well as the diff.
 # The darn block of speed sets a Sonnet writer, and those of light, solid and wide leave the writer to the hub's darn.writer.
-# The darn-only profiles: docs for documentation that writes no report;
-# research for studies, benches and spikes, whose Opus writer commits a report under docs/research;
-# groundwork for a study of whether something can and should be built, whose report becomes its board entry, a dossier, and lands no code, so no Code-Review round runs;
-# driver for trials, walks and test drives against a real hub, whose Sonnet writer commits a report of what it ran and recorded;
-# evaluation for the tasks lym files to evaluate a project's approved goal, which land no code, so no Code-Review round runs and a run whose branch changes a repository path halts.
+# The darn-only profiles: docs has a Sonnet writer and writes no report;
+# research has an Opus writer that commits a report under docs/research;
+# groundwork has an Opus writer whose report becomes its board entry, a dossier, and lands no code, so no Code-Review round runs;
+# driver has a Sonnet writer that commits a report of what it ran and recorded;
+# evaluation, which lym sets itself, lands no code, so no Code-Review round runs and a run whose branch changes a repository path halts.
 #
 # Seeded once when this file is absent; after that it is operator-owned.
 # The hub reconcile after a lym upgrade carries a template change into it only where it still holds lym's earlier value, kept in profiles.template-base beside it:
@@ -32,13 +34,6 @@ defaults:
   darn: light
   raddle: light
 speed:
-  tapestry:
-    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: ""}}
-    motif: {discussion: {max_bounces: 0, hard_max_bounces: 1}}
-    arras: {plan: {max_bounces: 0, hard_max_bounces: 1}}
-  arras:
-    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: ""}}
-    arras: {plan: {max_bounces: 0, hard_max_bounces: 1}}
   motif:
     motif: {discussion: {max_bounces: 0, hard_max_bounces: 1}}
   darn:
@@ -86,9 +81,6 @@ wide:
   tapestry:
     loom: {code: {max_bounces: 1, hard_max_bounces: 2}}
     motif: {discussion: {max_bounces: 3, hard_max_bounces: 4}}
-    arras: {plan: {max_bounces: 2, hard_max_bounces: 3}}
-  arras:
-    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}
     arras: {plan: {max_bounces: 2, hard_max_bounces: 3}}
   motif:
     motif: {discussion: {max_bounces: 3, hard_max_bounces: 4}}

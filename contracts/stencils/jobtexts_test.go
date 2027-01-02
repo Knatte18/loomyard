@@ -223,6 +223,12 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"not four darns", "crosses the <name> boundary"},
 	},
 	{
+		job:     "when a task or a part takes each run profile",
+		owner:   specs.BoardEntryTypesSpecName,
+		owns:    ownedBy(specs.BoardEntryTypesSpecName),
+		phrases: []string{"already reviewed the design", "trust or process boundary", "nothing left to find out"},
+	},
+	{
 		job:     "the causes of a review escalation",
 		owner:   specs.LoomRunCallsSpecName,
 		owns:    ownedBy(specs.LoomRunCallsSpecName),

@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
 )
@@ -89,6 +91,11 @@ func decideHubBaseFile(m configreg.Module, boardDir, primeBaseDir string, in hub
 			if mergedBytes, moved, reconcileErr = moveSettingsBlocks(mover, m.Name, mergedBytes); reconcileErr != nil {
 				break
 			}
+			if in.templateBasePresent {
+				if base, reconcileErr = dropDefaultedBlocksFromBase(base, []byte(m.Template()), mergedBytes); reconcileErr != nil {
+					break
+				}
+			}
 		}
 		var follow yamlengine.FollowReport
 		mergedBytes, follow, reconcileErr = yamlengine.FollowTemplate(base, []byte(m.Template()), mergedBytes, in.templateBasePresent && in.present)
@@ -160,6 +167,47 @@ func decideHubBaseFile(m configreg.Module, boardDir, primeBaseDir string, in hub
 		outcome.templateBase = wantBase
 	}
 	return outcome, nil
+}
+
+// dropDefaultedBlocksFromBase returns base without certain <profile>.<recipe> blocks,
+// so that a follow keeps such a block as the operator's own.
+// Dropped is a block that meets all of these:
+// file holds it as base does.
+// template does not hold it.
+// file's defaults entry still names it once file has followed template.
+// A default the file holds as base does is taken to follow template.
+// base comes back unchanged when no block is to be dropped, and when base or file does not decode to that shape.
+func dropDefaultedBlocksFromBase(base, template, file []byte) ([]byte, error) {
+	var fileTops, baseTops, templateTops map[string]any
+	if yaml.Unmarshal(file, &fileTops) != nil || yaml.Unmarshal(base, &baseTops) != nil {
+		return base, nil
+	}
+	if err := yaml.Unmarshal(template, &templateTops); err != nil {
+		return nil, fmt.Errorf("parse the template: %w", err)
+	}
+	defaults, _ := fileTops[runprofile.DefaultsEntry].(map[string]any)
+	baseDefaults, _ := baseTops[runprofile.DefaultsEntry].(map[string]any)
+	templateDefaults, _ := templateTops[runprofile.DefaultsEntry].(map[string]any)
+	dropped := false
+	for recipe, named := range defaults {
+		profile, _ := named.(string)
+		if baseProfileName, _ := baseDefaults[recipe].(string); profile == baseProfileName {
+			profile, _ = templateDefaults[recipe].(string)
+		}
+		baseProfile, _ := baseTops[profile].(map[string]any)
+		templateProfile, _ := templateTops[profile].(map[string]any)
+		baseBlock, inBase := baseProfile[recipe]
+		_, inTemplate := templateProfile[recipe]
+		fileProfile, _ := fileTops[profile].(map[string]any)
+		if inBase && !inTemplate && reflect.DeepEqual(fileProfile[recipe], baseBlock) {
+			delete(baseProfile, recipe)
+			dropped = true
+		}
+	}
+	if !dropped {
+		return base, nil
+	}
+	return yaml.Marshal(baseTops)
 }
 
 // moveSettingsBlocks moves the old keys of every second-level mapping of document, the file of the module named module.

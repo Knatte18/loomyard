@@ -147,22 +147,19 @@ func TestTemplateLadder(t *testing.T) {
 		profile                string
 		discussion, plan, code int
 		darnCode               int
-		solo                   []string
+		// absent names the planned recipes the profile holds no block for; their rounds are not read.
+		absent []string
 		// darnModule is the darn block's darn module, nil when the block holds none.
 		darnModule any
 	}{
-		{"speed", 0, 0, 1, 0, []string{"tapestry", "arras"}, map[string]any{"writer": "sonnet[medium]"}},
+		{"speed", 0, 0, 0, 0, []string{"tapestry", "arras"}, map[string]any{"writer": "sonnet[medium]"}},
 		{"light", 1, 1, 1, 1, nil, nil},
 		{"solid", 2, 2, 1, 2, nil, nil},
-		{"wide", 3, 2, 1, 3, nil, nil},
+		{"wide", 3, 2, 1, 3, []string{"arras"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {
 			t.Parallel()
-			tapestry, err := profiles.Settings(tt.profile, "tapestry")
-			if err != nil {
-				t.Fatal(err)
-			}
 			darn, err := profiles.Settings(tt.profile, "darn")
 			if err != nil {
 				t.Fatal(err)
@@ -171,16 +168,32 @@ func TestTemplateLadder(t *testing.T) {
 				t.Errorf("Settings(%s, darn) darn = %v; want %v", tt.profile, darn["darn"], tt.darnModule)
 			}
 			got := map[string]map[string]int{}
-			want := map[string]map[string]int{"discussion": perch(tt.discussion), "plan": perch(tt.plan), "code": perch(tt.code), "darn code": perch(tt.darnCode)}
-			for _, segment := range []string{"discussion", "plan", "code"} {
-				module := "loom"
-				switch segment {
-				case "plan":
-					module = "arras"
-				case "discussion":
-					module = "motif"
+			want := map[string]map[string]int{"darn code": perch(tt.darnCode)}
+			blockKeys := map[string]map[string]any{}
+			segmentModules := map[string]string{"discussion": "motif", "plan": "arras", "code": "loom"}
+			segmentRounds := map[string]int{"discussion": tt.discussion, "plan": tt.plan, "code": tt.code}
+			for recipe, segments := range map[string][]string{"tapestry": {"discussion", "plan", "code"}, "arras": {"plan", "code"}} {
+				block, err := profiles.Settings(tt.profile, recipe)
+				if slices.Contains(tt.absent, recipe) {
+					for _, part := range []string{"holds no " + recipe + " block", "way forward: name a profile that covers " + recipe} {
+						if err == nil || !strings.Contains(err.Error(), part) {
+							t.Errorf("Settings(%s, %s) = %v, %v; want a refusal naming %q", tt.profile, recipe, block, err, part)
+						}
+					}
+					continue
 				}
-				got[segment] = areaRounds(tapestry[module], segment)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, segment := range segments {
+					got[recipe+" "+segment] = areaRounds(block[segmentModules[segment]], segment)
+					want[recipe+" "+segment] = perch(segmentRounds[segment])
+				}
+				loom := block["loom"].(map[string]any)
+				if len(block) != len(segments) || len(loom) != 1 {
+					t.Errorf("Settings(%s, %s) = %v; want one module for each of %v, and the code area alone under loom", tt.profile, recipe, block, segments)
+				}
+				blockKeys[recipe] = loom
 			}
 			darnKeys := darn["loom"].(map[string]any)
 			got["darn code"] = areaRounds(darnKeys, "code")
@@ -191,18 +204,6 @@ func TestTemplateLadder(t *testing.T) {
 			samplerLoom := sampler["loom"].(map[string]any)
 			got["sampler code"] = areaRounds(samplerLoom, "code")
 			want["sampler code"] = perch(tt.darnCode)
-			arras, err := profiles.Settings(tt.profile, "arras")
-			if err != nil {
-				t.Fatal(err)
-			}
-			arrasLoom := arras["loom"].(map[string]any)
-			got["arras code"] = areaRounds(arrasLoom, "code")
-			got["arras plan"] = areaRounds(arras["arras"], "plan")
-			want["arras code"] = perch(tt.code)
-			want["arras plan"] = perch(tt.plan)
-			if _, held := arrasLoom["discussion"]; held || len(arras) != 2 {
-				t.Errorf("Settings(%s, arras) = %v; want the loom and arras modules only, with no motif module", tt.profile, arras)
-			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Settings(%s) rounds = %v; want %v", tt.profile, got, want)
 			}
@@ -228,12 +229,11 @@ func TestTemplateLadder(t *testing.T) {
 			if !wantReview && sampler["sampler"] != nil {
 				t.Errorf("Settings(%s, sampler) sampler = %v; want no sampler key, leaving code_review false", tt.profile, sampler["sampler"])
 			}
-			blockKeys := map[string]map[string]any{"tapestry": tapestry["loom"].(map[string]any), "arras": arrasLoom, "darn": darnKeys, "sampler": samplerLoom}
+			blockKeys["darn"], blockKeys["sampler"] = darnKeys, samplerLoom
 			for block, keys := range blockKeys {
 				code := keys["code"].(map[string]any)
-				fan, present := code["reviewer_fan"]
-				if wantSolo := slices.Contains(tt.solo, block); present != wantSolo || (present && fan != "") {
-					t.Errorf("Settings(%s, %s) code.reviewer_fan = %v, present %v; want %q present %v", tt.profile, block, fan, present, "", wantSolo)
+				if fan, present := code["reviewer_fan"]; present {
+					t.Errorf("Settings(%s, %s) code.reviewer_fan = %v; want none, leaving the fan to the hub's config", tt.profile, block, fan)
 				}
 				model, present := code["reviewer_model"]
 				if wantOpus := block == "darn"; present != wantOpus || (present && model != "opus[medium]") {

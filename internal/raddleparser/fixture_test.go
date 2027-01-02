@@ -82,12 +82,13 @@ func validBoard() BoardContext {
 			{Slug: "done-task", Kind: KindTask, Labels: []string{"mod-a"}, Open: false, Revised: "2026-11-01T11:00:00Z"},
 			{Slug: "peer-run", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/z/z.go", "internal/a/sub/x.go"}},
 		},
-		TypeLabels:      []string{"feature", "fix", "sketch"},
-		LabelVocabulary: []string{"mod-a", "mod-b", "mod-z"},
-		Profiles:        map[string][]string{RecipeArras: {"light", "solid", "wide"}, RecipeDarn: {"light", "solid"}},
-		SketchProfile:   "light",
-		BoundaryProfile: "solid",
-		LivePattern:     func(id string) bool { return id == "PATTERN-live" },
+		TypeLabels:         []string{"feature", "fix", "sketch"},
+		LabelVocabulary:    []string{"mod-a", "mod-b", "mod-z"},
+		Profiles:           map[string][]string{RecipeArras: {"light", "solid", "wide"}, RecipeDarn: {"light", "solid", "speed"}},
+		SketchProfile:      "light",
+		SmallChangeProfile: "speed",
+		BoundaryProfile:    "solid",
+		LivePattern:        func(id string) bool { return id == "PATTERN-live" },
 		ValidateSlug: func(slug string) error {
 			if slug == refusedSlug {
 				return fmt.Errorf("slug %q is refused", slug)

@@ -48,16 +48,17 @@ func RefuseAccountSetting(module string, keys map[string]any) error {
 // It maps a recipe name to the profile a task of that recipe takes when it names none.
 const DefaultsEntry = "defaults"
 
+// SpeedProfile names the template's profile of a small change that needs no review.
+const SpeedProfile = "speed"
+
 // LightProfile names the template's profile of an ordinary change.
-// A part filed from a Sketch takes it, and so does a discussed task that names no profile.
-// Their Discussion already reviewed the design.
+// A discussed task that names no profile takes it, since its Discussion already reviewed the design.
 const LightProfile = "light"
 
 // SolidProfile names the template's profile of a change that needs more review.
-// A part filed from a Sketch takes it only as an arras part whose change crosses a trust or process boundary.
 const SolidProfile = "solid"
 
-// DocsProfile names the template's darn-only profile for documentation changes and config value edits.
+// DocsProfile names the template's darn-only profile for documentation changes.
 // Its writer writes no report.
 const DocsProfile = "docs"
 

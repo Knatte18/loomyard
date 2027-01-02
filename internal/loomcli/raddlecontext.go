@@ -35,8 +35,7 @@ var noteOnlyTypes = []string{boardengine.ChoreType, boardengine.DossierType, boa
 // TypeLabels holds the board config's type labels but the chore, dossier and user types, which only a note carries.
 // LabelVocabulary holds its module labels.
 // Profiles names the profiles that hold a block for each recipe a part may name.
-// SketchProfile is the light profile every part takes.
-// BoundaryProfile is the solid one an arras part crossing a trust or process boundary takes instead.
+// SketchProfile is the light profile, SmallChangeProfile the speed one and BoundaryProfile the solid one.
 // LivePattern answers from the committed and local PATTERN overviews at the anchor, or at the root if it holds none.
 // A worktree with neither holds no live entry.
 // ValidateSlug applies the board's rules for a new slug and the pair slug rule with the hub's junction names.
@@ -74,15 +73,16 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 	vocabulary := boardConfig.Vocabulary()
 	sketch := seedSlug(location.WorktreeName)
 	board := raddleparser.BoardContext{
-		Sketch:          sketch,
-		Entry:           sketch,
-		Store:           store.Slugs(),
-		TypeLabels:      slices.DeleteFunc(slices.Clone(vocabulary.Types), func(label string) bool { return slices.Contains(noteOnlyTypes, label) }),
-		LabelVocabulary: vocabulary.Labels,
-		Profiles:        map[string][]string{},
-		SketchProfile:   runprofile.LightProfile,
-		BoundaryProfile: runprofile.SolidProfile,
-		Filing:          filing,
+		Sketch:             sketch,
+		Entry:              sketch,
+		Store:              store.Slugs(),
+		TypeLabels:         slices.DeleteFunc(slices.Clone(vocabulary.Types), func(label string) bool { return slices.Contains(noteOnlyTypes, label) }),
+		LabelVocabulary:    vocabulary.Labels,
+		Profiles:           map[string][]string{},
+		SketchProfile:      runprofile.LightProfile,
+		SmallChangeProfile: runprofile.SpeedProfile,
+		BoundaryProfile:    runprofile.SolidProfile,
+		Filing:             filing,
 		LivePattern: func(id string) bool {
 			_, live := pattern.EntryBullet(overview, id)
 			return live
