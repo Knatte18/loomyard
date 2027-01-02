@@ -49,7 +49,7 @@ const (
 
 // lintWayForward is the fix each lint step's findings call for.
 var lintWayForward = map[string]string{
-	gateslot.LintComments: "break each wrapped comment at its sentence boundaries, one sentence per line, and split each over-long one into shorter sentences",
+	gateslot.LintComments: "write one sentence per line, and split a sentence too long for one line at a colon, semicolon or comma, or into shorter sentences",
 	gateslot.LintPattern:  patternlint.WayForward,
 	gateslot.LintTiers:    tierlint.WayForward,
 }

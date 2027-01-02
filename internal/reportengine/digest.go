@@ -214,7 +214,7 @@ func digestDeliveries(events []hubevents.Event) []DigestDelivery {
 // A merged slug leads to the entry the merge folded it into.
 // The slug is empty for an event naming none.
 // Only a recorded rename or merge links two slugs, never a handle:
-// an event of an older board can carry a handle that was later given to another entry.
+// an event can carry a handle that was later given to another entry.
 func slugsAfterRenamesAndMerges(events []hubevents.Event) []string {
 	slugs := make([]string, len(events))
 	renamedTo := map[string]string{}

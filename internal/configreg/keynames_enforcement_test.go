@@ -96,7 +96,7 @@ var qualifiedPrefixes = []string{".", "%", "--set ", "--set '", `--set "`, "--se
 var bareKeyNameAllowlist = []scankit.Entry{
 	{Key: "internal/shedbuild/parse.go: max_bounces: shedbuild: producer %d %q: max_bounces must not be negative, got %d", Why: "names a recipe row's max_bounces field"},
 	{Key: "internal/shedbuild/loomcontract.go: tree_scope: the recipe sets no verify_source; way forward: set verify_source to plan or tree_scope", Why: "names tree_scope as a value of a recipe's verify_source field"},
-	{Key: "internal/gatecli/tierrun.go: timeout_min: the timeout_min bound passed", Why: "names the minute bound of a gate tier or of the gate build step, a field of an open map's entry"},
+	{Key: "internal/gatecli/timeoutmin.go: timeout_min: the timeout_min bound passed", Why: "names the minute bound of a gate tier or of the gate build step, a field of an open map's entry"},
 	{Key: "internal/gateslot/runlog.go: timeout_min:  exceeded timeout_min ", Why: "part of the run-log line format that verifytree parses back"},
 	{Key: "internal/verifytree/verify.go: timeout_min:  exceeded timeout_min ", Why: "parses the run-log line format gateslot writes"},
 	{Key: "internal/shuttleengine/claudeengine/command.go: prompt_cache_ttl_roles: prompt_cache_ttl_roles[%s]", Why: "a path the callee renders in full through the package's key-name helper"},

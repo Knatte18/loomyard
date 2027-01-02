@@ -226,6 +226,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	store.vocab = &b.vocab
 	store.parentOf = b.parentOf
 	store.pairExists = b.pairExists
+	store.now = b.now
 	if err := store.Load(); err != nil {
 		return nil, "", err
 	}

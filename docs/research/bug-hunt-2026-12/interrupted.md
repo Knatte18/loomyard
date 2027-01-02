@@ -102,7 +102,7 @@ Board, config and issues:
 
 Sessions, mail and Slack:
 
-- `AddStrand` before `saveRunState` in `internal/shuttleengine/run.go` may launch an agent twice;
+- `AddStrand` before `saveRunState` in `internal/shuttleengine/start.go` may launch an agent twice;
   the comment there admits it.
 - Creel settles some messages before it sends the sender's notice, so the notice may be lost.
 - `notice` in `internal/slackengine/bridgein.go` marks a bridge notice before it posts it.

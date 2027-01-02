@@ -5,10 +5,13 @@
 package boardengine
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -100,15 +103,20 @@ func handleLetter(t Task, vocab *Vocabulary) (string, bool) {
 // formerHandlesKey is the board.json key of Task.FormerHandles.
 const formerHandlesKey = "former_handles"
 
+// handleReuseWait is how long no entry has held a handle before a new entry can get it.
+const handleReuseWait = 24 * time.Hour
+
 // assignHandles gives a new handle to each entry of the store that needs one.
 // An entry needs one when its handle is missing, of another letter, or held by an entry of lower id.
 // The entries that need one are taken in id order,
-// and each gets the number after the highest its letter ever had.
+// and each gets the lowest number of its letter that has been free for handleReuseWait, else one above the letter's mark.
 // An entry whose handle is replaced by one of another letter keeps the old one among its former handles.
 // Every other entry keeps its handle, except that an entry whose letter cannot be decided
 // loses its handle when an entry of lower id already holds it.
 // A handle leads to one entry afterwards: a former handle that another entry holds is dropped.
+// Each number up to its letter's mark that no entry holds has a free time afterwards: now when it had none.
 func (s *Store) assignHandles() {
+	now := entryTime(s.now())
 	order := make([]int, len(s.tasks))
 	for i := range order {
 		order[i] = i
@@ -140,14 +148,15 @@ func (s *Store) assignHandles() {
 			pending = append(pending, i)
 		}
 	}
+	s.settleFreedHandles(claimed, now)
 	for _, i := range pending {
 		letter, _ := handleLetter(s.tasks[i], s.vocab)
 		if stored, _, parsed := ParseHandle(s.tasks[i].Handle); parsed && stored != letter {
 			s.tasks[i].FormerHandles = append(slices.Clone(s.tasks[i].FormerHandles), s.tasks[i].Handle)
 		}
-		s.handleMarks[letter]++
-		s.tasks[i].Handle = letter + strconv.Itoa(s.handleMarks[letter])
-		claim(letter, s.handleMarks[letter])
+		number := s.takeHandleNumber(letter, now)
+		s.tasks[i].Handle = letter + strconv.Itoa(number)
+		claim(letter, number)
 	}
 	for _, i := range order {
 		s.tasks[i].FormerHandles = slices.DeleteFunc(slices.Clone(s.tasks[i].FormerHandles), func(former string) bool {
@@ -155,27 +164,129 @@ func (s *Store) assignHandles() {
 			return !parsed || !claim(letter, number)
 		})
 	}
+	s.lowerHandleMarks(claimed, now)
 }
 
-// raiseHandleMarks raises each letter's mark to the highest number an entry of the store holds or held under it.
+// raiseHandleMarks raises each letter's mark to the highest number under it that an entry of the store holds or held,
+// or that has a free time.
 func (s *Store) raiseHandleMarks() {
 	if s.handleMarks == nil {
 		s.handleMarks = map[string]int{}
 	}
+	raise := func(handle string) {
+		if letter, number, parsed := ParseHandle(handle); parsed {
+			s.handleMarks[letter] = max(s.handleMarks[letter], number)
+		}
+	}
 	for _, task := range s.tasks {
-		for _, handle := range append([]string{task.Handle}, task.FormerHandles...) {
-			if letter, number, parsed := ParseHandle(handle); parsed {
-				s.handleMarks[letter] = max(s.handleMarks[letter], number)
+		raise(task.Handle)
+		for _, former := range task.FormerHandles {
+			raise(former)
+		}
+	}
+	for handle := range s.handleFreed {
+		raise(handle)
+	}
+}
+
+// settleFreedHandles leaves a free time for exactly the numbers up to each letter's mark that are not in held.
+// A number keeps the time it has, and one with none gets now.
+func (s *Store) settleFreedHandles(held map[string]bool, now time.Time) {
+	settled := map[string]time.Time{}
+	for letter, mark := range s.handleMarks {
+		for number := 1; number <= mark; number++ {
+			handle := letter + strconv.Itoa(number)
+			if held[handle] {
+				continue
 			}
+			// An older lym frees a number without recording when, so a missing time never reads as long ago.
+			freed, known := s.handleFreed[handle]
+			if !known {
+				freed = now
+			}
+			settled[handle] = freed
+		}
+	}
+	s.handleFreed = settled
+}
+
+// takeHandleNumber returns the number a new entry under letter gets, and records it as no longer free.
+// It raises the letter's mark when no number up to the mark can be given out at now.
+func (s *Store) takeHandleNumber(letter string, now time.Time) int {
+	for number := 1; number <= s.handleMarks[letter]; number++ {
+		if handle := letter + strconv.Itoa(number); s.waitedOut(handle, now) {
+			delete(s.handleFreed, handle)
+			return number
+		}
+	}
+	s.handleMarks[letter]++
+	return s.handleMarks[letter]
+}
+
+// lowerHandleMarks lowers each letter's mark past the highest numbers that can be given out at now.
+// Those numbers lose their free times.
+// It stops at a number in named, the handles that lead to an entry.
+func (s *Store) lowerHandleMarks(named map[string]bool, now time.Time) {
+	for letter, mark := range s.handleMarks {
+		for ; mark > 0; mark-- {
+			handle := letter + strconv.Itoa(mark)
+			if named[handle] || !s.waitedOut(handle, now) {
+				break
+			}
+			delete(s.handleFreed, handle)
+		}
+		s.handleMarks[letter] = mark
+		if mark == 0 {
+			delete(s.handleMarks, letter)
 		}
 	}
 }
 
-// gaveOut reports whether the store may have given handle to an entry already.
-// It is true for an empty handle and one of another shape too.
-func (s *Store) gaveOut(handle string) bool {
+// waitedOut reports whether handle has a free time and has been free for handleReuseWait at now.
+func (s *Store) waitedOut(handle string, now time.Time) bool {
+	freed, free := s.handleFreed[handle]
+	return free && !now.Before(freed.Add(handleReuseWait))
+}
+
+// canGiveOut reports whether the store can give handle to a new entry now.
+// It is false for an empty handle and one of another shape.
+func (s *Store) canGiveOut(handle string) bool {
 	letter, number, parsed := ParseHandle(handle)
-	return !parsed || number <= s.handleMarks[letter]
+	return parsed && (number > s.handleMarks[letter] || s.waitedOut(handle, entryTime(s.now())))
+}
+
+// takeFreedTimes takes over the free times that the board.json commit sets and the board.json parent does not hold.
+// A handle that has a free time in the store too keeps the later of the two.
+func (s *Store) takeFreedTimes(parent, commit []byte) error {
+	before, err := parseFreedHandles(parent)
+	if err != nil {
+		return fmt.Errorf("parent %s: %w", boardFile, err)
+	}
+	after, err := parseFreedHandles(commit)
+	if err != nil {
+		return fmt.Errorf("commit %s: %w", boardFile, err)
+	}
+	for handle, freed := range after {
+		if !freed.Equal(before[handle]) && freed.After(s.handleFreed[handle]) {
+			s.handleFreed[handle] = freed
+		}
+	}
+	return nil
+}
+
+// parseFreedHandles decodes the free times of the handles in a board.json read from a commit.
+// An absent or empty file, or an absent key, yields none.
+func parseFreedHandles(data []byte) (map[string]time.Time, error) {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, nil
+	}
+	var decoded struct {
+		HandleFreed map[string]time.Time `json:"handle_freed"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return nil, err
+	}
+	return decoded.HandleFreed, nil
 }
 
 // formerHolder returns the entry that held the handle selector names before it got its present one.

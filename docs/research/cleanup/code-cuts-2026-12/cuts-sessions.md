@@ -72,7 +72,7 @@ No setting, stencil or script picks the path; the engine's type alone does.
 and about 30 estimated for the engine methods and the type checks.
 
 **What could break.** Only tests run this path today, and many do:
-`shuttlefake.Engine`, `fakeEngine` in `fakes_test.go`, and script engines in `creelcli` and `loomcli` paste nothing.
+`shuttlefake.Engine`, `fakeEngine` in `fakeengine_test.go`, and script engines in `creelcli` and `loomcli` paste nothing.
 37 test files name `shuttlefake`.
 Each such engine needs the paste methods, and `TestScanPaneForNeedle` goes.
 `TestRun_Send_DeliveryVerification`, `TestRun_Send_ConfirmsSubmission` and `TestStartup_SendFailuresTearDown` are rewritten.

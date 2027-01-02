@@ -6,13 +6,14 @@ commit: 8f1626b53
 by: hunt-tents, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; `tent-status-hides-policy` is fixed; the other two filed faults are not yet acted on.
+  open; `tent-door-misses-commands` is fixed: the commands it names now run outside an agent's tent.
+  `tent-status-hides-policy` is fixed too; `refused-tent-leaves-env` is not yet acted on.
   No fault that loses work was found.
 ```
 
 Nothing found here stands in the way of a first trial with reviewers alone.
-Keep the kinds `plan`, `burler-fixer` and `sampler` out of `tent.agents` until `tent-door-misses-commands` is fixed:
-their agents are told to run commands that fail in a tent.
+Keep the kind `sampler` out of `tent.agents`:
+the coordinator of a rewrite is told to run `lym shuttle run`, which has no way out of a tent and has not been tried in one.
 No Claude session ran in a tent, and the gates' tents were read in the code alone.
 
 ## Faults filed

@@ -1,7 +1,7 @@
 // Package tentdoor decides which lym commands an agent in a tent may have run outside it, and on what arguments.
 //
 // A tent confines an agent to its own worktree, and some lym commands must reach further:
-// they write the hub's board, start a gate's own tents or call GitHub.
+// they write the hub's board or lym's records of a run, start a gate's tents, read tmux or origin, or call GitHub.
 // Rows is the one list of them, each with the roles that may use it and the flags and arguments it takes.
 // A command, a flag or a role that is not on it is refused, and each refusal names its way forward.
 //

@@ -28,8 +28,6 @@ var (
 	precedingWordRE   = regexp.MustCompile(`[A-Za-z]+$`)
 	listMarkerRE      = regexp.MustCompile(`(?:^|[\s(])[0-9]{1,3}$`)
 	bareParticipleRE  = regexp.MustCompile(`^[A-Za-z]+(?:ed|ing)\b`)
-	clauseTailRE      = regexp.MustCompile(`^[^.,;]*`)
-	wordRE            = regexp.MustCompile(`[A-Za-z0-9_']+`)
 	alnumFirstByteSet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 )
 
@@ -168,18 +166,11 @@ func semicolonSplit(text string) []string {
 	return parts
 }
 
-// hasSubjectAndVerb reports whether clauseTail has at least two words, a proxy for "has its own subject and verb".
-// A bare one-word tail such as "or None." is a compound object or alternative, not a new clause.
-func hasSubjectAndVerb(clauseTail string) bool {
-	return len(wordRE.FindAllString(clauseTail, -1)) >= 2
-}
-
-// conjunctionSplit splits at ", and/but/or/nor " when the text after it looks like an independent clause.
+// conjunctionSplit splits at ", and/but/or/nor " when the text after it opens an independent clause.
 // A list item or a compound predicate is not split.
 //
 // Only a comma with no earlier comma in the piece being split is eligible:
 // a later comma belongs to an enumerated list (an Oxford comma), not a two-clause join.
-// The clause after the conjunction must contain at least two words, a proxy for "has its own subject and verb".
 func conjunctionSplit(text string) []string {
 	var parts []string
 	last := 0
@@ -209,8 +200,7 @@ func conjunctionSplit(text string) []string {
 			searchFrom = wholeEnd
 			continue
 		}
-		tail := clauseTailRE.FindString(text[wholeEnd:])
-		if !hasSubjectAndVerb(tail) {
+		if !opensClause(clauseWords(strings.Fields(text[wholeEnd:]))) {
 			searchFrom = wholeEnd
 			continue
 		}
@@ -236,24 +226,29 @@ func reflowText(text string) []string {
 
 // layoutParagraph lays the text of one prose paragraph out as semantic lines, given the paragraph's lines as written.
 // It keeps a break only where the comment line rules accept it or the paragraph as written already breaks there.
-// A written break those rules accept is kept.
+// A written break those rules accept is kept, unless it falls inside a code span.
+// A paragraph with an unpaired backtick counts as holding no code span there.
 // A line whose text reaches limit is split at such a break, as late as keeps each piece under limit.
 // It returns nil when the layout holds a line that reaches limit and that the paragraph does not hold as written:
 // the paragraph is then better left as written.
 func layoutParagraph(written []string, limit int) []string {
+	paragraph := strings.Join(written, " ")
+	unpairedBacktick := inBacktickSpan(paragraph, len(paragraph))
 	writtenBreaks := map[int]bool{}
 	acceptedWrittenBreaks := map[int]bool{}
 	wordsBefore := 0
 	for i, line := range written[:len(written)-1] {
 		wordsBefore += len(strings.Fields(line))
 		writtenBreaks[wordsBefore] = true
-		if commentlint.IsSemanticBreak(line, written[i+1]) {
+		before := strings.Join(written[:i+1], " ")
+		insideCodeSpan := !unpairedBacktick && inBacktickSpan(before, len(before))
+		if commentlint.IsSemanticBreak(line) && !insideCodeSpan {
 			acceptedWrittenBreaks[wordsBefore] = true
 		}
 	}
 
 	var lines [][]string
-	for _, line := range reflowText(strings.Join(written, " ")) {
+	for _, line := range reflowText(paragraph) {
 		lines = append(lines, strings.Fields(line))
 	}
 	lines = splitAtBreaks(lines, acceptedWrittenBreaks)
@@ -308,7 +303,7 @@ func joinRejectedBreaks(lines [][]string, writtenBreaks map[int]bool) [][]string
 	wordsBefore := len(lines[0])
 	for _, line := range lines[1:] {
 		last := len(joined) - 1
-		if writtenBreaks[wordsBefore] || commentlint.IsSemanticBreak(strings.Join(joined[last], " "), strings.Join(line, " ")) {
+		if writtenBreaks[wordsBefore] || commentlint.IsSemanticBreak(strings.Join(joined[last], " ")) {
 			joined = append(joined, line)
 		} else {
 			joined[last] = slices.Concat(joined[last], line)
@@ -319,7 +314,7 @@ func joinRejectedBreaks(lines [][]string, writtenBreaks map[int]bool) [][]string
 }
 
 // splitLongLine splits a line, given as its words, whose text reaches limit.
-// It splits only where the comment line rules accept a break or where writtenBreaks holds one.
+// It splits only where the comment line rules accept a break outside a code span, or where writtenBreaks holds one.
 // At each split it takes the latest such break that keeps the piece under limit, or the earliest when none does.
 // wordsBefore is the paragraph's word count before the line, the offset into writtenBreaks.
 func splitLongLine(words []string, wordsBefore int, writtenBreaks map[int]bool, limit int) [][]string {
@@ -336,8 +331,9 @@ func splitLongLine(words []string, wordsBefore int, writtenBreaks map[int]bool, 
 		}
 		cut := 0
 		for n := 1; n < len(rest); n++ {
+			piece := strings.Join(rest[:n], " ")
 			breakAccepted := writtenBreaks[wordsBefore+start+n] ||
-				commentlint.IsSemanticBreak(strings.Join(rest[:n], " "), strings.Join(rest[n:], " "))
+				commentlint.IsSemanticBreak(piece) && !inBacktickSpan(piece, len(piece))
 			if !breakAccepted {
 				continue
 			}

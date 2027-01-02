@@ -123,7 +123,7 @@ what is left of those was found and not filed.
 - [farm](bug-hunt-2027-01/farm.md) — faults in sending gates to a farm, C# first, with four filed in two bug notes, those left unfiled, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [tents](bug-hunt-2027-01/tents.md) — faults in running gates and agents in tents, before the first use in a hub, with three filed as bug notes, which kinds of agent to keep out for now, what was tried without a fault and what was not tried.
-  Outcome: open; `tent-status-hides-policy` is fixed, and the other two filed faults are not yet acted on.
+  Outcome: open; `tent-door-misses-commands` and `tent-status-hides-policy` are fixed, and `refused-tent-leaves-env` is not yet acted on.
 - [moves-and-actions](bug-hunt-2027-01/moves-and-actions.md) — faults in moving a hub, board actions and stopping a hub, with the four shown filed in three bug notes, what was only read in the code and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 
@@ -341,6 +341,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   Outcome: open; the savings of the fixer on Haiku and the orch on Sonnet are declined, and the others are not yet acted on.
 - [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — what Code-Review costs per run after the cache and lens cuts, where a fixer session spends, and three next cuts.
   Outcome: open; each check fork writing its own lens-report file instead of the fixer copying it (rank 2) is neither built nor turned down.
+- [model-bench-sonnet-opus-5-6-review](model-bench-sonnet-opus-5-6-review.md) — whether Sonnet 5.6 is good enough as the Code-Review reviewer, on twelve landed changes Opus 5.6 reviewed.
+  Outcome: open; the operator decides whether the reviewer of darn profile `light` moves to Sonnet 5.6, and which reviewer the planned profile `lean` gets.
 - [haiku-judge](tokens/haiku-judge.md) — Haiku as the Bouncer judge, per row.
   Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
 - [session-scope-fix-launch-2026-11-06](tokens/session-scope-fix-launch-2026-11-06/report.md) — the session-scope fix in a real launch.

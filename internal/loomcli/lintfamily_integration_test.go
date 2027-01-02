@@ -100,7 +100,7 @@ func lintStepCommentsAndOverview(t *testing.T) {
 			t.Fatalf("exit code = %d, ok = %v; want 1, false", exitCode, env.OK)
 		}
 		findings, _ := env.Raw["findings"].([]any)
-		if want := []any{"wrapped.go:3: wrapped break: // a comment that wraps in the"}; !slices.Equal(findings, want) {
+		if want := []any{"wrapped.go:3: wrapped break (end the line at a sentence end, colon, semicolon or comma, or join the next line to it, or write shorter sentences): // a comment that wraps in the"}; !slices.Equal(findings, want) {
 			t.Errorf("findings = %v; want %v", findings, want)
 		}
 		if got, _ := env.Raw["worktree"].(string); got != dir {
@@ -163,8 +163,8 @@ func lintStepCommentsAndOverview(t *testing.T) {
 		}
 		findings, _ := env.Raw["findings"].([]any)
 		want := []any{
-			"edited.go:3: wrapped break: // an uncommitted comment that wraps in the",
-			"wrapped.go:3: wrapped break: // a comment that wraps in the",
+			"edited.go:3: wrapped break (end the line at a sentence end, colon, semicolon or comma, or join the next line to it, or write shorter sentences): // an uncommitted comment that wraps in the",
+			"wrapped.go:3: wrapped break (end the line at a sentence end, colon, semicolon or comma, or join the next line to it, or write shorter sentences): // a comment that wraps in the",
 		}
 		if !slices.Equal(findings, want) {
 			t.Errorf("findings = %v; want %v", findings, want)

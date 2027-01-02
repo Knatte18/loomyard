@@ -4,11 +4,13 @@
 package boardengine_test
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -43,10 +45,12 @@ func sameHandles(got, want map[string]string) bool {
 	return true
 }
 
-func TestHandles_AreStableAndNeverGivenOutAgain(t *testing.T) {
+func TestHandles_AreStableAndGivenOutAgainAfterADay(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	b := boardengine.New(boardengine.Config{Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true})
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	b := boardengine.New(boardengine.Config{Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true,
+		Clock: func() time.Time { return now }})
 	upsert := func(fields map[string]any) func() error {
 		return func() error { _, err := b.UpsertTask(fields); return err }
 	}
@@ -72,11 +76,11 @@ func TestHandles_AreStableAndNeverGivenOutAgain(t *testing.T) {
 		}, map[string]string{"t-one": "T1", "n-bug": "B1", "t-two": "T2", "n-idea": "E1", "n-bug2": "B2"}},
 		{"remove by handle changes no other handle", func() error { return b.RemoveTask(boardengine.Handle("T2")) },
 			map[string]string{"t-one": "T1", "n-bug": "B1", "n-idea": "E1", "n-bug2": "B2"}},
-		{"a new task takes no removed entry's number, the highest included", upsert(map[string]any{"slug": "t-three", "kind": "task", "labels": bugLabels}),
+		{"a new task takes no number removed within the day, the highest included", upsert(map[string]any{"slug": "t-three", "kind": "task", "labels": bugLabels}),
 			map[string]string{"t-one": "T1", "t-three": "T3", "n-bug": "B1", "n-idea": "E1", "n-bug2": "B2"}},
 		{"promote by handle takes the next T", func() error { _, err := b.Promote(boardengine.Handle("b2")); return err },
 			map[string]string{"t-one": "T1", "t-three": "T3", "n-bug": "B1", "n-idea": "E1", "n-bug2": "T4"}},
-		{"a new note takes no number a promote left", upsert(map[string]any{"slug": "n-bug3", "kind": "note", "labels": bugLabels}),
+		{"a new note takes no number a promote left within the day", upsert(map[string]any{"slug": "n-bug3", "kind": "note", "labels": bugLabels}),
 			map[string]string{"t-one": "T1", "t-three": "T3", "n-bug": "B1", "n-idea": "E1", "n-bug2": "T4", "n-bug3": "B3"}},
 		{"a type change takes the new letter", upsert(map[string]any{"slug": "n-idea", "labels": bugLabels}),
 			map[string]string{"t-one": "T1", "t-three": "T3", "n-bug": "B1", "n-idea": "B4", "n-bug2": "T4", "n-bug3": "B3"}},
@@ -128,6 +132,34 @@ func TestHandles_AreStableAndNeverGivenOutAgain(t *testing.T) {
 	if _, err := b.UpsertTask(map[string]any{"slug": "t-one", "handle": "T7"}); err == nil || !strings.Contains(err.Error(), "assigns an entry's handle") {
 		t.Errorf("UpsertTask(handle) err = %v; want a refusal naming that the board assigns handles", err)
 	}
+
+	// T2 was removed and B2 promoted away at the start, and B4 was merged away.
+	for _, add := range []struct {
+		after      time.Duration
+		slug, kind string
+		want       string
+	}{
+		{24*time.Hour - time.Second, "t-within-the-day", "task", "T5"},
+		{0, "n-within-the-day", "note", "B5"},
+		{time.Second, "t-after-the-day", "task", "T2"},
+		{0, "n-after-the-day", "note", "B2"},
+	} {
+		now = now.Add(add.after)
+		if err := upsert(map[string]any{"slug": add.slug, "kind": add.kind, "labels": bugLabels})(); err != nil {
+			t.Fatalf("add %s: %v", add.slug, err)
+		}
+		if got := handlesOf(t, b)[add.slug]; got != add.want {
+			t.Errorf("handle of %s = %s; want %s", add.slug, got, add.want)
+		}
+	}
+	for handle, want := range map[boardengine.Handle]string{"B2": "n-after-the-day", "T4": "n-bug2", "E1": "n-renamed"} {
+		if got, _, err := b.GetTask(handle); err != nil || got.Slug != want {
+			t.Errorf("GetTask(Handle %s) = %q, err %v; want %q", handle, got.Slug, err, want)
+		}
+	}
+	if got, _, err := b.GetTask("n-bug2"); err != nil || len(got.FormerHandles) != 0 {
+		t.Errorf("former handles of n-bug2 = %v, err %v; want none once B2 is given out again", got.FormerHandles, err)
+	}
 }
 
 func TestHandles_AssignedOnLoad(t *testing.T) {
@@ -139,12 +171,14 @@ func TestHandles_AssignedOnLoad(t *testing.T) {
 		{"id":2,"slug":"b","kind":"note","labels":["bug"]},
 		{"id":9,"slug":"c","kind":"task","labels":["bug"],"handle":"T2"},
 		{"id":1,"slug":"d","kind":"task","labels":["bug"]},
-		{"id":10,"slug":"e","kind":"task","labels":["bug"],"handle":"T2"}]}`
+		{"id":10,"slug":"e","kind":"task","labels":["bug"],"handle":"T2"}],"handle_marks":{"T":7}}`
 	if err := os.WriteFile(filepath.Join(boardPath, "board.json"), []byte(stored), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
-	b := boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true})
-	want := map[string]string{"d": "T3", "b": "B1", "a": "T4", "c": "T2", "e": "T5"}
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	b := boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true,
+		Clock: func() time.Time { return now }})
+	want := map[string]string{"d": "T8", "b": "B1", "a": "T9", "c": "T2", "e": "T10"}
 
 	if got := handlesOf(t, b); !sameHandles(got, want) {
 		t.Errorf("handles before a write = %v; want %v", got, want)
@@ -171,6 +205,51 @@ func TestHandles_AssignedOnLoad(t *testing.T) {
 	}
 	if got := handlesOf(t, b); !sameHandles(got, want) {
 		t.Errorf("handles after a write = %v; want %v", got, want)
+	}
+
+	// The stored board gives no time for its free numbers, so each waits a day from the first write.
+	for _, add := range []struct {
+		after      time.Duration
+		slug, want string
+	}{
+		{23 * time.Hour, "f", "T11"},
+		{time.Hour, "g", "T1"},
+	} {
+		now = now.Add(add.after)
+		if _, err := b.UpsertTask(map[string]any{"slug": add.slug, "kind": "task", "labels": bugLabels}); err != nil {
+			t.Fatalf("add %s: %v", add.slug, err)
+		}
+		want[add.slug] = add.want
+		if got := handlesOf(t, b); !sameHandles(got, want) {
+			t.Errorf("handles after adding %s = %v; want %v", add.slug, got, want)
+		}
+	}
+
+	for _, slug := range []string{"e", "f"} {
+		if err := b.RemoveTask(slug); err != nil {
+			t.Fatalf("RemoveTask(%s): %v", slug, err)
+		}
+	}
+	now = now.Add(24 * time.Hour)
+	if err := b.Rerender(); err != nil {
+		t.Fatalf("Rerender: %v", err)
+	}
+	raw, err = os.ReadFile(filepath.Join(boardPath, "board.json"))
+	if err != nil {
+		t.Fatalf("read board.json: %v", err)
+	}
+	var file struct {
+		Marks map[string]int       `json:"handle_marks"`
+		Freed map[string]time.Time `json:"handle_freed"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatalf("unmarshal board.json: %v", err)
+	}
+	// T10 and T11 have waited out their day above every handle in use, so the file keeps nothing of them.
+	_, keepsTaken := file.Freed["T1"]
+	_, keepsTop := file.Freed["T10"]
+	if file.Marks["T"] != 9 || keepsTaken || keepsTop {
+		t.Errorf("handle_marks T = %d, handle_freed = %v; want mark 9 and no time for T1, T10 or T11", file.Marks["T"], file.Freed)
 	}
 }
 

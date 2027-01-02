@@ -174,7 +174,7 @@ func Foo() {}
 `,
 		},
 		{
-			// The conjunction opens no clause, so a break before it would be a wrapped break.
+			// The conjunction opens no clause, so a sentence under the limit gets no break before it.
 			name: "compound predicate joined onto one line",
 			src: pkgHeader + `// Foo reads the file, and returns
 // an error on failure.
@@ -218,6 +218,31 @@ func Foo() {}
 			limit: 60,
 			want: pkgHeader + `// Foo opens the store: it reads every record in order:
 // it then writes a summary.
+func Foo() {}
+`,
+		},
+		{
+			name: "line reaching the limit split at a comma outside a code span",
+			src: pkgHeader + `// Foo reads the file, and returns ` + "`Sum(first, second)`" + ` of its records.
+func Foo() {}
+`,
+			limit: 50,
+			want: pkgHeader + `// Foo reads the file,
+// and returns ` + "`Sum(first, second)`" + ` of its records.
+func Foo() {}
+`,
+		},
+		{
+			name: "clause reaching the limit keeps its written break",
+			src: pkgHeader + `// Foo reads every record from the store and writes a detailed summary of the results, and the
+// collection of data from the current transaction and the prior transaction
+// is validated against the complete collection before the final result can be returned.
+func Foo() {}
+`,
+			limit: 120,
+			want: pkgHeader + `// Foo reads every record from the store and writes a detailed summary of the results,
+// and the collection of data from the current transaction and the prior transaction
+// is validated against the complete collection before the final result can be returned.
 func Foo() {}
 `,
 		},
@@ -367,16 +392,6 @@ func Foo() {}
 func Foo() {}
 `,
 			limit: 30,
-		},
-		{
-			// Each line is under the limit as written, but the laid-out second line would be joined onto the first.
-			name: "paragraph whose layout would join a line over the limit stays as written",
-			src: pkgHeader + `// Foo reads every record from the store and writes a detailed summary of the results, and the
-// collection of data from the current transaction and the prior transaction
-// is validated against the complete collection before the final result can be returned.
-func Foo() {}
-`,
-			limit: 120,
 		},
 	}
 	for _, tt := range tests {
