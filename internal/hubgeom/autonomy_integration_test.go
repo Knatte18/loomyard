@@ -59,9 +59,9 @@ func writeCells(t *testing.T, anchor, cells string) {
 	}
 }
 
+// Not parallel: its last subtests capture the process-wide logger, which a capture in a parallel test would replace.
 func TestAutonomy(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 
 	h := hubforge.CopyRegistered(t, geometryHub)
 	l := h.Location
@@ -113,7 +113,7 @@ func TestAutonomy(t *testing.T) {
 			wantCell: stopclass.Cell{Action: "cancel", Level: stopclass.LevelOn}, fromBeam: true,
 		},
 	}
-	// The subtests rewrite the one hub's beam files and capture the process-wide logger, so they run serially.
+	// The subtests rewrite the one hub's beam files, so they run serially.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			writeAutonomy(t, taskAnchor, tt.taskValue)
