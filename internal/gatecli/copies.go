@@ -157,6 +157,10 @@ func mergeCopies(results []tierResult) tierResult {
 		if merged.trimpathNote == "" {
 			merged.trimpathNote = result.trimpathNote
 		}
+		if merged.editedLine == "" {
+			merged.editedLine = result.editedLine
+		}
+		merged.cutShort = append(merged.cutShort, result.cutShort...)
 		merged.processCapped = merged.processCapped || result.processCapped
 		merged.memoryStopped = merged.memoryStopped || result.memoryStopped
 		merged.failures = append(merged.failures, result.failures...)

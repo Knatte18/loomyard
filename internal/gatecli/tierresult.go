@@ -52,6 +52,8 @@ type tierResult struct {
 	buildErrors []string
 	// unrun are the failure report's lines naming the tests the failure kept from running.
 	unrun []string
+	// cutShort are the packages with a failed test whose test binary ended before its last test.
+	cutShort []string
 	// notes are lines the failure report prints that state no cause of the failure.
 	notes []string
 	// strayLine is the stray-file line the run failed on, empty when it left no new untracked file.

@@ -42,6 +42,8 @@ const (
 	HaltFarmLack HaltKind = "farm-lack"
 	// HaltTentRefused is a landing gate with a run or build that no tent started for.
 	HaltTentRefused HaltKind = "tent-refused"
+	// HaltQuotaUsedUp is a landing gate whose every failed test met a used-up quota of an outside service.
+	HaltQuotaUsedUp HaltKind = "quota-used-up"
 	// HaltBudgetOnly is a landing gate whose only failures are test packages over time budget, cost baseline or test count.
 	HaltBudgetOnly HaltKind = "budget-only"
 	// HaltNoFailingRun is a gate after a fixer's turn that the farm gave no verdict,
@@ -92,8 +94,9 @@ const (
 // load on the machine causes all three, and none judges the code.
 // It is true too for a lost prebuilt binary, which judges no code.
 // So is a gate the farm gave no verdict, which a farm back to taking the hub's runs passes.
+// So is one that met a used-up quota, which the quota's reset ends.
 func (k HaltKind) Transient() bool {
-	return k == HaltBudgetOnly || k == HaltMemoryPressure || k == HaltTempSpace || k == HaltPrebuiltLost || k == HaltNoFailingRun
+	return k == HaltBudgetOnly || k == HaltMemoryPressure || k == HaltTempSpace || k == HaltPrebuiltLost || k == HaltNoFailingRun || k == HaltQuotaUsedUp
 }
 
 // TransientHalt reports whether kind, a halt kind as a run's status records it, is a transient landing-halt kind.

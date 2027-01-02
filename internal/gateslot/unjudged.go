@@ -33,6 +33,8 @@ const (
 	CauseFarmLack UnjudgedCause = "farm lack"
 	// CauseTentRefused means no tent started for a run or a build, so its command never ran.
 	CauseTentRefused UnjudgedCause = "tent refused"
+	// CauseQuotaUsedUp means every failed test of a run met a used-up quota of an outside service, such as GitHub's.
+	CauseQuotaUsedUp UnjudgedCause = "quota used up"
 )
 
 // Unjudged is one reason a gate call, or a run of it, judged no code.
@@ -145,6 +147,15 @@ var unjudgedRows = []unjudgedRow{
 		detail: "gate test got no verdict from the farm: ",
 		stop:   "run got no verdict from the farm, for the farm's own state",
 		advice: "the farm has to take runs before that run, which `lym gate status` shows",
+	},
+	{
+		cause:  CauseQuotaUsedUp,
+		prefix: "lym gate test: quota used up: ",
+		closing: "; every failed test of each met a used-up quota of an outside service, so no failed run judged the code; " +
+			"way forward: wait for the reset the line names, then re-run the same command",
+		detail: "gate test got no verdict, as an outside service's quota was used up: ",
+		stop:   "tests met a used-up quota of an outside service, which is no fault of the code",
+		advice: "the quota has to reset before that run",
 	},
 }
 

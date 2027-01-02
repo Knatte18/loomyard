@@ -365,6 +365,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 	if result.record.Host != "" && again.record.Host == "" && again.record.Command != "" && !again.record.Tent {
 		result.record.AccountLetter = accountLetter(e.accounts, slices.Concat(e.env, renderTierEnv(run.tier)))
 	}
+	result.editedLine = again.editedLine
 	if void := budgetRerunVoid(e, again); void != "" {
 		for _, line := range []string{again.strayLine, again.editedLine} {
 			if line == "" {
@@ -378,6 +379,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 		return measurement{void: void}
 	}
 	if again.record.ExitCode != 0 {
+		result.cutShort = append(result.cutShort, again.cutShort...)
 		result.failures = append(result.failures, again.failures...)
 		result.record.Failures = append(result.record.Failures, again.record.Failures...)
 		result.record.Failed += again.record.Failed

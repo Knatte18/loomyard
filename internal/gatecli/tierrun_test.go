@@ -1455,6 +1455,32 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 		t.Errorf("unjudgedReasons() = %+v; want %+v, the one that decides the closing line first", got, want)
 	}
 
+	const quotaLog = "--- FAIL: TestHead (0.21s)\n    head_test.go:40: read pull request #2: 403 API rate limit exceeded\n" +
+		"    githublive.go:53: no verdict, quota used up: TestHead: GitHub's quota resets at 08:48; wait\n"
+	quotaFailures := []runFailure{{pkg: "m/a", test: "TestHead/Open"}, {pkg: "m/a", test: "TestHead/Closed"}}
+	for _, tt := range []struct {
+		name     string
+		failures []runFailure
+		stray    string
+		cutShort []string
+		want     string
+	}{
+		{name: "every failed test met the quota", failures: quotaFailures, want: "TestHead: GitHub's quota resets at 08:48, wait"},
+		{name: "another test failed too", failures: append(slices.Clone(quotaFailures), runFailure{pkg: "m/a", test: "TestHeadOfFork"})},
+		{name: "a package failed outside its tests", failures: append(slices.Clone(quotaFailures), runFailure{pkg: "m/b"})},
+		{name: "the run left a stray file", failures: quotaFailures, stray: "gate test: stray file"},
+		{name: "a test binary ended early", failures: quotaFailures, cutShort: []string{"m/a"}},
+	} {
+		result := tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(quotaLog), failures: tt.failures, strayLine: tt.stray, cutShort: tt.cutShort}
+		named := ""
+		for _, reason := range (&execution{ctx: context.Background()}).unjudgedReasons(tierRun{}, result) {
+			named += reason.Named
+		}
+		if named != tt.want {
+			t.Errorf("unjudgedReasons() when %s names %q; want %q", tt.name, named, tt.want)
+		}
+	}
+
 	lacks := func(names ...string) tierResult {
 		result := tierResult{record: gateslot.RunRecord{ExitCode: 1, Host: "farm", FarmLacks: names}}
 		for _, name := range names {

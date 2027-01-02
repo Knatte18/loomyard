@@ -106,6 +106,7 @@ func TestWatchdogLine(t *testing.T) {
 		{name: "FarmLack_the written-out line", log: "lym gate test: farm lacks a dependency: tier1 (exit 1, absent@1.0.0); rest\n", want: farmLack},
 		{name: "TentRefused_the line after the refusal", log: "{\"error\":\"no tent\"}\n" + noTent.Line() + "\n", want: noTent},
 		{name: "TentRefused_the written-out line", log: "lym gate test: tent refusal: tier1 (not run); rest\n", want: noTent},
+		{name: "QuotaUsedUp_the written-out line", log: "lym gate test: quota used up: tier4 (exit 1, TestA: resets at noon); rest\n", want: Unjudged{CauseQuotaUsedUp, "tier4 (exit 1, TestA: resets at noon)"}},
 		{name: "Except_a left-out cause gives way to the next one", log: crash.Line() + "\n" + fault.Line() + "\n", except: []UnjudgedCause{CauseRunnerCrash}, want: fault},
 		{name: "Except_a log naming only left-out causes gives none", log: crash.Line() + "\n" + lost.Line() + "\n", except: []UnjudgedCause{CauseRunnerCrash, CausePrebuiltLost}},
 	}

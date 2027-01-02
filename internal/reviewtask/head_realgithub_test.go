@@ -1,17 +1,15 @@
 // head_realgithub_test.go reads a real pull request on GitHub,
 // so a change in how GitHub answers the read fails it.
-// It needs the network; a GitHub token in GH_TOKEN or GITHUB_TOKEN is used when set.
+// It needs the network, and reads with the machine's GitHub login when one is found.
 
 package reviewtask_test
 
 import (
 	"fmt"
-	"os"
 	"testing"
 
-	"github.com/google/go-github/v75/github"
-
 	"github.com/Knatte18/loomyard/internal/reviewtask"
+	"github.com/Knatte18/loomyard/internal/testkit/githublive"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,14 +33,8 @@ const (
 
 func TestHead_RealGitHub(t *testing.T) {
 	tiergate.Require(t, 4)
-	t.Parallel()
-	client := github.NewClient(nil)
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
-		if token := os.Getenv(name); token != "" {
-			client = client.WithAuthToken(token)
-			break
-		}
-	}
+	// Not parallel: opening the client sets an environment variable.
+	client, _ := githublive.Client(t)
 
 	head, err := reviewtask.GitHubHeads(client, realOwner, realRepo).Head(t.Context(), realNumber)
 	if err != nil {

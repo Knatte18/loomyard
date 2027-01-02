@@ -96,6 +96,9 @@
 // It also gives the memory the killed tree held and whether other load drove the kill.
 // A call that failed closes with one line saying so when none of its failures judged the code.
 // `closingLine` chooses the line, which tells a runtime's crash or a full memory limit from a failing test.
+// A test that meets a used-up quota of an outside service prints the notice of `internal/quotanotice` and fails.
+// A run whose every failed test did so judged no code, and the line names the tests and the reset.
+// Bound: the notice is matched on the test's name alone, so it also speaks for a test of that name in another package.
 // Bound: one rerun per tier run, and a test that aborts its own runner is reported as a crash, not a failing test.
 // The shared build gets the same one rerun after a crash signal, and its rerun's verdict is the build's.
 // The budget re-run of the Package time budget section is a run of its own, after the run whose verdict stands.

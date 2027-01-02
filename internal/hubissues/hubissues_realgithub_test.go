@@ -2,21 +2,19 @@
 // It also reads the edits of one issue of the public repository cli/cli and compares them with the recording.
 // A change in how GitHub answers those reads fails it.
 // It needs the network.
-// A GitHub token in GH_TOKEN or GITHUB_TOKEN is used when set.
+// It reads with the machine's GitHub login when one is found.
 // Without one, the reads that judge authors against the token's login are skipped.
 
 package hubissues_test
 
 import (
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
 	"testing"
 
-	"github.com/google/go-github/v75/github"
-
 	"github.com/Knatte18/loomyard/internal/hubissues"
+	"github.com/Knatte18/loomyard/internal/testkit/githublive"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,21 +28,6 @@ const (
 	realClosedPull = 1
 )
 
-// openRealRepo returns the repository the constants name, and whether it reads with a token.
-// With a token in the environment it is opened as in production;
-// without one it reads the public repository unauthenticated.
-func openRealRepo(t *testing.T) (*hubissues.Repo, bool) {
-	t.Helper()
-	if os.Getenv("GH_TOKEN") == "" && os.Getenv("GITHUB_TOKEN") == "" {
-		return hubissues.New(github.NewClient(nil), realOwner, realRepoName), false
-	}
-	repo, err := hubissues.Open(fmt.Sprintf("https://github.com/%s/%s.git", realOwner, realRepoName))
-	if err != nil {
-		t.Fatalf("Open(%s/%s) error = %v", realOwner, realRepoName, err)
-	}
-	return repo, true
-}
-
 // untrustedFor reports whether read's issue or one of its comments has an author other than login.
 func untrustedFor(login string, read hubissues.IssueRead) bool {
 	authors := []string{read.Issue.Author}
@@ -56,8 +39,9 @@ func untrustedFor(login string, read hubissues.IssueRead) bool {
 
 func TestRepo_ReadsRealGitHub(t *testing.T) {
 	tiergate.Require(t, 4)
-	t.Parallel()
-	repo, authenticated := openRealRepo(t)
+	// Not parallel: opening the client sets an environment variable.
+	client, loggedIn := githublive.Client(t)
+	repo := hubissues.New(client, realOwner, realRepoName)
 
 	open, err := repo.ListOpenIssues()
 	if err != nil {
@@ -112,8 +96,8 @@ func TestRepo_ReadsRealGitHub(t *testing.T) {
 	}
 
 	t.Run("TrustVerdicts", func(t *testing.T) {
-		if !authenticated {
-			t.Skip("no GitHub token in GH_TOKEN or GITHUB_TOKEN; a verdict judges authors against the token's login, which only an authenticated read has")
+		if !loggedIn {
+			t.Skip("no GitHub login on this machine; a verdict judges authors against the token's login, which only an authenticated read has")
 		}
 		login, err := repo.TokenLogin()
 		if err != nil || login == "" {
@@ -152,11 +136,7 @@ func TestRepo_ReadsRealGitHub(t *testing.T) {
 			t.Errorf("ReadIssue(%d).ReadAt is zero; want the date of GitHub's answer", realClosedPull)
 		}
 
-		edited, err := hubissues.Open("https://github.com/cli/cli.git")
-		if err != nil {
-			t.Fatalf("Open(cli/cli) error = %v", err)
-		}
-		edits, err := edited.IssueEdits(68)
+		edits, err := hubissues.New(client, "cli", "cli").IssueEdits(68)
 		if err != nil || !reflect.DeepEqual(edits, recordedEdits) {
 			t.Errorf("IssueEdits(68) of cli/cli = %+v, %v; want what the recording reads as, %+v", edits, err, recordedEdits)
 		}

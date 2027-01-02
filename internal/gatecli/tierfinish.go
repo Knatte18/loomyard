@@ -166,7 +166,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(counted.failures),
 		failures:      counted.failures, causes: causes, unparsed: counted.unparsed, packageTimes: counted.packageTimes,
 		buildErrors: counted.buildErrors, unrun: unrun, toolSkips: counted.toolSkips, outcomes: counted.outcomes,
-		selectedNothing: counted.selectedNothing,
+		selectedNothing: counted.selectedNothing, cutShort: counted.cutShort,
 	}
 }
 
