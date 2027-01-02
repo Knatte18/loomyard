@@ -70,13 +70,17 @@ func TestPauseAndConfirm(t *testing.T) {
 			}
 			w.readings = tt.readings
 
-			got, err := PauseAndConfirm(w.deps(), PauseConfirmRequest{Caller: caller, Requester: requesterExternal})
+			told := ""
+			got, err := PauseAndConfirm(w.deps(), PauseConfirmRequest{Caller: caller, Requester: requesterExternal, Withheld: func(reason string) { told = reason }})
 
 			if err != nil {
 				t.Fatalf("PauseAndConfirm() error = %v; want none", err)
 			}
 			if got.Outcome != tt.wantOutcome || got.Withheld != tt.wantWithheld {
 				t.Errorf("PauseAndConfirm() = %+v; want outcome %d withheld %q", got, tt.wantOutcome, tt.wantWithheld)
+			}
+			if told != tt.wantWithheld {
+				t.Errorf("PauseAndConfirm() told the reason %q while it waited; want %q", told, tt.wantWithheld)
 			}
 			if (got.Owned != nil) != tt.wantOwned {
 				t.Errorf("PauseAndConfirm() owned = %+v; want owned %v", got.Owned, tt.wantOwned)

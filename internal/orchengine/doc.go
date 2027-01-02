@@ -259,6 +259,9 @@
 // A watcher told a `WatchRestart` asks Session.SwitchAccountOnLimit first and calls OrchRestart.Resume on a switch.
 // A refused resume calls OrchRestart.Fresh; a failed restart ends the watcher.
 // A restart whose strand was replaced or removed meanwhile launches nothing.
+// A resume refused with ErrStopUnderWay sets State.LimitSwitched.
+// The watcher then resumes that strand on this limit and every later one without another switch.
+// A second switch would block the account the first one moved to.
 //
 // # A session ended in its pane
 //
@@ -274,6 +277,8 @@
 // A note that cannot be made is left out of such a restart, which goes on and keeps the mark.
 // A new session id on the same strand, as after a `/clear`, drops the mark.
 // A beam's owner check runs first, so a beam another machine owns is stopped instead.
+// A restart refused with ErrStopUnderWay leaves the strand exited, and the watcher asks again at each tick:
+// a stop that finishes takes the strand down and so ends the watcher, and one that dies lets the relaunch through.
 // A session that ended within a minute of its launch is not relaunched, so a session that cannot stay up never loops;
 // the watcher ends then, as it does after a failed relaunch.
 // A strand reed shows down, as after `lym orch stop` or `lym beam stop`, ends the watcher.

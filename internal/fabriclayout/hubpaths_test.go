@@ -38,6 +38,7 @@ func TestHubPaths(t *testing.T) {
 		{"ReportReadsDir", ReportReadsDir("/h"), slash(scratch + "/report-reads")},
 		{"FrontTaskScratchDir", FrontTaskScratchDir("/h"), slash(scratch + "/fronttask")},
 		{"ActionRunsDir", ActionRunsDir("/h"), slash(scratch + "/action")},
+		{"HubStopLockPath", HubStopLockPath("/h"), slash(scratch + "/hub-stop.lock")},
 		{"HubLogsDir", HubLogsDir("/h"), slash(scratch + "/logs")},
 		{"LogArchiveDir", LogArchiveDir("/h"), slash(scratch + "/log-archive")},
 		{"RunProcDir", RunProcDir("/h"), slash(scratch + "/runproc")},

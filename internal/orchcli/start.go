@@ -482,6 +482,7 @@ func (c *orchCLI) prepare(report *BeamUpReport, claimPrime bool) string {
 
 // beamUp brings the beam up over a wired receiver.
 // It holds start.lock throughout, so a stop or a status restart never races it.
+// It refuses while a stop of the hub or of the worktree is under way.
 // A failure after the reconcile reports whatever the reconcile changed as partial.
 func (c *orchCLI) beamUp(opts BeamUpOptions) (report BeamUpReport, err error) {
 	report = BeamUpReport{
@@ -499,6 +500,9 @@ func (c *orchCLI) beamUp(opts BeamUpOptions) (report BeamUpReport, err error) {
 		return report, err
 	}
 	defer func() { _ = startLock.Release() }()
+	if err := c.refuseUnderStop(); err != nil {
+		return report, err
+	}
 
 	note := ""
 	if opts.Prepare {

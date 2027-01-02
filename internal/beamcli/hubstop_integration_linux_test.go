@@ -1,8 +1,10 @@
 // hubstop_integration_linux_test.go drives the hub stop over real processes that serve the whole hub.
+// A second stop during a running one starts nothing.
 
 package beamcli
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -27,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
+	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
@@ -95,8 +99,24 @@ func TestHubStop_EndsEveryProcessThatServesTheHub(t *testing.T) {
 		})
 	}
 
+	running, acquired, err := acquireHubStopLock(h.Path)
+	if err != nil || !acquired {
+		t.Fatalf("acquireHubStopLock() = %v, %v; want the lock", acquired, err)
+	}
+	for _, args := range [][]string{{"stop", "--all"}, {"stop", "--all", "--" + stopDetachedFlag}} {
+		var out bytes.Buffer
+		clihelp.ExecuteIn(Command(), h.PrimeWorktree(), &out, args)
+		result, _ := envelope.RequireOK(t, out.String()).Raw["result"].(map[string]any)
+		if result["already_under_way"] == nil {
+			t.Errorf("lym beam %v during a hub stop = %s; want it to say that one is under way", args, out.String())
+		}
+	}
+	if err := running.Release(); err != nil {
+		t.Fatalf("release the hub stop's lock: %v", err)
+	}
+
 	// The steps that reach tmux and the machine's sessions do nothing here; every other step is the real one.
-	steps := hubStopStepsFor(context.Background(), h.Location, "")
+	steps := hubStopStepsFor(context.Background(), h.Location, "", &stopProgress{show: func(string) {}})
 	steps.pause = func() (hibernateengine.HubPause, error) { return hibernateengine.HubPause{}, nil }
 	steps.worktrees = func() ([]*lymcwd.Location, []*lymcwd.Location, error) { return nil, nil, nil }
 	steps.downSession = func(*lymcwd.Location) (reedcli.DownReport, error) { return reedcli.DownReport{}, nil }

@@ -1,6 +1,7 @@
 // beamdown_test.go pins the order of `lym beam stop`.
 // It removes the orch strand first, ends the dobby only when it is live, and ends the orch's process last,
 // so a second call stops nothing.
+// Nothing starts the worktree again until the stop has ended.
 
 package orchcli
 
@@ -117,6 +118,9 @@ func TestBeamDown_StopsOrchThenTheDobbyThenTheOrchProcess(t *testing.T) {
 			}
 			h.cli.endOrch = func() ([]runproc.Ended, error) {
 				h.calls = append(h.calls, "end-orch")
+				if _, err := h.cli.beamUp(BeamUpOptions{}); !errors.Is(err, orchengine.ErrStopUnderWay) {
+					t.Errorf("beamUp() during the stop = %v; want ErrStopUnderWay", err)
+				}
 				if tt.endOrchFails {
 					return nil, errors.New("refused")
 				}
@@ -141,6 +145,9 @@ func TestBeamDown_StopsOrchThenTheDobbyThenTheOrchProcess(t *testing.T) {
 			if report.OrchRemoved != tt.wantOrchGone || report.DobbyEnded != tt.wantDobbyEnded || report.OrchProcessEnded != tt.wantOrchProcessEnded {
 				t.Errorf("beamDown() = %+v; want orch removed %v, dobby ended %v and orch process ended %v",
 					report, tt.wantOrchGone, tt.wantDobbyEnded, tt.wantOrchProcessEnded)
+			}
+			if err := h.cli.refuseUnderStop(); err != nil {
+				t.Errorf("refuseUnderStop() after the stop = %v; want starts allowed again", err)
 			}
 			if report.Worktree != h.cli.location.WorktreeName {
 				t.Errorf("beamDown() worktree = %q; want %q", report.Worktree, h.cli.location.WorktreeName)

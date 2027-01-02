@@ -119,6 +119,9 @@ const ForeignWaitsFileName = "foreign-waits.json"
 // RewriteFormatLockName is the lock file, under the hub's board-level `.lym`, that formatting a rewritten block holds.
 const RewriteFormatLockName = "rewrite-format.lock"
 
+// HubStopLockName is the lock file, under the hub's board-level `.lym`, that a stop of the whole hub holds while it runs.
+const HubStopLockName = "hub-stop.lock"
+
 // DriftJudgeDirName is the directory under the hub's board-level `.lym` that holds the task checkout snapshots.
 // Each task's snapshot of its checkouts is taken before the drift judge runs.
 const DriftJudgeDirName = "drift-judge"

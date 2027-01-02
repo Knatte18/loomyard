@@ -29,6 +29,7 @@ type Paths struct {
 	StateLockPath    string // Advisory lock guarding StatePath.
 	WatchLockPath    string // Lock held for the watcher's life.
 	StartLockPath    string // Lock serializing `start`.
+	StopLockPath     string // Lock held while the worktree's orch and dobby are being stopped.
 	CycleRequestPath string // Marker file a `refresh` or `distill` request writes.
 	ResumeMarkPath   string // Mark that the session-start hook delivered the resume pointer.
 	HandoffsDir      string // One timestamped handoff file per cycle.
@@ -224,6 +225,13 @@ type State struct {
 	UsageLimitResetsAt time.Time `json:"usage_limit_resets_at"`
 	// UsageLimitWakeAt is when the wake line is next due to be typed into the orch; zero while no limit stands.
 	UsageLimitWakeAt time.Time `json:"usage_limit_wake_at"`
+	// LimitSwitched is true when a usage limit moved the run to another account and the resume onto it was refused,
+	// so the session Strand runs is still on the limited account.
+	// While it is set, no usage limit of that session is switched again, not even a later one.
+	// The run's record names the account it moved to, and a switch would block that one.
+	// Every fresh launch or bind clears it.
+	// A state file an older binary wrote decodes with it false.
+	LimitSwitched bool `json:"limit_switched"`
 }
 
 // The resuming phase's steps, persisted in State.ReloadStep.
@@ -529,7 +537,7 @@ func NewHandoffPath(p Paths, now time.Time) string {
 // The pending step, the pointer mark bound, the note request's id and a refusal's standing are cleared too.
 // The stuck reason and the recorded fresh-launch failure are cleared as well:
 // they belong to the abandoned phase or an earlier launch.
-// A usage limit is cleared.
+// A usage limit is cleared, and so is the mark of an account switch made for one.
 // The context reading and the turn end it was taken through are cleared, since they describe the previous session.
 // CompactionBaseline and LaunchedAt become launchedAt,
 // so a compaction boundary the session already carried never triggers a reload.
@@ -560,6 +568,7 @@ func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {
 	s.Stuck, s.StuckByCreel = "", false
 	s.FreshLaunchFailure, s.ResumeLineWithdrawn = "", false
 	s.UsageLimitAt, s.UsageLimitResetsAt, s.UsageLimitWakeAt = time.Time{}, time.Time{}, time.Time{}
+	s.LimitSwitched = false
 	s.WatcherExit = ""
 	return s
 }

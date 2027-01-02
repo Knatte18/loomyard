@@ -313,7 +313,7 @@ func (w *Watcher) tick() (done bool, err error) {
 		}
 	}
 	if lastTurnEnd != nil && w.restart != nil {
-		// A restart rebinds the state to a new strand or ends the watcher, so the cursor stays and nothing is saved after it.
+		// The cursor stays: a restart rebinds the state or ends the watcher, and one a stop refused reads this turn end again.
 		if restarted, ended, err := w.restartOnTurnEnd(st, limit, *lastTurnEnd); restarted {
 			return ended, err
 		}

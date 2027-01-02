@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -165,6 +166,19 @@ func TestOrchInBeam(t *testing.T) {
 			if live, err := watch.Live(); err != nil || live != row.wantLive {
 				t.Errorf("Live() of a beam %s = %v, %v; want %v, nil", row.name, live, err, row.wantLive)
 			}
+		}
+
+		primeWatch := orchCLI{location: h.Location, paths: orchPaths(h.Location)}
+		ownPrime, err := primeWatch.ownDobbyWatch()
+		if err != nil {
+			t.Fatalf("ownDobbyWatch() of the prime = _, %v; want none", err)
+		}
+		if live, err := ownPrime.Live(); err != nil || live {
+			t.Errorf("Live() of the prime with no dobby = %v, %v; want false, nil", live, err)
+		}
+		holdStopLock(t, fabriclayout.HubStopLockPath(h.Path))
+		if live, err := ownPrime.Live(); err != nil || !live {
+			t.Errorf("Live() of the prime during a hub stop = %v, %v; want its dobby down on purpose", live, err)
 		}
 	}
 

@@ -24,6 +24,7 @@ func Paths(location *lymcwd.Location) orchengine.Paths {
 		StateLockPath:    filepath.Join(dir, "state.json.lock"),
 		WatchLockPath:    filepath.Join(dir, "watch.lock"),
 		StartLockPath:    filepath.Join(dir, "start.lock"),
+		StopLockPath:     filepath.Join(dir, "stop.lock"),
 		CycleRequestPath: filepath.Join(dir, "cycle-request"),
 		ResumeMarkPath:   filepath.Join(dir, "resume-mark"),
 		HandoffsDir:      agentdirs.Handoffs(dir),

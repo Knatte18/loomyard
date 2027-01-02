@@ -380,9 +380,10 @@ orch back and its dobby stays down, so the operator can follow a halted Finalize
 the orch.
 
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
-A dev build refuses every hub that is not its sandbox, before it writes anything.
+It refuses during a stop of the hub or of the beam.
+A dev build refuses every hub that is not its sandbox.
 A hub whose folder was moved or copied by hand is refused, naming the "lym hub move" call that mends it.
-It prints the outcome per beam and exits non-zero when any beam failed to come up.
+It prints the outcome per beam and exits non-zero when one failed.
 
 Example:
   lym beam start
@@ -516,12 +517,14 @@ stops only when it is live, so a second call stops nothing, and the next
 end with it, and the next dobby of the beam resumes those runs.
 
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
+It refuses during another stop of the same beam.
 It prints what it stopped.
 
 With --all it takes down the hub, whoever owns each worktree, and writes no
 tracked record.
 It re-starts itself detached in the prime, printing that pid, so ending
-the calling session does not cut it.
+the calling session does not cut it. It shows what it waits for on the hub's
+terminals. While a stop runs, a second one only says so, and no orch or dobby starts.
 The detached process pauses the hub and waits for hibernate's confirmation that every
 session is idle, no network call is in flight and no land lock is held; past
 hibernate's wait it goes on and names what was still busy. It then downs each task
@@ -566,6 +569,13 @@ func stop(cmd *cobra.Command, slug string) (*orchcli.BeamDownReport, error) {
 	target, err := resolveBeamTarget(location, slug)
 	if err != nil {
 		return nil, err
+	}
+	holder, underWay, err := orchcli.BeamStopUnderWay(target.Location)
+	if err != nil {
+		return nil, fmt.Errorf("lym beam stop: read whether a stop is under way: %w", err)
+	}
+	if underWay {
+		return nil, fmt.Errorf("lym beam stop: a stop of %s is already under way (%s); way forward: let it end", target.Label, holder)
 	}
 	report, err := orchcli.BeamDown(target.Location)
 	if err != nil {

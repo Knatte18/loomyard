@@ -172,6 +172,12 @@ func RewriteFormatLockPath(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.RewriteFormatLockName)
 }
 
+// HubStopLockPath returns the lock file that is held exclusively for as long as a stop of the whole hub runs.
+// It is `.lym/hub-stop.lock` in the Bolt checkout.
+func HubStopLockPath(hub string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.HubStopLockName)
+}
+
 // HubLogsDir returns the hub-level directory where the shared per-hub reed server writes its runtime log.
 // It is `logs` in the Bolt checkout's `.lym`.
 func HubLogsDir(hub string) string {

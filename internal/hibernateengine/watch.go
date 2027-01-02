@@ -531,6 +531,8 @@ type PauseConfirmRequest struct {
 	// Carried, when set, is asked before each reading whether the caller still wants the wait;
 	// false ends it as ConfirmationStopped.
 	Carried func() bool
+	// Withheld, when set, is called after each reading that withholds the confirmation, with its reason.
+	Withheld func(reason string)
 }
 
 // HubPause is what one PauseAndConfirm did.
@@ -576,11 +578,13 @@ func PauseAndConfirm(deps Deps, req PauseConfirmRequest) (HubPause, error) {
 			return result, err
 		}
 	}
-	carried := req.Carried
-	if carried == nil {
-		carried = func() bool { return true }
+	if req.Carried == nil {
+		req.Carried = func() bool { return true }
 	}
-	result.Outcome, result.Withheld = awaitConfirmation(deps, report, req.Requester, carried)
+	if req.Withheld == nil {
+		req.Withheld = func(string) {}
+	}
+	result.Outcome, result.Withheld = awaitConfirmation(deps, report, req)
 	return result, nil
 }
 
@@ -588,9 +592,9 @@ func PauseAndConfirm(deps Deps, req PauseConfirmRequest) (HubPause, error) {
 // and returns how the wait ended, with the last withholding reason when it timed out.
 // The wait gives up after ten minutes, and lasts up to sixty minutes while forks alone withhold the confirmation.
 // The first reading also withholds while the pause report lists a strand still busy or a refused one.
-// carried is asked before each reading, and false stops the wait.
+// req must have its Carried and Withheld set.
 // A reading error is logged and counts as unconfirmed and as not fork-only.
-func awaitConfirmation(deps Deps, report tenderengine.PauseReport, requester string, carried func() bool) (Confirmation, string) {
+func awaitConfirmation(deps Deps, report tenderengine.PauseReport, req PauseConfirmRequest) (Confirmation, string) {
 	withheld := ""
 	forkOnly := false
 	for reading := 0; reading <= confirmForkRereads; reading++ {
@@ -600,7 +604,7 @@ func awaitConfirmation(deps Deps, report tenderengine.PauseReport, requester str
 			}
 			deps.Sleep(confirmInterval)
 		}
-		if !carried() {
+		if !req.Carried() {
 			return ConfirmationStopped, ""
 		}
 		status, err := deps.TenderStatus()
@@ -611,9 +615,10 @@ func awaitConfirmation(deps Deps, report tenderengine.PauseReport, requester str
 		if err != nil {
 			logger.Debug("hibernate: a confirmation reading failed", "error", err)
 			withheld, forkOnly = "a confirmation reading failed: "+err.Error(), false
+			req.Withheld(withheld)
 			continue
 		}
-		ok, hubEntry, onlyForks, reason := confirmed(status, landLockReason, requester)
+		ok, hubEntry, onlyForks, reason := confirmed(status, landLockReason, req.Requester)
 		switch {
 		case !hubEntry:
 			return ConfirmationLifted, ""
@@ -627,6 +632,7 @@ func awaitConfirmation(deps Deps, report tenderengine.PauseReport, requester str
 		}
 		logger.Debug("hibernate: the pause is not confirmed", "reason", reason)
 		withheld, forkOnly = reason, onlyForks
+		req.Withheld(withheld)
 	}
 	return ConfirmationTimedOut, withheld
 }

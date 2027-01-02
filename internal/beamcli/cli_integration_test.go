@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
@@ -201,6 +202,28 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 			args:  []string{"stop", "b", "--all"},
 			want:  []string{"lym beam stop: a slug and --all are exclusive; way forward: drop the slug to stop the whole hub on this machine, or drop --all to stop b alone"},
 			check: startWroteNothing,
+		},
+		{
+			name: "StopOfABeamThatIsBeingStoppedStartsNoSecondStop",
+			prepare: func(t *testing.T) {
+				orchDir := filepath.Join(h.PairCodeWorktree("b"), ".lym", "orch")
+				if err := os.MkdirAll(orchDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				held, err := lock.AcquireWriteLock(filepath.Join(orchDir, "stop.lock"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					_ = held.Release()
+					if err := os.RemoveAll(orchDir); err != nil {
+						t.Error(err)
+					}
+				})
+			},
+			cwd:  h.PrimeWorktree(),
+			args: []string{"stop", "b"},
+			want: []string{"lym beam stop: a stop of b is already under way"},
 		},
 		{
 			name:  "StartOutsideAHubNamesWhereToRun",

@@ -23,6 +23,15 @@
 // A step's failure does not skip the later steps, and every failure is returned.
 // `OrchLive` reports whether a worktree's orch is live.
 //
+// # No start during a stop
+//
+// A stop of a worktree, `BeamDown`, and a stop of the whole hub each hold a lock of their own while they run.
+// Meanwhile every start here refuses with `orchengine.ErrStopUnderWay`:
+// `BeamUp`, `RestartOrch`, the account move and the watcher's relaunch.
+// The watcher's dobby check reads a dobby that is gone as down on purpose.
+// The lock goes with its process, so a stop that dies holds back nothing.
+// `HubStopUnderWay` and `BeamStopUnderWay` tell a second stop that one is under way.
+//
 // # The role file and the handoff
 //
 // `BeamUp` records the orch session's id in orch's state and resumes it after a reboot, a `stop` or a dead strand.

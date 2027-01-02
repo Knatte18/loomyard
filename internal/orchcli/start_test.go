@@ -640,6 +640,8 @@ func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 		// resumeErr is what the resume fails with;
 		// nil starts it.
 		resumeErr error
+		// hubStopping has a stop of the whole hub run meanwhile, which refuses the relaunch.
+		hubStopping bool
 		// wantResumes is the session id each launch resumed, in launch order, empty for a fresh launch.
 		wantResumes []string
 		// wantSaved is the session id the saved state records afterwards.
@@ -668,6 +670,7 @@ func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 			name: "AFreshRestartGoesOnWithoutANoteItCannotMake", marked: true, relaunch: freshRestart(errors.New("no worktree list")),
 			wantResumes: []string{""}, wantSaved: "minted-id", wantMark: true,
 		},
+		{name: "AnOrchLeftDuringAHubStopStaysDown", relaunch: relaunchAfterExit, hubStopping: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -677,7 +680,17 @@ func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 			h.starter.resumeErr = tt.resumeErr
 			saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "exited", SessionID: recordedTestSessionID, ExitRelaunch: tt.marked})
 
+			if tt.hubStopping {
+				holdStopLock(t, fabriclayout.HubStopLockPath(h.cli.location.HubPath))
+			}
+
 			next, err := tt.relaunch(h.cli, h.state(t))
+			if tt.hubStopping {
+				if !errors.Is(err, orchengine.ErrStopUnderWay) || next.Strand != "exited" || len(h.calls) != 0 {
+					t.Errorf("relaunch = %+v, %v with calls %v; want ErrStopUnderWay and the exited strand left alone", next, err, h.calls)
+				}
+				return
+			}
 			if err != nil || next.Strand != "new-guid" || next.SessionID != tt.wantSaved || next.ExitRelaunch != tt.wantMark {
 				t.Fatalf("relaunch = %+v, %v; want strand new-guid, session %q, exit-relaunch mark %v and no error", next, err, tt.wantSaved, tt.wantMark)
 			}
@@ -696,6 +709,19 @@ func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 }
 
 const recordedTestSessionID = "11111111-2222-3333-4444-555555555555"
+
+// holdStopLock holds the lock at path, as a running stop does, until the test ends.
+func holdStopLock(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	held, err := lock.AcquireWriteLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+}
 
 func TestStart_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -743,6 +769,14 @@ func TestStart_Refusals(t *testing.T) {
 				}
 			},
 			wantIn: []string{"no usable shortname record"},
+		},
+		{
+			name: "a stop of the whole hub under way starts nothing",
+			seed: func(t *testing.T, h *startHarness) {
+				holdStopLock(t, fabriclayout.HubStopLockPath(h.cli.location.HubPath))
+			},
+			wantIn:             []string{"the whole hub is being stopped", "lym beam start"},
+			wantNothingStarted: true,
 		},
 	}
 	for _, c := range cases {

@@ -750,6 +750,7 @@ func recordingTmux(t *testing.T) (tmuxPath string, calls func() [][]string) {
 // toggleOutcomeShowsOnTheClickingClient pins the tmux calls that show a toggle's outcome on the clicking client's bar.
 // A message is shown on the clicking client first for ten seconds, with every # and % doubled,
 // and the bar redraw follows in every case.
+// A message for the whole hub reaches every attached client the same way, for a shorter time.
 // Only a spawned stand-in shows these calls.
 // It sets the process-global version probe.
 func toggleOutcomeShowsOnTheClickingClient(t *testing.T) {
@@ -780,5 +781,19 @@ func toggleOutcomeShowsOnTheClickingClient(t *testing.T) {
 				t.Errorf("ShowToggleOutcome(%q) tmux calls = %q; want %q", tt.message, got, want)
 			}
 		})
+	}
+
+	e := &Engine{tmux: newTmuxCmdForSocketPath("tmux", socketPath)}
+	fake := installFakeTmux(t, e)
+	fake.answer("list-clients", "/dev/pts/7\n/dev/pts/9\n", nil)
+	if err := e.ShowOnEveryClient("50% done"); err != nil {
+		t.Fatalf("ShowOnEveryClient() = %v; want none", err)
+	}
+	want := [][]string{
+		{"display-message", "-d", "3000", "-c", "/dev/pts/7", "50%% done"},
+		{"display-message", "-d", "3000", "-c", "/dev/pts/9", "50%% done"},
+	}
+	if got := fake.ArgvFor("display-message"); !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Errorf("ShowOnEveryClient() messages = %q; want %q", got, want)
 	}
 }

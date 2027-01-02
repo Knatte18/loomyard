@@ -18,7 +18,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// stopStartLockWait bounds how long `stop` waits for start.lock.
+// stopStartLockWait bounds how long a stop waits for start.lock, and for another stop of the same worktree.
 // A bring-up and an orch relaunch hold start.lock while they launch.
 const stopStartLockWait = time.Minute
 
@@ -45,6 +45,7 @@ type BeamDownReport struct {
 // The strand's removal ends the orch's pane and every process below it, so a caller inside that pane ends there;
 // the dobby and the provider process are ended only for a caller outside it.
 // Each part stops only when live, so a second call stops nothing.
+// Until it returns or its process dies, no orch or dobby of the worktree is started.
 func BeamDown(location *lymcwd.Location) (BeamDownReport, error) {
 	c := &orchCLI{}
 	if err := wireCLI(c, location); err != nil {
@@ -86,6 +87,18 @@ func (c *orchCLI) callerBelowOrchPane() (bool, error) {
 // Ending the dobby and the orch process signals no other process of the beam.
 func (c *orchCLI) beamDown() (BeamDownReport, error) {
 	report := BeamDownReport{Worktree: c.location.WorktreeName}
+	if err := os.MkdirAll(c.paths.Dir, 0o755); err != nil {
+		return report, fmt.Errorf("orch: create %s: %w", c.paths.Dir, err)
+	}
+	stopLock, acquired, err := lock.AcquireWriteLockWithin(c.paths.StopLockPath, c.startLockWait)
+	if err != nil {
+		return report, err
+	}
+	if !acquired {
+		return report, fmt.Errorf("orch: another stop of %s is still under way (%s); way forward: run `lym beam stop` again once it ends", c.location.WorktreeName, lock.HolderNote(c.paths.StopLockPath))
+	}
+	defer func() { _ = stopLock.Release() }()
+
 	removed, strand, err := c.stopOrch()
 	if err != nil {
 		return report, err

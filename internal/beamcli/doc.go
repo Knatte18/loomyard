@@ -185,7 +185,8 @@
 // A beam that fails to come up records its error on its entry, the others still start, and the verb exits non-zero.
 // A beam held by its own pawl run's landing gets its orch back, and its dobby stays down.
 // The verb is idempotent.
-// A dev build refuses it in a hub that is not its sandbox.
+// A dev build refuses it in a hub that is not its sandbox, before it writes anything.
+// It refuses while a stop of the hub or of the beam is under way.
 //
 // # stop
 //
@@ -193,10 +194,15 @@
 // and ends the beam's orch, its dobby and the orch session's provider process.
 // The run loops below the dobby end with it, and the beam's next dobby resumes their runs, as after a pause.
 // Only a cancel or a hand-over to another machine leaves a run halted for its parent.
+// It refuses while another stop of the same beam is under way.
 //
 // `stop --all` takes the hub down on this machine, every worktree whoever owns it, and writes no tracked record.
 // It runs detached, so the end of the session it ran from does not cut it.
 // It goes past every failed step and names each in its report, which goes to lym's log.
+// It shows on every terminal attached to the hub that it has begun and what it waits for.
+// It holds the hub's stop lock while it runs, under which no orch or dobby of the hub is started.
+// An orch the operator closes meanwhile therefore stays down, and a second `stop --all` only says that one is under way.
+// The lock goes with the process, so a stop that dies holds back no start.
 // Once every session is down it ends the processes that serve the whole hub:
 // the Slack relay, the detached pushers, the creel daemon and last the gate farm's listener.
 // Each comes back with the next start or the next verb that needs it, and a push cut off stays owed.

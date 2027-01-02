@@ -1,5 +1,6 @@
 // hubstop_test.go pins the order of the hub stop's sequence and the command the caller starts detached.
 // It also pins that the stop lifts only its own pause entry and goes past an unconfirmed pause and each failed step.
+// The readings at which the stop shows what it waits for are pinned too.
 
 package beamcli
 
@@ -33,6 +34,23 @@ func TestDetachedStopCommand_RunsDetachedAtThePrimesAnchor(t *testing.T) {
 	}
 	if wantDir := filepath.Join("/hub", "prime", "backend"); cmd.Dir != wantDir {
 		t.Errorf("detachedStopCommand() dir = %q; want the prime's anchor %q", cmd.Dir, wantDir)
+	}
+}
+
+func TestStopProgress_ShowsANewReasonAtOnceAndAStandingOneNowAndThen(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	var shownAt []int
+	reading := 0
+	progress := &stopProgress{show: func(string) { shownAt = append(shownAt, reading) }}
+	for _, reason := range []string{"a", "a", "b", "b", "b", "b", "b", "b", "b", "a"} {
+		reading++
+		progress.waitsFor(reason)
+	}
+
+	if want := []int{1, 3, 9, 10}; !slices.Equal(shownAt, want) {
+		t.Errorf("waitsFor() showed the reason at readings %v; want %v", shownAt, want)
 	}
 }
 

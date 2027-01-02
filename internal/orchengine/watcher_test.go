@@ -966,6 +966,8 @@ func TestWatcher_RestartFlow(t *testing.T) {
 		// wantSent answers the calls act adds, from the calls made before it; nil means none.
 		wantSent     func(before []string) []string
 		wantRestarts []string
+		// keepsStrand wants the launched strand kept after a restart that launched nothing.
+		keepsStrand bool
 		// holdFirst wants the creel hold as act's first creel call.
 		holdFirst bool
 		check     func(t *testing.T, e *watchEnv, logs string)
@@ -1247,7 +1249,22 @@ func TestWatcher_RestartFlow(t *testing.T) {
 			t.Errorf("last read guid = %q, switch asks = %v; want %q and the one ask", got, e.s.switchAsks, restartStrand)
 		}
 	}
-	rows = append(rows, switched, noSwitch, failedSwitch, failedResume, readsNewStrand)
+	heldResume := limitRow("LimitWithAResumeRefusedDuringAStopSwitchesOnce", true, nil, fmt.Errorf("refused: %w", ErrStopUnderWay))
+	heldResume.act = func(e *watchEnv) bool {
+		e.tick()
+		// A watcher that replaced this one reads the same turn end.
+		e.w = e.newWatcher()
+		e.withRestarts()
+		e.tick()
+		return false
+	}
+	heldResume.wantRestarts, heldResume.keepsStrand = []string{"resume", "resume"}, true
+	heldResume.check = func(t *testing.T, e *watchEnv, _ string) {
+		if !slices.Equal(e.s.switchAsks, []string{"limited"}) {
+			t.Errorf("switch asks = %v; want the one ask", e.s.switchAsks)
+		}
+	}
+	rows = append(rows, switched, noSwitch, failedSwitch, failedResume, readsNewStrand, heldResume)
 
 	exited := []struct {
 		name           string
@@ -1263,6 +1280,7 @@ func TestWatcher_RestartFlow(t *testing.T) {
 		{name: "AnExitedStrandOfABeamOwnedElsewhereIsStopped", uptime: time.Hour, ownedElsewhere: true, wantDone: true, wantExit: "owned by machine there"},
 		{name: "ADownStrandEndsTheWatcher", down: true, uptime: time.Hour, wantDone: true, wantExit: "strand gone"},
 		{name: "ASessionEndedSoonAfterItsLaunchEndsTheWatcher", uptime: 10 * time.Second, wantDone: true, wantExit: "session ended 10s after its launch"},
+		{name: "ARelaunchRefusedDuringAStopKeepsTheWatcher", uptime: time.Hour, exitedErr: fmt.Errorf("refused: %w", ErrStopUnderWay), wantRestarts: []string{"exited"}},
 		{name: "AFailedRelaunchEndsTheWatcher", uptime: time.Hour, exitedErr: errBoom, wantDone: true, wantRestarts: []string{"exited"}, wantExit: "relaunch after the session ended failed"},
 	}
 	for _, x := range exited {
@@ -1289,6 +1307,7 @@ func TestWatcher_RestartFlow(t *testing.T) {
 			wantDone:     x.wantDone,
 			wantPhase:    PhaseIdle,
 			wantRestarts: x.wantRestarts,
+			keepsStrand:  errors.Is(x.exitedErr, ErrStopUnderWay),
 			check: func(t *testing.T, e *watchEnv, _ string) {
 				if x.ownedElsewhere && !slices.Equal(stops, []string{"s1"}) {
 					t.Errorf("strand stops = %v; want the launched strand stopped once", stops)
@@ -1363,8 +1382,14 @@ func TestWatcher_RestartFlow(t *testing.T) {
 			if !slices.Equal(e.calls, tt.wantRestarts) {
 				t.Errorf("restarts = %v, want %v", e.calls, tt.wantRestarts)
 			}
-			if len(tt.wantRestarts) != 0 && !tt.wantDone && e.state().Strand != restartStrand {
-				t.Errorf("state strand = %q, want the restart's %q", e.state().Strand, restartStrand)
+			if len(tt.wantRestarts) != 0 && !tt.wantDone {
+				wantStrand := restartStrand
+				if tt.keepsStrand {
+					wantStrand = "s1"
+				}
+				if got := e.state().Strand; got != wantStrand {
+					t.Errorf("state strand = %q, want %q", got, wantStrand)
+				}
 			}
 			if tt.holdFirst {
 				if got := e.c.calls[creelCalls]; got != "hold:"+fakeOrchStrandName {

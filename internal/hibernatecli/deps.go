@@ -71,12 +71,13 @@ func NewDobbyCarrier(prime *lymcwd.Location) (*hibernateengine.Carrier, error) {
 // PauseHub pauses the hub of location and confirms that it is quiet on this machine.
 // The entry it owns records caller as its caller label;
 // requester is the strand the confirmation leaves out when it is the orch's.
-func PauseHub(location *lymcwd.Location, caller, requester string) (hibernateengine.HubPause, error) {
+// withheld is called with the reason each time the hub reads as not yet quiet.
+func PauseHub(location *lymcwd.Location, caller, requester string, withheld func(reason string)) (hibernateengine.HubPause, error) {
 	deps, err := hubDeps(location)
 	if err != nil {
 		return hibernateengine.HubPause{}, err
 	}
-	return hibernateengine.PauseAndConfirm(deps, hibernateengine.PauseConfirmRequest{Caller: caller, Requester: requester})
+	return hibernateengine.PauseAndConfirm(deps, hibernateengine.PauseConfirmRequest{Caller: caller, Requester: requester, Withheld: withheld})
 }
 
 // hubDeps fills the engine's Deps for the hub location belongs to.

@@ -30,8 +30,9 @@ type DobbyWatch struct {
 	// Live reports whether the dobby runs, or is down on purpose and so is not to be started.
 	Live func() (bool, error)
 	// Start brings the dobby up.
-	// It reports whether it found the dobby live already, and returns why the dobby did not come up, nil once it did.
-	Start func() (foundLive bool, err error)
+	// It reports whether there was nothing to start, the dobby being live already or down on purpose.
+	// It returns why the dobby did not come up, nil once it did.
+	Start func() (nothingToStart bool, err error)
 	// Post sends one line to the orch.
 	Post func(line string) error
 	// Hold is locked over each read and the start and posts that follow it, and free while the check waits.
@@ -46,7 +47,7 @@ type DobbyWatch struct {
 // It exists so a dobby that died, as at an OOM kill, never leaves the runs it drives unattended for long.
 // A dobby that reads not live at two reads in a row is started through Start, once per absence,
 // and the orch is told once of that start or of the error that kept the dobby down.
-// A start that finds the dobby live ends the absence, and the orch is told nothing.
+// A start with nothing to start ends the absence, and the orch is told nothing.
 // Nothing carries over to a new process:
 // it begins a new absence, may start the dobby once more, and holds no line the old one had not posted.
 // A dobby still not live at two more reads after a start that succeeded is gone again:
@@ -116,9 +117,9 @@ func (c *dobbyCheck) read() {
 	switch {
 	case !c.started:
 		logger.Warn("orch: the dobby is not running; the watcher starts it", "worktree", c.watch.Worktree)
-		foundLive, err := c.watch.Start()
-		if foundLive {
-			logger.Info("orch: the start found the dobby live", "worktree", c.watch.Worktree, "error", err)
+		nothingToStart, err := c.watch.Start()
+		if nothingToStart {
+			logger.Info("orch: the start found nothing to start", "worktree", c.watch.Worktree, "error", err)
 			return
 		}
 		c.started = true

@@ -222,12 +222,16 @@ func (c *orchCLI) restartWatchedOrch(asked orchengine.State, fresh bool, readSlu
 // It returns the state to go on with.
 // Whoever held the lock first may have replaced or removed the strand of asked;
 // then nothing is relaunched, and the persisted state is returned.
+// While a stop of the hub or of the worktree is under way it relaunches nothing and returns orchengine.ErrStopUnderWay.
 func (c *orchCLI) restartForWatcher(asked orchengine.State, fresh bool, note launchNote) (orchengine.State, error) {
 	startLock, err := lock.AcquireWriteLock(c.paths.StartLockPath)
 	if err != nil {
 		return asked, err
 	}
 	defer func() { _ = startLock.Release() }()
+	if err := c.refuseUnderStop(); err != nil {
+		return asked, err
+	}
 
 	persisted, err := orchengine.LoadState(c.paths)
 	if err != nil {

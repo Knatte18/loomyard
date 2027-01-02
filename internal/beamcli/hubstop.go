@@ -46,9 +46,12 @@ const (
 	endedRelayReleaseWait = 5 * time.Second
 )
 
-// detachedStop is the envelope of the caller's `beam stop --all`: the pid of the detached process that runs the stop.
+// detachedStop is the envelope of a `beam stop --all` that runs no stop itself.
 type detachedStop struct {
-	PID int `json:"detached_pid"`
+	// PID is the detached process that was started to run the stop, zero when none was.
+	PID int `json:"detached_pid,omitempty"`
+	// AlreadyUnderWay names the process of the stop that was under way already, empty when there was none.
+	AlreadyUnderWay string `json:"already_under_way,omitempty"`
 }
 
 // hubStopReport is the envelope of the detached `beam stop --all`: what each step of the sequence did.
@@ -98,6 +101,7 @@ type hubService struct {
 // stopAll runs `beam stop --all` and prints its envelope.
 // The caller's process re-starts the verb detached in the prime and prints the detached process's pid;
 // the detached process runs the hub stop's sequence and prints its report.
+// Either starts nothing while another hub stop is under way, and says so on the hub's terminals.
 func stopAll(cmd *cobra.Command, slug string, detached bool) error {
 	if slug != "" {
 		return finishVerb[detachedStop](cmd, nil, fmt.Errorf("lym beam stop: a slug and --all are exclusive; way forward: drop the slug to stop the whole hub on this machine, or drop --all to stop %s alone", slug))
@@ -111,20 +115,54 @@ func stopAll(cmd *cobra.Command, slug string, detached bool) error {
 		return finishVerb[detachedStop](cmd, nil, err)
 	}
 	prime := target.Location
+	show := showOnHubTerminals(prime)
+	alreadyUnderWay := func(holder string) error {
+		show("a stop of the hub is already under way")
+		return finishVerb(cmd, &detachedStop{AlreadyUnderWay: holder}, nil)
+	}
 	if !detached {
+		holder, underWay, err := orchcli.HubStopUnderWay(prime.HubPath)
+		if err != nil {
+			return finishVerb[detachedStop](cmd, nil, fmt.Errorf("lym beam stop --all: read whether a stop is under way: %w; way forward: fix the cause it names, then run `lym beam stop --all` again", err))
+		}
+		if underWay {
+			return alreadyUnderWay(holder)
+		}
 		pid, err := spawnDetachedStop(prime)
 		if err != nil {
 			return finishVerb[detachedStop](cmd, nil, fmt.Errorf("lym beam stop --all: start the detached stop: %w; way forward: fix the cause it names, then run `lym beam stop --all` again", err))
 		}
 		return finishVerb(cmd, &detachedStop{PID: pid}, nil)
 	}
-	report := runHubStop(prime, hubStopStepsFor(cmd.Context(), prime, os.Getenv(agentname.StrandNameEnv)))
+	// Held until this process ends, so nothing starts an orch or a dobby meanwhile and a stop that dies holds back nothing.
+	stopLock, acquired, err := acquireHubStopLock(prime.HubPath)
+	if err != nil {
+		show("the stop of the hub did not start: " + err.Error())
+		return finishVerb[hubStopReport](cmd, nil, fmt.Errorf("lym beam stop --all: take the hub stop's lock: %w; way forward: fix the cause it names, then run `lym beam stop --all` again", err))
+	}
+	if !acquired {
+		return alreadyUnderWay(lock.HolderNote(fabriclayout.HubStopLockPath(prime.HubPath)))
+	}
+	defer func() { _ = stopLock.Release() }()
+
+	show("stopping the hub: every agent is asked to pause, then everything ends")
+	report := runHubStop(prime, hubStopStepsFor(cmd.Context(), prime, os.Getenv(agentname.StrandNameEnv), &stopProgress{show: show}))
 	logger.Info("beam: the hub stop ended", "pause_owned", report.PauseOwned, "unconfirmed", report.Unconfirmed,
 		"pause_lifted", report.PauseLifted, "services", report.Services, "failures", report.Failures)
 	if len(report.Failures) > 0 {
 		return finishVerb(cmd, &report, fmt.Errorf("lym beam stop --all: steps failed: %s; way forward: fix the cause each names, then run `lym beam stop --all` again", strings.Join(report.Failures, "; ")))
 	}
 	return finishVerb(cmd, &report, nil)
+}
+
+// acquireHubStopLock takes the lock a stop of the hub at hub holds while it runs.
+// It reports false when another stop holds it.
+func acquireHubStopLock(hub string) (*lock.FileLock, bool, error) {
+	path := fabriclayout.HubStopLockPath(hub)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, false, err
+	}
+	return lock.AcquireWriteLockWithin(path, lock.ProbeGrace)
 }
 
 // detachedStopCommand builds the command that runs `lym beam stop --all --detached` from exe, working in prime's anchor.
@@ -157,14 +195,17 @@ func spawnDetachedStop(prime *lymcwd.Location) (int, error) {
 
 // hubStopStepsFor wires the hub stop's steps over the hub of prime.
 // requester is the strand the stop was asked from; the pause's confirmation leaves its session out when it is an orch's.
-func hubStopStepsFor(ctx context.Context, prime *lymcwd.Location, requester string) hubStopSteps {
+// progress shows what the pause waits for.
+func hubStopStepsFor(ctx context.Context, prime *lymcwd.Location, requester string, progress *stopProgress) hubStopSteps {
 	tender := func() (tenderengine.Deps, error) {
 		deps, _, err := tendercli.HubDeps(prime, stopPauseCaller)
 		return deps, err
 	}
 	return hubStopSteps{
 		pause: func() (hibernateengine.HubPause, error) {
-			return hibernatecli.PauseHub(prime, stopPauseCaller, requester)
+			paused, err := hibernatecli.PauseHub(prime, stopPauseCaller, requester, progress.waitsFor)
+			progress.show("stopping the hub: ending every session now")
+			return paused, err
 		},
 		worktrees: func() ([]*lymcwd.Location, []*lymcwd.Location, error) { return hubStopWorktrees(prime) },
 		downSession: func(location *lymcwd.Location) (reedcli.DownReport, error) {

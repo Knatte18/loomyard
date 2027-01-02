@@ -27,6 +27,9 @@ func RestartOrch(location *lymcwd.Location) error {
 	if err := wireCLI(c, location); err != nil {
 		return err
 	}
+	if err := c.refuseUnderStop(); err != nil {
+		return err
+	}
 	if _, _, err := c.stopOrch(); err != nil {
 		return fmt.Errorf("orch: stop the orch of %s: %w", location.WorktreeName, err)
 	}

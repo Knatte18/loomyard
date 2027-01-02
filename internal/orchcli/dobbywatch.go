@@ -5,6 +5,7 @@ package orchcli
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -42,7 +43,8 @@ func (c *orchCLI) startDobbyWatch(ctx context.Context) (stop func()) {
 // ownDobbyWatch returns the check of the dobby of the receiver's worktree.
 // The check brings the worktree up again, so the dobby comes up with its orch.
 // It posts its lines to the worktree's orch, signed as the program a notice about a dobby start signs with.
-// A beam's dobby that is down on purpose reads as live, so it is neither started nor told of.
+// A dobby that is down on purpose reads as live, so it is neither started nor told of:
+// any dobby while a stop is under way, and a beam's where the beam's own state keeps it down.
 func (c *orchCLI) ownDobbyWatch() (orchengine.DobbyWatch, error) {
 	prime, err := resolvePrime(c.location)
 	if err != nil {
@@ -59,13 +61,26 @@ func (c *orchCLI) ownDobbyWatch() (orchengine.DobbyWatch, error) {
 		Every:    dobbyCheckInterval,
 		Live: func() (bool, error) {
 			live, err := dobbyengine.Live(geom)
-			if live || err != nil || worktree == prime.WorktreeName {
+			if live || err != nil {
 				return live, err
+			}
+			if err := c.refuseUnderStop(); err != nil {
+				if errors.Is(err, orchengine.ErrStopUnderWay) {
+					return true, nil
+				}
+				return false, err
+			}
+			if worktree == prime.WorktreeName {
+				return false, nil
 			}
 			return c.beamDobbyStaysDown()
 		},
 		Start: func() (bool, error) {
 			report, err := beamUpWorktree(prime, worktree)
+			// A stop that began since the read keeps the dobby down on purpose, as the read takes it.
+			if errors.Is(err, orchengine.ErrStopUnderWay) {
+				return true, nil
+			}
 			return report.Dobby == dobbyengine.OutcomeLive, err
 		},
 		Post: func(line string) error {

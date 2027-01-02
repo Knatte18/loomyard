@@ -136,6 +136,9 @@ func (c *orchCLI) moveAccount(always bool) (BeamUpReport, error) {
 		return report, err
 	}
 	defer func() { _ = startLock.Release() }()
+	if err := c.refuseUnderStop(); err != nil {
+		return report, err
+	}
 
 	strands, err := c.strands.Strands()
 	if err != nil {
