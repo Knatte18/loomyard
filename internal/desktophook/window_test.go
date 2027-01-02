@@ -132,6 +132,7 @@ func TestAfterWindow(t *testing.T) {
 		{name: "UnsetCommandRunsNothing", machine: "window_wait_ms: 7\n"},
 		{name: "BlankCommandRunsNothing", machine: "window_command: \"   \"\nwindow_wait_ms: 7\n"},
 		{name: "SetCommandRunsInWindowDirAfterTheWait", machine: "window_command: \"pwd > marker\"\nwindow_wait_ms: 40\n", wantMarker: true, wantSleeps: []time.Duration{40 * time.Millisecond}},
+		{name: "OutputHeldAfterTheExitIsWaitedFor", machine: "window_command: \"pwd > marker; sleep 0.3 &\"\nwindow_wait_ms: 0\n", wantMarker: true, wantSleeps: []time.Duration{0}},
 		{name: "FailingCommandReportsOutput", machine: "window_command: \"echo boom; exit 3\"\nwindow_wait_ms: 0\n", wantErr: "boom", wantSleeps: []time.Duration{0}},
 		// The hanging command outlasts the minute every row allows, so a call that waits on it fails however loaded the machine.
 		{name: "HangingCommandIsCutOffAtTheTimeout", machine: "window_command: \"exec sleep 300\"\nwindow_wait_ms: 0\n", timeout: 50 * time.Millisecond, wantErr: "window command", wantSleeps: []time.Duration{0}},
@@ -155,8 +156,10 @@ func TestAfterWindow(t *testing.T) {
 				}
 			}
 
+			// Every row's command lets go of its output, so the wait delay is one a loaded machine cannot reach.
+			const commandWaitDelay = time.Minute
 			start := time.Now()
-			err := desktophook.AfterWindowWithTiming(dirs, windowDir, sleep, timeout, 50*time.Millisecond)
+			err := desktophook.AfterWindowWithTiming(dirs, windowDir, sleep, timeout, commandWaitDelay)
 			elapsed := time.Since(start)
 
 			if !slices.Equal(sleeps, tt.wantSleeps) {
