@@ -140,6 +140,10 @@
 // Neither is scope, so the run lock lets a run-held entry take a change to them.
 // RewriteRunSettings rewrites every entry's run_settings in one write.
 // It puts board.json back when its own step after the save fails.
+// The lean_quotes field quotes from the body each change an entry on the profile lean asks for, a LeanQuote each.
+// A write is refused that gives an entry that profile with no quotes of its own.
+// So is one that leaves such an entry with a quote its body does not hold, or with touches that name no file.
+// The quotes stay when the entry leaves the profile, and the replay merges them as a field without this check.
 //
 // # Slug rule
 //

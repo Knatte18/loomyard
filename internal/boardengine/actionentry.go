@@ -58,6 +58,7 @@ func checkActionFields(t Task) error {
 		{"labels", len(t.Labels) > 0},
 		{"recipe", t.Recipe != ""},
 		{"profile", t.Profile != ""},
+		{LeanQuotesKey, len(t.LeanQuotes) > 0},
 		{"account", t.Account != ""},
 		{"run_settings", len(t.RunSettings) > 0},
 		{TouchesKey, len(t.Touches) > 0},

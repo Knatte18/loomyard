@@ -711,7 +711,7 @@ var wantDarnProducerTable = []wantProducerRow{
 	{loomshed.NameDriftBaseline, "DriftBaseline", driftBaselineType},
 	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
 	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
-	{loomshed.NameDarnWrite, "DarnWrite", reflect.TypeOf(loomshed.NewDarnWrite("", nil, loomshed.DarnDeps{}))},
+	{loomshed.NameDarnWrite, "DarnWrite", reflect.TypeOf(loomshed.NewDarnWrite("", nil, loomshed.DarnDeps{}, nil))},
 	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
 	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
 	{loomshed.NameCodeBurlerReview, "BurlerReview", burlerReviewType},

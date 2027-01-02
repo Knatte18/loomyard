@@ -64,7 +64,7 @@ func (fz *Finalize) applyLocalPattern() string {
 		return ""
 	}
 	logger.Warn("landingshed: apply the declared local PATTERN changes failed", "producer", finalizeName, "cause", err)
-	return strings.Join(strings.Fields(fmt.Sprintf("loom: task branch %q landed, but the changes of local PATTERN entries its decision record declares were not written: %v; way forward: write each declared entry with `lym heddle set`, or drop it with `lym heddle remove`", fz.deps.TaskBranch, err)), " ")
+	return strings.Join(strings.Fields(fmt.Sprintf("loom: task branch %q landed, but the changes of local PATTERN entries its decision record declares were not written: %v; way forward: for an entry heddle holds, write the declared rule line or make the declared background edit in its whole text as `lym heddle get` prints it, and store that whole text with `lym heddle set`; write an added entry whole with `lym heddle set`, and drop a removed one with `lym heddle remove`; a background that already holds an edit needs nothing, since a repeated landing reports a shortening edit this way", fz.deps.TaskBranch, err)), " ")
 }
 
 // joinNotices joins the notices that are not empty into one line.

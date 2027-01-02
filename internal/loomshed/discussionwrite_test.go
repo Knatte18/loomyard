@@ -72,7 +72,7 @@ func TestWriteRows(t *testing.T) {
 			f := newDarnFixture(t)
 			f.outcome, f.pointer.Reason = outcome, reason
 			return writeRowCase{
-				producer:    NewDarnWrite("Darn-Write", f.session, f.deps),
+				producer:    NewDarnWrite("Darn-Write", f.session, f.deps, f.settle),
 				wantOutcome: outcome, wantPath: f.pointer.Path, wantReason: wantReason,
 				commits: func() int { return strings.Count(strings.Join(f.events, ","), "commit") }, wantCommits: 1,
 			}

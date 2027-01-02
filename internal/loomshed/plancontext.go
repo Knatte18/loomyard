@@ -264,7 +264,7 @@ func patternChangeMismatches(plan *planparser.Plan, recordPath string) ([]planin
 		recordedSet[entry{c.ID, c.Action, c.Text}] = true
 	}
 
-	const wayForward = "way forward: copy the decision record's `## PATTERN changes` bullets into `00-overview.md`'s `## PATTERN changes` section, one per entry, without the added-after-Discussion suffix"
+	const wayForward = "way forward: copy every bullet of the decision record's `## PATTERN changes` section into the same section of `00-overview.md`, without the added-after-Discussion suffix"
 	var findings []planindex.Finding
 	for _, c := range recorded {
 		if !declared[entry{c.ID, c.Action, c.Text}] {

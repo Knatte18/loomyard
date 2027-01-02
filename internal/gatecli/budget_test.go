@@ -21,6 +21,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -122,6 +123,8 @@ func TestBudgetJudgment(t *testing.T) {
 		cpu      float64
 		// cpus are the CPUs a farm named for the measuring run.
 		cpus farmwire.CPUs
+		// skipped are the tests of pkg the measuring run skipped.
+		skipped []string
 	}
 	// Septim is a farm of 32 CPUs, in WSL or on Linux alone, and in the last case held to half of them.
 	inWSL, native, held := farmwire.CPUs{Allowed: 32, Online: 32, InWSL: true}, farmwire.CPUs{Allowed: 32, Online: 32},
@@ -142,6 +145,8 @@ func TestBudgetJudgment(t *testing.T) {
 	sleepRise := gateslot.CostRise{Measure: "sleep seconds", Baseline: 0, Measured: 36, Allowed: 6}
 	seedsA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4}, {host: "septim", pkg: pkgA, gitCalls: 30, cpu: 6}}
 	seedB := []costSeed{{host: "neve", pkg: pkgB, gitCalls: 30, cpu: 4}}
+	// seedSkippingA is package a's baseline from a landing that skipped its watched test.
+	seedSkippingA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4, skipped: []string{"TestWatched"}}}
 
 	tests := []struct {
 		name string
@@ -180,7 +185,9 @@ func TestBudgetJudgment(t *testing.T) {
 		// toolSkips are the tier run's skips for a missing program.
 		toolSkips []toolSkip
 		// watchSkipIn is the package the tier run skipped a watched test of, empty for a run that skipped none.
-		watchSkipIn      string
+		watchSkipIn string
+		// watchTier is the tier of that watched test.
+		watchTier        int
 		wantPackageCosts []gateslot.PackageCost
 		wantCostFindings []gateslot.CostOverrun
 		wantCostNotices  []gateslot.CostOverrun
@@ -189,8 +196,12 @@ func TestBudgetJudgment(t *testing.T) {
 		// testsTouched says the change touches a test file of package a; wantTestsChanged are the finding packages so named.
 		testsTouched     bool
 		wantTestsChanged []string
-		// wantBaselineA is package a's baseline in tier0 after the run, its update time aside; nil when it has none.
+		// wantBaselineA is the baseline in tier0 that bounds the same run of package a afterwards, its update time aside.
+		// A nil one is not checked.
 		wantBaselineA *gateslot.TierBaseline
+		// wantWholeGitCalls are the git calls of package a's baseline over all its tests afterwards.
+		// It is read only beside wantBaselineA, and 0 is not checked.
+		wantWholeGitCalls int
 	}{
 		{
 			name: "a touched package over its budget whose re-run comes in within it passes with a notice", first: slowA(2, 1.5),
@@ -565,10 +576,31 @@ func TestBudgetJudgment(t *testing.T) {
 			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 30}, CPUSeconds: map[string]float64{"neve": 4, "septim": 6}},
 		},
 		{
-			name: "a finalize run that skipped a watched test moves no baseline of its package",
+			name: "a finalize run that skipped a watched test sets the baseline of the runs of its package that skip it too",
 			gate: gateslot.FinalizeGateKey, first: costed(pkgA, 20, 3), seeds: seedsA, watchSkipIn: pkgA,
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
-			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 30}, CPUSeconds: map[string]float64{"neve": 4, "septim": 6}},
+			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 20}, CPUSeconds: map[string]float64{"neve": 3, "septim": 6}},
+			// The baseline over all the package's tests keeps its figure.
+			wantWholeGitCalls: 30,
+		},
+		{
+			name: "a finalize run of tier0 that skipped a watched test of tier1 measured its package whole",
+			gate: gateslot.FinalizeGateKey, first: costed(pkgA, 20, 3), seeds: seedsA, watchSkipIn: pkgA, watchTier: 1,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
+			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 20}, CPUSeconds: map[string]float64{"neve": 3, "septim": 6}},
+		},
+		{
+			name:  "a run that skips the watched test a landing skipped is judged against what that landing measured",
+			first: costed(pkgA, 40, 4), seeds: seedSkippingA, watchSkipIn: pkgA,
+			rerun: rerunCosted(costed(pkgA, 40, 4)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}, Repeated: true}},
+			wantExit:         1, wantBudgetOnly: true,
+		},
+		{
+			name:  "a run of the watched test a landing skipped is not judged against what that landing measured",
+			first: costed(pkgA, 40, 4), seeds: seedSkippingA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
 		},
 		{
 			name: "a finalize run that skipped a watched test of another package moves the baseline of this one",
@@ -597,6 +629,10 @@ func TestBudgetJudgment(t *testing.T) {
 				path := gateslot.BaselinesPath(gateDir)
 				costs := map[string]testcost.Cost{seed.pkg: costOf(seed.gitCalls, seed.cpu)}
 				measured := []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, CPUs: seed.cpus, Costs: costs}}
+				if len(seed.skipped) > 0 {
+					measured[0].Costs = nil
+					measured[0].Partial = map[string]gateslot.PartialCost{seed.pkg: {Skipped: seed.skipped, Cost: costs[seed.pkg]}}
+				}
 				if err := gateslot.KeepMeasurement(path, "seed", gateslot.MeasuredTree{ID: tree}, measured, now); err != nil {
 					t.Fatal(err)
 				}
@@ -613,7 +649,8 @@ func TestBudgetJudgment(t *testing.T) {
 			}
 			run := run
 			if tt.watchSkipIn != "" {
-				run.skip, run.skipPackages = []string{"TestWatched"}, []string{tt.watchSkipIn}
+				run.skip = []string{"TestWatched"}
+				run.skipIn = map[string][]impactset.WatchedTest{tt.watchSkipIn: {{Name: "TestWatched", Tier: tt.watchTier}}}
 			}
 			var rerunTargets []string
 			rerunner := func(narrowed tierRun) (tierResult, string) {
@@ -663,9 +700,12 @@ func TestBudgetJudgment(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				baseline, _ := baselines.Of(pkgA, 0, now)
+				baseline, _ := baselines.Bounding(pkgA, 0, run.skip, now)
 				if diff := cmp.Diff(*tt.wantBaselineA, baseline, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "Updated", "CountsSource", "CPUSource", "Landed")); diff != "" {
 					t.Errorf("package a's baseline after the run mismatch (-want +got):\n%s", diff)
+				}
+				if whole, _ := baselines.Of(pkgA, 0, now); tt.wantWholeGitCalls != 0 && whole.Counts.GitCalls != tt.wantWholeGitCalls {
+					t.Errorf("package a's git calls over all its tests = %d; want %d", whole.Counts.GitCalls, tt.wantWholeGitCalls)
 				}
 			}
 			if got.record.ExitCode != tt.wantExit || got.budgetOnly != tt.wantBudgetOnly || len(got.failures) != tt.wantFailures {

@@ -311,11 +311,12 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	tempDir := os.TempDir()
 	// Windows takes its directory for temporary files from other variables.
 	if runtime.GOOS != "windows" {
-		tempDir = cmp.Or(hubEnv.Vars[tempDirEnv], tempDir)
+		tempDir = cmp.Or(hubEnv.Vars[gateslot.TempDirEnv], tempDir)
 	}
 	if temp := openCallTemp(location, inHub, hubEnv); temp != nil {
-		defer temp.close()
-		env, tempDir = temp.into(env), temp.dir
+		temp.clear()
+		defer temp.clear()
+		env, tempDir = gateslot.WithTempDir(env, temp.dir), temp.dir
 	}
 	exe.tempSpace = watchTempSpace(tempDir, tempSpaceInterval, readTempSpace)
 	defer exe.tempSpace.stop()

@@ -174,7 +174,7 @@ func (l goListLoader) loadHolding(root string, patterns []string, lease *gateslo
 // loadEnv returns the environment of one go list load: base with the proxy off and `-mod=readonly` in GOFLAGS.
 // With a slot pool it applies the flags of a non-tier slot holder:
 // `-count=1` ahead of `-mod=readonly`, then `-p` from the pool's tier0 parallel and `-trimpath` after it.
-// It also names lease as the slot the load inherits.
+// It also names lease as the slot the load inherits, and gives the load the pool's directory for temporary files.
 func (l goListLoader) loadEnv(base []string, lease *gateslot.Lease) ([]string, error) {
 	env := append(base, "GOPROXY=off", "GOFLAGS=-mod=readonly")
 	if l.slots == nil {

@@ -121,7 +121,11 @@ func (s *Store) settleChore(t *Task) {
 
 // patchedEntry returns existing with fields laid over it, its labels settled for its recur.
 // It records on the store that existing was given a body when fields holds one.
+// Fields that move existing onto the profile lean must give their own quotes.
 func (s *Store) patchedEntry(existing Task, fields map[string]any) (Task, error) {
+	if err := checkLeanPatch(existing, fields); err != nil {
+		return Task{}, err
+	}
 	patched, err := ApplyPatch(existing, fields)
 	if err != nil {
 		return Task{}, err

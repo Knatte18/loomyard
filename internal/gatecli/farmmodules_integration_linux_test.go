@@ -4,7 +4,6 @@
 package gatecli
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
@@ -37,25 +37,14 @@ func moduleCacheDir(t *testing.T) string {
 	return dir
 }
 
-// getTheModulesItLacks runs `lym gate test --tier 0` on the rig's live farm
-// over a fixture that requires modules from a proxy the test lays out in a directory.
-// A module this machine can get is sent to the farm,
-// and a module it cannot get keeps the run on this machine.
-// The modules of a nested module the fixture replaces are sent too.
-// When the test ends, the fixture's module requires nothing and holds no nested module,
-// and its one package's one test passes again.
-func getTheModulesItLacks(t *testing.T, rig *farmRig) {
-	t.Helper()
-	t.Cleanup(func() {
-		rig.write(t, "go.mod", farmFixtureModule)
-		rig.write(t, "pkg/p_test.go", farmPassingTest)
-		if err := os.Remove(filepath.Join(rig.prime, "go.sum")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Error(err)
-		}
-		if err := os.RemoveAll(filepath.Join(rig.prime, "net")); err != nil {
-			t.Error(err)
-		}
-	})
+//lym:only finalize
+func TestFarmGetsTheModulesItLacks(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	// The gate calls of this flow follow one another, so its farm serves one run at a time.
+	holdHeavyTree(t, gateTreeUnits)
+	rig := newFarmRig(t)
+	rig.startFarm(t)
 	proxy := t.TempDir()
 	oneSums, twoSums := writeProxyModule(t, proxy, "example.com/one", "one"), writeProxyModule(t, proxy, "example.com/two", "two")
 	// usingTest returns the source of a test file of package pkg whose one test depends on the module example.com/<name>.
@@ -152,7 +141,6 @@ func TestUses(t *testing.T) {
 	t.Run("TheModulesOfAReplacedNestedModuleAreSentToo", func(t *testing.T) {
 		// A whole run reaches a nested module only in a tier of the go row.
 		setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{go: {}}")
-		t.Cleanup(func() { setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{}") })
 		rig.write(t, "go.mod", farmFixtureModule+
 			"\nrequire (\n\texample.com/net v0.0.0\n\texample.com/one "+proxyVersion+"\n)\n"+
 			"\nreplace example.com/net => ./net\n")

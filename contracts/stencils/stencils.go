@@ -110,6 +110,12 @@ var DarnFragmentDossier []byte
 //go:embed darn/darn-fragment-study.md
 var DarnFragmentStudy []byte
 
+// DarnFragmentProfileSwitch is the darn writer prompt's passage on handing back a task that needs a search or a design.
+// It is rendered only for a run whose darn.switch_profile_to names a run profile.
+//
+//go:embed darn/darn-fragment-profile-switch.md
+var DarnFragmentProfileSwitch []byte
+
 // DarnFragmentSealedExpectation is the darn writer prompt's passage on the sealed drift expectation.
 // It is rendered only for a run that sealed one before the writer starts.
 //
@@ -1321,6 +1327,7 @@ var entries = []registryEntry{
 	{"darn-fragment-report", &DarnFragmentReport},
 	{"darn-fragment-dossier", &DarnFragmentDossier},
 	{"darn-fragment-study", &DarnFragmentStudy},
+	{"darn-fragment-profile-switch", &DarnFragmentProfileSwitch},
 	{"darn-fragment-sealed-expectation", &DarnFragmentSealedExpectation},
 	{"darn-fragment-bug-entry", &DarnFragmentBugEntry},
 	{"operatoragent-template-start", &OperatoragentTemplateStart},

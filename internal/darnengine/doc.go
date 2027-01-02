@@ -43,6 +43,9 @@
 // `darn.no_change` is for a run that may change no file of the repository.
 // With it on, a run whose task branch changes a path halts before it lands; the writer's prompt stays the same.
 //
+// `darn.switch_profile_to` is for a run on a profile too cheap for a task that turns out harder than its text.
+// With it set, the prompt tells the writer to hand the task back instead of searching for places or choosing a design.
+//
 // The writer's prompt leaves out a passage only when its case is ruled out.
 // The run's config, its entry's labels and the hub's test tiers decide that.
 //

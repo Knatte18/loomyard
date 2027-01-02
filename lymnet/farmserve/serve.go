@@ -125,7 +125,9 @@ type Options struct {
 	// The slot count is the server's pool of run slots while the policy covers a peer.
 	PolicyFile string
 	// PolicyRecheck is a connection's first wait before it rereads the policy to report a change; 0 means 5 seconds.
-	// The wait doubles while nothing changes, up to a minute, and is at least a second.
+	// The wait doubles while nothing changes, up to a minute.
+	// A change of the policy file schedules a reread a second after the last one at the earliest,
+	// or this wait after it when that is shorter.
 	PolicyRecheck time.Duration
 	// IDFiles are the files the operator's subordinate ids are read from in own-user mode.
 	IDFiles IDFiles

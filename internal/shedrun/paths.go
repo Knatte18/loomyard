@@ -212,6 +212,17 @@ func ConditionStopMarker(l *lymcwd.Location, runID string) string {
 	return filepath.Join(agentdirs.Markers(RunDir(l, runID)), ConditionStopMarkerFileName)
 }
 
+// ProfileSwitchMarkerFileName is the filename of a run's profile switch marker.
+const ProfileSwitchMarkerFileName = "profile-switch-marker"
+
+// ProfileSwitchMarker returns the path to the marker a run's writer creates to hand its task back.
+// The file holds the writer's reason in a few sentences.
+// It is in the writer's folder of the run's durable directory.
+// While it stands and the run's settings name a profile to switch to, the switch is not complete.
+func ProfileSwitchMarker(l *lymcwd.Location, runID string) string {
+	return filepath.Join(agentdirs.Markers(RunDir(l, runID)), ProfileSwitchMarkerFileName)
+}
+
 // SeedFile returns the path to a run's durable seed.json, under the run's durable directory.
 func SeedFile(l *lymcwd.Location, runID string) string {
 	return filepath.Join(RunDir(l, runID), "seed.json")

@@ -255,6 +255,9 @@ func TestCheck_DetailNamesTheWayForward(t *testing.T) {
 			`recipe "tapestry" is neither arras nor darn`, "a part filed from a Sketch is filed with its decision record",
 			"arras is the recipe that builds from it", "set the part's recipe to arras or darn", "lym loom raddle-propose",
 		}},
+		{"MappingOntoAnEntryWhoseBackgroundTheRecordEdits", CheckPatternClusterShared, func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].PatternClusters = []PatternCluster{{SketchID: "PATTERN-a", Entry: "PATTERN-bg", Text: "Rule."}}
+		}, []string{"the record edits the background of that entry", "way forward: drop the mapping and keep the change under its own id"}},
 		{"SketchIsNotTheRuns", CheckSketchMismatch, func(p *Proposal, _ *BoardContext) { p.Sketch = "../sketch-x" }, []string{
 			`sketch is "../sketch-x"`, `set sketch to "sketch-x"`, "lym loom raddle-propose",
 		}},

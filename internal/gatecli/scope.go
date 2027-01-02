@@ -62,8 +62,8 @@ type tierScope struct {
 	unselected []string
 	// skip names the `//lym:watch` tests that the tier's diff leaves alone, sorted.
 	skip []string
-	// skipPackages are the import paths of the packages that hold the tests of skip; nil leaves them untold.
-	skipPackages []string
+	// skipIn maps the import path of each package that holds tests of skip to those tests; nil leaves them untold.
+	skipIn map[string][]impactset.WatchedTest
 }
 
 // scope is what a call's tiers run over.
@@ -115,8 +115,8 @@ type scope struct {
 	// skip names the `//lym:watch` tests that the scope's changed files leave alone, sorted.
 	// Each listed tier's run skips them.
 	skip []string
-	// skipPackages are the import paths of the packages that hold the tests of skip; nil leaves them untold.
-	skipPackages []string
+	// skipIn maps the import path of each package that holds tests of skip to those tests; nil leaves them untold.
+	skipIn map[string][]impactset.WatchedTest
 	// unwatched names, per worktree-relative package directory, the `//lym:watch` tests a landing's change leaves alone.
 	// The guard step leaves them out.
 	unwatched map[string][]string
@@ -155,7 +155,7 @@ func (s scope) forTier(number int) scope {
 	s.noCode = slices.Contains(s.noCodeTiers, number)
 	if share, ok := s.tiers[number]; ok {
 		s.whole, s.modules, s.noTests, s.unselected = share.whole, share.modules, share.noTests, share.unselected
-		s.skip, s.skipPackages = share.skip, share.skipPackages
+		s.skip, s.skipIn = share.skip, share.skipIn
 	}
 	return s
 }

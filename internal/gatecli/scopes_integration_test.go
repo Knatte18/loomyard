@@ -525,7 +525,11 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.writeCardPlan(t, "csharp", "Lib#Circle.Area")
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1", "--card", "1"), scopesCircleTestsArgs, scopesGuardInvocation)
 	})
+}
 
+// wholeScopeSteps runs the steps of a key of scope all and those of the green record.
+func (f *scopesHub) wholeScopeSteps(t *testing.T) {
+	t.Helper()
 	f.step(t, "a hub of three languages selects, carries and reports the same before its gate.yaml lists them and in either order of the list", func(t *testing.T) {
 		f.writeInert(t, "go", func(cfg map[string]any) {
 			tiers := cfg["tiers"].(map[string]any)
@@ -967,7 +971,7 @@ func (f *scopesHub) greenCarrySteps(t *testing.T) {
 	})
 }
 
-func TestGateTest_FailureAndObserverFlows(t *testing.T) {
+func TestGateTest_WholeScopeFailureAndObserverFlows(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -1120,4 +1124,5 @@ func TestGateTest_FailureAndObserverFlows(t *testing.T) {
 	})
 
 	f.dotnetBuildSteps(t)
+	f.wholeScopeSteps(t)
 }

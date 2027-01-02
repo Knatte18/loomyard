@@ -42,6 +42,11 @@ func TestPackageBaselines(t *testing.T) {
 		b.CPUCounts = map[string]int{"septim": count}
 		return b
 	}
+	// lifted returns b with git calls that a landing skipping more tests raised at liftedAt.
+	lifted := func(liftedAt time.Time, b gateslot.TierBaseline) gateslot.TierBaseline {
+		b.Lifted.GitCalls = liftedAt
+		return b
+	}
 	path := gateslot.BaselinesPath(t.TempDir())
 	lapsed := at.Add(10*time.Hour + gateslot.BaselineRaiseHold)
 	// raisedByS10 is the baseline of git git calls that stands since s10's landing.
@@ -67,8 +72,12 @@ func TestPackageBaselines(t *testing.T) {
 		lands      string
 		// cpus are the CPUs the farm host named for the measuring run.
 		cpus farmwire.CPUs
-		now  time.Time
-		// want is pkg's baseline in tier 1 after the step, and wantFound whether it has one.
+		// skipped are the tests of pkg the measuring run skipped.
+		skipped []string
+		now     time.Time
+		// judged are the tests that a run judged after the step skips.
+		judged []string
+		// want is the baseline in tier 1 that bounds the judged run after the step, and wantFound whether there is one.
 		want      gateslot.TierBaseline
 		wantFound bool
 	}{
@@ -165,6 +174,53 @@ func TestPackageBaselines(t *testing.T) {
 			measuredOn: "with the docs", sameTests: []string{"before the docs"}, now: lapsed,
 			want: raisedByS10(50), wantFound: true,
 		},
+		{name: "a rise drops it before landings that skip tests", raise: true, slug: "s13", now: lapsed},
+		{
+			name: "the raising task's landing that skips two tests sets a baseline for a run that skips them too", keep: true, settle: true, host: "neve", slug: "s13",
+			cost: cost(60, 60, 10), skipped: []string{"TestA", "TestB"}, now: lapsed.Add(time.Hour), judged: []string{"TestA", "TestB", "TestC"},
+			want: raisedBy("s13", lapsed, baseline(60, 60, map[string]float64{"neve": 10}, lapsed.Add(time.Hour))), wantFound: true,
+		},
+		{name: "a run of one of them has no baseline", now: lapsed.Add(time.Hour), judged: []string{"TestA"}},
+		{
+			name: "a later landing that skips one of them bounds that run", keep: true, settle: true, host: "neve", slug: "s14",
+			cost: cost(65, 62, 11), skipped: []string{"TestA"}, now: lapsed.Add(2 * time.Hour), judged: []string{"TestA"},
+			want: baseline(65, 62, map[string]float64{"neve": 11}, lapsed.Add(2*time.Hour)), wantFound: true,
+		},
+		{
+			name: "a landing that runs every test is the newest bound of a run that skips some", keep: true, settle: true, host: "neve", slug: "s15",
+			cost: cost(70, 70, 12), now: lapsed.Add(3 * time.Hour), judged: []string{"TestA", "TestB"},
+			want: baseline(70, 70, map[string]float64{"neve": 12}, lapsed.Add(3*time.Hour)), wantFound: true,
+		},
+		{
+			name: "a cheaper landing that skips tests leaves the baseline of a run of them all", keep: true, settle: true, host: "neve", slug: "s16",
+			cost: cost(50, 50, 8), skipped: []string{"TestA", "TestB"}, now: lapsed.Add(4 * time.Hour),
+			want: baseline(70, 70, map[string]float64{"neve": 12}, lapsed.Add(3*time.Hour)), wantFound: true,
+		},
+		{
+			name: "and lowers the one of a run that skips them", now: lapsed.Add(4 * time.Hour), judged: []string{"TestA", "TestB"},
+			want: raisedBy("s13", lapsed, baseline(50, 50, map[string]float64{"neve": 8}, lapsed.Add(4*time.Hour))), wantFound: true,
+		},
+		{
+			name: "a landing that skips another test sets the baseline of the runs that skip it", keep: true, settle: true, host: "neve", slug: "s16",
+			cost: cost(55, 55, 8), skipped: []string{"TestC"}, now: lapsed.Add(4*time.Hour + 30*time.Minute), judged: []string{"TestC"},
+			want: baseline(55, 55, map[string]float64{"neve": 8}, lapsed.Add(4*time.Hour+30*time.Minute)), wantFound: true,
+		},
+		{
+			name: "a landing that skips tests and still costs more lifts the counts of a run of more tests", keep: true, settle: true, host: "neve", slug: "s17",
+			cost: cost(90, 60, 9), skipped: []string{"TestA", "TestB"}, now: lapsed.Add(5 * time.Hour), judged: []string{"TestA"},
+			want: lifted(lapsed.Add(5*time.Hour), baseline(90, 70, map[string]float64{"neve": 12}, lapsed.Add(3*time.Hour))), wantFound: true,
+		},
+		{
+			name: "and that later lift raises the counts of a newer baseline that bounds the run", now: lapsed.Add(5 * time.Hour), judged: []string{"TestC"},
+			// The other baseline's processes, which no landing raised, stay out.
+			want: lifted(lapsed.Add(5*time.Hour), baseline(90, 55, map[string]float64{"neve": 8}, lapsed.Add(4*time.Hour+30*time.Minute))), wantFound: true,
+		},
+		{name: "a rise drops the baselines over skipped tests too", raise: true, slug: "s18", now: lapsed.Add(6 * time.Hour), judged: []string{"TestA", "TestB"}},
+		{
+			name: "and its task's landing sets them afresh", keep: true, settle: true, host: "neve", slug: "s18",
+			cost: cost(95, 95, 15), skipped: []string{"TestB"}, now: lapsed.Add(7 * time.Hour), judged: []string{"TestA", "TestB"},
+			want: raisedBy("s18", lapsed.Add(6*time.Hour), baseline(95, 95, map[string]float64{"neve": 15}, lapsed.Add(7*time.Hour))), wantFound: true,
+		},
 	}
 	for _, step := range steps {
 		if step.raise {
@@ -176,7 +232,13 @@ func TestPackageBaselines(t *testing.T) {
 		if step.keep {
 			var measured []gateslot.Measurement
 			if step.host != "" {
-				measured = append(measured, gateslot.Measurement{Tier: 1, Host: step.host, CPUs: step.cpus, Costs: map[string]testcost.Cost{pkg: step.cost}})
+				measurement := gateslot.Measurement{Tier: 1, Host: step.host, CPUs: step.cpus}
+				if len(step.skipped) > 0 {
+					measurement.Partial = map[string]gateslot.PartialCost{pkg: {Skipped: step.skipped, Cost: step.cost}}
+				} else {
+					measurement.Costs = map[string]testcost.Cost{pkg: step.cost}
+				}
+				measured = append(measured, measurement)
 			}
 			if err := gateslot.KeepMeasurement(path, step.slug, gateslot.MeasuredTree{ID: measuredOn, SameTests: step.sameTests}, measured, step.now); err != nil {
 				t.Fatalf("%s: KeepMeasurement() = %v; want nil", step.name, err)
@@ -191,12 +253,12 @@ func TestPackageBaselines(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: ReadBaselines() = %v; want nil", step.name, err)
 		}
-		got, found := baselines.Of(pkg, 1, step.now)
+		got, found := baselines.Bounding(pkg, 1, step.judged, step.now)
 		if found != step.wantFound {
-			t.Fatalf("%s: Of() found = %v; want %v", step.name, found, step.wantFound)
+			t.Fatalf("%s: Bounding() found = %v; want %v", step.name, found, step.wantFound)
 		}
 		if diff := gocmp.Diff(step.want, got, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "CountsSource", "CPUSource", "Landed")); diff != "" {
-			t.Errorf("%s: Of() mismatch (-want +got):\n%s", step.name, diff)
+			t.Errorf("%s: Bounding() mismatch (-want +got):\n%s", step.name, diff)
 		}
 	}
 

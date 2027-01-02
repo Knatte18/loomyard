@@ -1,4 +1,5 @@
 // localpattern.go applies a landed run's declared changes of PATTERN entries kept in heddle.
+// It also reads such a change from a decision call, and checks an edit of a background before it is declared.
 
 package loomcli
 
@@ -6,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/heddlecli"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -87,7 +91,95 @@ func declaredLocalPatternChanges(l *lymcwd.Location, recordPath string) (changes
 	}
 	changes = make([]heddleengine.PatternChange, 0, len(declared))
 	for _, change := range declared {
+		if oldText, newText, edits := change.BackgroundEdit(); edits {
+			changes = append(changes, heddleengine.PatternChange{ID: change.ID, OldBackground: oldText, NewBackground: newText})
+			continue
+		}
 		changes = append(changes, heddleengine.PatternChange{ID: change.ID, Rule: change.Text, Remove: change.Text == ""})
 	}
 	return changes, committed, nil
+}
+
+// enteredPatternChange returns the change that the PATTERN fields of entry declare.
+// The entry must name a PATTERN entry and an action other than a withdrawal.
+func enteredPatternChange(entry loomcore.DecisionEntry) discussionparser.PatternChange {
+	id, action := strings.TrimSpace(entry.PatternEntry), strings.TrimSpace(entry.PatternAction)
+	if action == discussionparser.PatternActionBackground {
+		return discussionparser.BackgroundChange(id, entry.PatternOld, entry.PatternNew)
+	}
+	return discussionparser.PatternChange{ID: id, Action: action, Text: strings.TrimSpace(entry.PatternText)}
+}
+
+// backgroundEditRefusal returns why an edit of a PATTERN background among ds may not be declared, empty when all may.
+// Each is judged against the committed files of l, the hub's store and the record at recordPath.
+func backgroundEditRefusal(l *lymcwd.Location, recordPath string, ds []discussionparser.AddedDecision) (string, error) {
+	var edits []discussionparser.PatternChange
+	for _, d := range ds {
+		if d.PatternChange != nil && d.PatternChange.Action == discussionparser.PatternActionBackground {
+			edits = append(edits, *d.PatternChange)
+		}
+	}
+	if len(edits) == 0 {
+		return "", nil
+	}
+	overview, err := pattern.ReadOverview(l.AnchorPath(), l.WorktreePath())
+	if err != nil {
+		return "", err
+	}
+	store, err := heddleengine.Load(fabriclayout.BoltDir(l.HubPath))
+	if err != nil {
+		return "", err
+	}
+	record, err := os.ReadFile(recordPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	declared, _ := discussionparser.ParsePatternChanges(record)
+	for _, edit := range edits {
+		facts, err := backgroundEditFacts(overview, store, declared, edit)
+		if err != nil {
+			return "", err
+		}
+		if refusal := loomcore.BackgroundEditRefusal(facts); refusal != "" {
+			return refusal, nil
+		}
+	}
+	return "", nil
+}
+
+// backgroundEditFacts returns what overview, store and the declared changes hold for the background edit.
+// A stored PATTERN entry that does not parse is an error.
+func backgroundEditFacts(overview []byte, store heddleengine.Store, declared []discussionparser.PatternChange, edit discussionparser.PatternChange) (loomcore.BackgroundEditFacts, error) {
+	oldText, newText, _ := edit.BackgroundEdit()
+	facts := loomcore.BackgroundEditFacts{ID: edit.ID, Edit: loomcore.BackgroundTextEdit{Old: oldText, New: newText}}
+	for _, change := range declared {
+		if declaredOld, declaredNew, edits := change.BackgroundEdit(); edits && change.ID == edit.ID {
+			facts.Declared = append(facts.Declared, loomcore.BackgroundTextEdit{Old: declaredOld, New: declaredNew})
+		}
+	}
+	if _, committed := pattern.EntryBullet(overview, edit.ID); committed {
+		facts.Committed = true
+		return facts, nil
+	}
+	slug := strings.ToLower(edit.ID)
+	held, found := store.Get(slug)
+	if !found || !slices.Contains(held.Targets, heddleengine.PatternFileTarget) {
+		return facts, nil
+	}
+	local, err := pattern.ParseLocalEntry(held.Text)
+	if err != nil {
+		return facts, fmt.Errorf("entry %q: %w", slug, err)
+	}
+	facts.Held, facts.Background = true, local.Background
+	return facts, nil
+}
+
+// entriesChangePattern reports whether any entry carries the PATTERN-change form.
+func entriesChangePattern(entries []loomcore.DecisionEntry) bool {
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.PatternEntry) != "" {
+			return true
+		}
+	}
+	return false
 }

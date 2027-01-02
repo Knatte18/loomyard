@@ -66,7 +66,7 @@ Once you have written anything into `{{.plan_dir}}` yourself after a join that s
 - Once every shared spot's cards are inserted, check that each carried decision's `Applies to` line in `## Shared Decisions` names the right cards of the joined plan.
   `lym loom join-parts` and `lym loom insert-card` have already renumbered each `card N` and card id there, except in the references on the lines they listed under `prose_mentions`; never renumber an already renumbered one again.
   Rewrite only a line that names cards another way, such as `all cards` for the cards of its own part: `lym loom join-parts` printed which joined card each part card became, and `{{.overview_path}}`'s Card Index gives that card's number now, matched by its slug.
-- When the decision record has a `## PATTERN changes` section, copy its bullets into the overview's `## PATTERN changes` section, one per entry, without the added-after-Discussion suffix; the plan gate refuses a mismatch.
+- When the decision record has a `## PATTERN changes` section, copy every bullet into the overview's `## PATTERN changes` section, without the added-after-Discussion suffix; the plan gate refuses a mismatch.
 
 {{template "loom-block-plan-glyphs"}}
 This is the hard rule behind the glyph spelling rules below: a bare package-qualified symbol (`pkg.Symbol`) is a hard finding precisely because it is the one spelling that cannot have come verbatim from a quarry answer.

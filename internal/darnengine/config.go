@@ -59,6 +59,10 @@ type Config struct {
 	Dossier bool `yaml:"dossier"`
 	// NoChange halts the run before it lands when its task branch changes a repository path.
 	NoChange bool `yaml:"no_change"`
+	// SwitchProfileTo is the run profile the run goes on under when its writer hands the task back.
+	// The writer hands it back when it would have to search for more places to change or to choose between designs.
+	// Empty gives the writer no such way out.
+	SwitchProfileTo string `yaml:"switch_profile_to"`
 	// TreeScope maps each worktree-relative tree path, without a trailing slash, to its test target at a tree-scoped site.
 	// An empty target means the tree has no tests of its own.
 	// Tree scope is on exactly when it holds a tree.
@@ -89,6 +93,7 @@ func ConfigSpec() configengine.Spec {
 		"report_dir":                configengine.CategoryNone,
 		"dossier":                   configengine.CategoryNone,
 		"no_change":                 configengine.CategoryNone,
+		"switch_profile_to":         configengine.CategoryNone,
 		"tree_scope":                configengine.CategoryGuard,
 	}
 	retired := map[string]configengine.Category{
@@ -116,8 +121,9 @@ func ConfigSpec() configengine.Spec {
 				"writer", "writer_timeout_min", "writer_timeout_notice_min", "verify_attempts", "verify_budget_min",
 				"gate_fixer", "report_dir", "dossier",
 			},
-			// False drops the check that halts a run which may change no file.
-			Shown: []string{"no_change"},
+			// False for no_change drops the check that halts a run which may change no file.
+			// switch_profile_to belongs to a run profile.
+			Shown: []string{"no_change", "switch_profile_to"},
 		},
 	}
 }

@@ -110,6 +110,9 @@ producers:
   - name: Darn-Write
     engine: DarnWrite
     on_done: Drift-Verify
+    # A writer under a profile that sets darn.switch_profile_to can hand the task back. The run then switches
+    # its profile and starts over from its start commit: Drift-Expect keeps its sealed file, and a new writer starts.
+    on_reroute: Drift-Expect
     config:
       # gates holds this row's handoff until it is mechanically valid: each entry names a gate and
       # re-prompts the live session up to its attempts times. The verify gate runs the hub's

@@ -67,7 +67,7 @@ It may also carry the sections `## Shared Decisions`, `## Rename mechanic` and `
 a `## verify:` section is accepted and ignored.
 A heading inside a fenced code block is text: it neither opens nor ends a section.
 
-`## PATTERN changes` carries the decision record's `## PATTERN changes` entries, one bullet each.
+`## PATTERN changes` carries every bullet of the decision record's `## PATTERN changes` section.
 The bullet shape is the one `loom-discussion-spec.md` defines, without the record's added-after-Discussion suffix.
 
 Each `NN-<card-slug>.md` is one card.

@@ -26,14 +26,14 @@ type TriageRecord struct {
 }
 
 // triageProfiles are the run profiles a task the triage strand creates may name.
-var triageProfiles = []string{"speed", "light", "solid"}
+var triageProfiles = []string{"speed", "lean", "light", "solid"}
 
 // triageRecipes are the recipes a task the triage strand creates may name.
 var triageRecipes = []string{shedrun.RecipeDarn, shedrun.RecipeMotif}
 
 // triageWrites is the way forward of a triage strand's refusal that names no narrower one.
 const triageWrites = "way forward: make only the triage strand's writes: " +
-	"a create write that makes one note of the listing a draft darn or motif task with profile speed, light or solid, " +
+	"a create write that makes one note of the listing a draft darn or motif task with profile speed, lean, light or solid, " +
 	"with `lym board merge` folding in other notes of the listing and giving the task a title that covers them all, " +
 	"or with `lym board upsert` keeping the note's title, " +
 	"a skip write that sets \"triage_skip\" on a note of the listing that carries none, " +
@@ -203,7 +203,7 @@ func (b *Board) judgeTriageRemove(record TriageRecord, before map[string]Task, t
 // Task must be a draft darn or motif task of an allowed profile.
 // A motif task needs a stated reason when any note it is made from is a bug or enhancement;
 // the labels task carries do not count toward that.
-// The body, labels, touches, kind, recipe, profile and status of task may change,
+// The body, labels, touches, kind, recipe, profile, lean quotes and status of task may change,
 // and its priority and goal mark may be cleared.
 // Its title may change only when the write folds in other notes.
 // Its issues must be the union of the listed note's and the removed notes' issues, and its dossiers that of theirs.
@@ -244,7 +244,7 @@ func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, remo
 	}
 	for _, field := range changedFields(prior, task) {
 		switch {
-		case slices.Contains([]string{"kind", "body", "labels", TouchesKey, "recipe", "profile", "status"}, field):
+		case slices.Contains([]string{"kind", "body", "labels", TouchesKey, "recipe", "profile", LeanQuotesKey, "status"}, field):
 		case field == "title" && len(removed) > 0:
 		case field == "issues" && sameIssues(task.Issues, carried):
 		case field == DossiersKey && slices.Equal(slices.Sorted(slices.Values(task.Dossiers)), namedDossiers(append([]Task{prior}, removed...))):

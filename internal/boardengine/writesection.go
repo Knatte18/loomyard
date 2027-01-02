@@ -270,6 +270,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkMotifReasons(b.strandName, loaded, store.Tasks(), b.out.recipeOf); err != nil {
 		return nil, "", err
 	}
+	if err := checkLeanQuotes(loaded, store.Tasks()); err != nil {
+		return nil, "", err
+	}
 	if !b.actionRunWrite {
 		if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
 			return nil, "", err

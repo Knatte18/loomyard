@@ -215,8 +215,6 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   and listing a run no longer lists every worktree, but the dobby's CPU on the new code is not measured.
 - [farm-disk-measure-decisions](farm-disk-measure-decisions.md) — several whole gates at once on Septim with a run's temporary files in RAM: three pass, and four fail on tests with fixed time limits.
   Outcome: open; nothing limits Septim to three whole gates at once, and a run cannot be marked as a whole gate.
-- [farm-new-cpu-gate-times](farm-new-cpu-gate-times.md) — a landing gate's `tier2` on Septim before and after its new CPU, and what `internal/gatecli`, the longest package, waits for.
-  Outcome: open; the limit of 12 heavy-process units in `internal/gatecli`'s tests and the farm's policy reread of at least a second stand, and both slow its farm flow test.
 - [finalize-webster-gate-time](finalize-webster-gate-time.md) — where landing gate time goes per host and package.
   Outcome: open; splitting one gate call's packages across two machines is neither built nor turned down, nor is running more than 4 packages at once on Neve.
 - [farm-csharp-offline-proof](farm-csharp-offline-proof.md) — a .NET hub's tier2 on Septim's farm, after the hub began sending each NuGet range's lowest version.
@@ -349,13 +347,13 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 - [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — what Code-Review costs per run after the cache and lens cuts, where a fixer session spends, and three next cuts.
   Outcome: open; each check fork writing its own lens-report file instead of the fixer copying it (rank 2) is neither built nor turned down.
 - [model-bench-sonnet-opus-5-6-review](model-bench-sonnet-opus-5-6-review.md) — whether Sonnet 5.6 is good enough as the Code-Review reviewer, on twelve landed changes Opus 5.6 reviewed.
-  Outcome: open; the code reviewer of darn profile `light` is now Sonnet, and the planned profile `lean`, whose reviewer the study also weighs, is not yet built.
+  Outcome: open; the code reviewer of darn profile `light` is now Sonnet, and so is that of `lean`, where the study advised Opus; whether later bug fixes trace to such changes more often is not yet known.
 - [haiku-judge](tokens/haiku-judge.md) — Haiku as the Bouncer judge, per row.
   Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
 - [session-scope-fix-launch-2026-11-06](tokens/session-scope-fix-launch-2026-11-06/report.md) — the session-scope fix in a real launch.
   Outcome: declined; no further change was needed, as the launch confirmed that the session-scope fix (`c6b5ca661`) holds.
 - [model-bench-sonnet-opus-5-6-writer](model-bench-sonnet-opus-5-6-writer.md) — Sonnet 5.6 against Opus 5.6 as the darn writer on eight landed tasks: the gate, the defects, where each came from and the whole cost.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the darn profile `lean` now takes the tasks whose entry passes the four signs, which are not yet tried on other tasks.
 - [usage-outside-runs-2026-11-18](tokens/usage-outside-runs-2026-11-18/report.md) — weekly Claude usage W45 to W47 of every session tokencount does not count, by kind and model, beside the run spend.
   Outcome: declined; `tools/tokencount` stays as it is, to be run from the prime, and a separate study is made when the whole spend matters.
 

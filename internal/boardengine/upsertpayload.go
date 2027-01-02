@@ -42,8 +42,9 @@ const (
 // "followup_off" is accepted on a task and a note: true has the task's release file no follow-up note.
 // The other "followup" keys are output only as well: the board stamps them.
 // "dossiers" is accepted on every entry but an action: the slugs of the dossiers it came from.
+// "lean_quotes" is accepted beside a profile: the quotes from the body that a write onto the profile lean must give.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, recurAtKey, recurKindKey, recurToKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey, budgetKey, endPullRequestKey, evaluationKey, goalNeedKey, followupOffKey, DossiersKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", LeanQuotesKey, "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, recurAtKey, recurKindKey, recurToKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey, budgetKey, endPullRequestKey, evaluationKey, goalNeedKey, followupOffKey, DossiersKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts.

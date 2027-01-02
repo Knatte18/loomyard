@@ -43,6 +43,10 @@ type darnFixture struct {
 	writeConditionMarker bool
 	// emptyReport makes the fake session leave the description file empty.
 	emptyReport bool
+	// handBack is the reason the fake session hands the task back with; empty hands nothing back.
+	handBack string
+	// switchErr is SwitchProfile's answer.
+	switchErr error
 }
 
 // newDarnFixture returns a fixture over a new temporary directory, whose fake session reports Done.
@@ -66,17 +70,31 @@ func newDarnFixture(t *testing.T) *darnFixture {
 		StopMarkerPath: filepath.Join(dir, "stop-marker"),
 
 		ConditionStopMarkerPath: filepath.Join(dir, "condition-stop-marker"),
-		CommittedRecord:         func() (bool, error) { return f.committed, nil },
-		Commit:                  func() error { f.events = append(f.events, "commit"); return nil },
-		LatestOutcome:           func() (DarnOutcome, bool, error) { return DarnOutcome{}, false, nil },
-		BranchCommits:           func() ([]string, error) { return nil, nil },
-		ScratchDir:              filepath.Join(dir, "scratch"),
+		ProfileSwitchMarkerPath: filepath.Join(dir, "profile-switch-marker"),
+		SwitchProfile: func(reason string) error {
+			f.events = append(f.events, "switch: "+reason)
+			return f.switchErr
+		},
+		EarlierSwitch: func() (ProfileSwitch, bool, error) { return ProfileSwitch{}, false, nil },
+
+		// The seams below answer as a run's first spawn finds them.
+		CommittedRecord: func() (bool, error) { return f.committed, nil },
+		Commit:          func() error { f.events = append(f.events, "commit"); return nil },
+		LatestOutcome:   func() (DarnOutcome, bool, error) { return DarnOutcome{}, false, nil },
+		BranchCommits:   func() ([]string, error) { return nil, nil },
+		ScratchDir:      filepath.Join(dir, "scratch"),
 		CheckRecord: func() ([]discussionparser.Finding, error) {
 			f.events = append(f.events, "check")
 			return f.findings, f.checkErr
 		},
 	}
 	return f
+}
+
+// settle adds a "settle" event.
+func (f *darnFixture) settle() (shedengine.OutputPointer, error) {
+	f.events = append(f.events, "settle")
+	return shedengine.OutputPointer{}, nil
 }
 
 // session returns the fixture's fake session and adds told to the fixture's told texts.
@@ -99,6 +117,11 @@ func (s darnSession) Call(context.Context) (shedengine.Outcome, shedengine.Outpu
 	}
 	if s.f.writeConditionMarker {
 		if err := os.WriteFile(s.f.deps.ConditionStopMarkerPath, nil, 0o644); err != nil {
+			return "", shedengine.OutputPointer{}, err
+		}
+	}
+	if s.f.handBack != "" {
+		if err := os.WriteFile(s.f.deps.ProfileSwitchMarkerPath, []byte(s.f.handBack), 0o644); err != nil {
 			return "", shedengine.OutputPointer{}, err
 		}
 	}
@@ -141,7 +164,71 @@ func TestDarnWrite_Call(t *testing.T) {
 		staleConditionMarker bool
 		// wantNoConditionMarker asserts the condition stop marker is absent after the call.
 		wantNoConditionMarker bool
+		// staleSwitchMarker leaves a profile switch marker with the text "two designs" in place before the call.
+		staleSwitchMarker bool
+		// wantSwitchMarker asserts the profile switch marker is still there after the call.
+		wantSwitchMarker bool
+		wantReroute      bool
 	}{
+		{
+			name: "a writer that hands the task back switches the profile and reroutes, whatever its gates and stop marker say",
+			mutate: func(f *darnFixture) {
+				f.deps.SwitchProfileTo = "light"
+				f.handBack = "The task names one place,\nand two more call it.\n"
+				f.writeMarker = true
+				f.outcome = shedengine.Stuck
+				f.pointer = shedengine.OutputPointer{Reason: "no output"}
+			},
+			session:       true,
+			wantResult:    shedengine.Stuck,
+			wantReason:    "The task names one place, and two more call it.",
+			wantReasonHas: []string{"profile light"},
+			wantEvents:    "session,switch: The task names one place, and two more call it.",
+			wantReroute:   true,
+		},
+		{
+			name:              "a hand-back an earlier call left unfinished is finished with no session",
+			mutate:            func(f *darnFixture) { f.deps.SwitchProfileTo = "light" },
+			staleSwitchMarker: true,
+			wantResult:        shedengine.Stuck,
+			wantReason:        "two designs",
+			wantEvents:        "settle,switch: two designs",
+			wantReroute:       true,
+		},
+		{
+			name: "a failed switch is an error",
+			mutate: func(f *darnFixture) {
+				f.deps.SwitchProfileTo = "light"
+				f.switchErr = errors.New("branch not moved")
+			},
+			staleSwitchMarker: true,
+			wantErr:           "branch not moved",
+			wantEvents:        "settle,switch: two designs",
+		},
+		{
+			name: "a run that has switched drops the marker and tells the new writer why and to say so",
+			mutate: func(f *darnFixture) {
+				f.deps.EarlierSwitch = func() (ProfileSwitch, bool, error) {
+					return ProfileSwitch{From: "lean", To: "light", Reason: "two designs"}, true, nil
+				}
+				// The switch put the branch back, so this outcome's work is not told.
+				f.deps.LatestOutcome = func() (DarnOutcome, bool, error) { return DarnOutcome{Outcome: shedengine.Stuck}, true, nil }
+			},
+			staleSwitchMarker: true,
+			session:           true,
+			wantResult:        shedengine.Done,
+			wantEvents:        "session,commit,check",
+			wantTold:          DarnTold{PriorWork: ProfileSwitch{From: "lean", To: "light", Reason: "two designs"}.priorWork()},
+		},
+		{
+			name:              "a session that does not return leaves the marker for the next call",
+			mutate:            func(f *darnFixture) { f.sessErr = errors.New("shuttle died") },
+			staleSwitchMarker: true,
+			session:           true,
+			wantErr:           "shuttle died",
+			wantEvents:        "session",
+			wantSwitchMarker:  true,
+		},
 		{
 			name:       "first spawn tells nothing, commits and checks the record",
 			session:    true,
@@ -469,6 +556,11 @@ func TestDarnWrite_Call(t *testing.T) {
 					t.Fatalf("WriteFile(%q) = %v; want nil", f.deps.ConditionStopMarkerPath, err)
 				}
 			}
+			if tc.staleSwitchMarker {
+				if err := os.WriteFile(f.deps.ProfileSwitchMarkerPath, []byte("two designs"), 0o644); err != nil {
+					t.Fatalf("WriteFile(%q) = %v; want nil", f.deps.ProfileSwitchMarkerPath, err)
+				}
+			}
 			if len(tc.scratchFiles) > 0 {
 				writeLinkedScratch(t, f.deps.ScratchDir, tc.scratchFiles)
 			}
@@ -480,7 +572,7 @@ func TestDarnWrite_Call(t *testing.T) {
 					t.Fatalf("Symlink(%q) = %v; want nil", f.deps.ScratchDir, err)
 				}
 			}
-			outcome, pointer, err := NewDarnWrite(NameDarnWrite, f.session, f.deps).Call(context.Background())
+			outcome, pointer, err := NewDarnWrite(NameDarnWrite, f.session, f.deps, f.settle).Call(context.Background())
 
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
@@ -502,8 +594,8 @@ func TestDarnWrite_Call(t *testing.T) {
 			if tc.wantReasonLacks != "" && strings.Contains(pointer.Reason, tc.wantReasonLacks) {
 				t.Errorf("Call() reason = %q; want it not to contain %q", pointer.Reason, tc.wantReasonLacks)
 			}
-			if pointer.Reroute {
-				t.Errorf("Call() Reroute = true; want false")
+			if pointer.Reroute != tc.wantReroute {
+				t.Errorf("Call() Reroute = %v; want %v", pointer.Reroute, tc.wantReroute)
 			}
 			if got := strings.Join(f.events, ","); got != tc.wantEvents {
 				t.Errorf("events = %q; want %q", got, tc.wantEvents)
@@ -513,6 +605,9 @@ func TestDarnWrite_Call(t *testing.T) {
 			}
 			if _, err := os.Stat(f.deps.ConditionStopMarkerPath); tc.wantNoConditionMarker && !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("Stat(condition stop marker) = %v; want it removed", err)
+			}
+			if _, err := os.Stat(f.deps.ProfileSwitchMarkerPath); tc.wantSwitchMarker && err != nil {
+				t.Errorf("Stat(profile switch marker) = %v; want it kept", err)
 			}
 			if !tc.session {
 				if len(f.told) != 0 {
@@ -553,7 +648,7 @@ func TestDarnWrite_CancelledContextRefusesBeforeAnySeam(t *testing.T) {
 	f := newDarnFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := NewDarnWrite(NameDarnWrite, f.session, f.deps).Call(ctx); err == nil || !errors.Is(err, context.Canceled) {
+	if _, _, err := NewDarnWrite(NameDarnWrite, f.session, f.deps, f.settle).Call(ctx); err == nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("Call() error = %v; want context.Canceled", err)
 	}
 	if len(f.events) != 0 {

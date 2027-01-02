@@ -117,6 +117,9 @@ type Pool struct {
 	Limits func() (Limits, error)
 	// Poll is the pause between attempts while every slot is held; zero means two seconds.
 	Poll time.Duration
+	// TempDir returns the directory for temporary files that a non-tier holder's child gets.
+	// An empty path leaves the child the one it inherits, and so does a nil TempDir.
+	TempDir func() string
 	// kept is the limits a failed read of Limits falls back to: the last read that succeeded, or KeepLimits's.
 	kept atomic.Pointer[Limits]
 	// warnedKept is whether the fallback to kept has been warned about since the last read that succeeded.
@@ -133,6 +136,8 @@ func (p *Pool) KeepLimits(limits Limits) {
 // Lease is the slots one holder holds, in ascending slot order.
 type Lease struct {
 	slots []heldSlot
+	// tempDir is the pool's TempDir for a lease of one slot, and nil for one of several.
+	tempDir func() string
 }
 
 // heldSlot is one slot a Lease holds: its lock and its holder record.
@@ -199,6 +204,7 @@ func (p *Pool) Acquire(ctx context.Context, h Holder) (*Lease, error) {
 			if !waitStart.IsZero() {
 				logger.Info("gate slot wait end", "site", h.Site, "worktree", h.Worktree, "waited", time.Since(waitStart).String())
 			}
+			lease.tempDir = p.TempDir
 			return lease, nil
 		}
 		if waitStart.IsZero() {
@@ -624,6 +630,8 @@ func withLeadingGoFlag(env []string, flag string) []string {
 // The `-p` flag is added only when tier0Parallel is above 0.
 // A non-nil lease also sets InheritEnv to its first slot's lock path,
 // so a gate run inside the child runs without acquiring.
+// It sets TempDirEnv to the directory the lease's pool names too.
+// A value of that variable in base that this process did not inherit is kept instead.
 func HolderEnv(base []string, lease *Lease, tier0Parallel int) []string {
 	existingFlags := ""
 	env := make([]string, 0, len(base)+2)
@@ -647,7 +655,7 @@ func HolderEnv(base []string, lease *Lease, tier0Parallel int) []string {
 	flags = append(flags, "-trimpath")
 	env = append(env, goFlagsEnvName+"="+strings.Join(flags, " "))
 	if lease != nil {
-		env = append(env, InheritEnv+"="+lease.slots[0].lockPath)
+		env = append(lease.withTempDir(env), InheritEnv+"="+lease.slots[0].lockPath)
 	}
 	return env
 }

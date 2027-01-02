@@ -116,13 +116,13 @@ func TestDecisionEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		fromFileWay = `way forward: write the --from file as a non-empty JSON array of objects with the keys title, decision, rationale and, for a PATTERN change, pattern_entry, pattern_action and pattern_text, then re-run the verb`
-		patternWay  = `way forward: pass --pattern-entry and --pattern-action together, and --pattern-text for adds or changes, never for withdraws`
+		fromFileWay = `way forward: write the --from file as a non-empty JSON array of objects with the keys title, decision, rationale and, for a PATTERN change, pattern_entry, pattern_action and pattern_text, or pattern_old and pattern_new, then re-run the verb`
+		patternWay  = `way forward: pass --pattern-entry and --pattern-action together, --pattern-text only for adds or changes, and both --pattern-old and --pattern-new for background alone`
 		twiceWay    = `way forward: give each entry of the --from file its own title and its own PATTERN entry, or record the second in a later call`
 	)
 	one := loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R"}
 	fromFile := func(data string) loomcore.DecisionEntryFacts {
-		return loomcore.DecisionEntryFacts{From: "calls.json", Data: []byte(data), WithdrawsAction: "withdraws"}
+		return loomcore.DecisionEntryFacts{From: "calls.json", Data: []byte(data), WithdrawsAction: "withdraws", BackgroundAction: "background"}
 	}
 	tests := []struct {
 		name          string
@@ -140,7 +140,15 @@ func TestDecisionEntries(t *testing.T) {
 		{
 			name:        "APartialPatternFormIsRefused",
 			facts:       loomcore.DecisionEntryFacts{Flags: loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R", PatternEntry: "PATTERN-x"}},
-			wantRefusal: "--pattern-entry, --pattern-action and --pattern-text are one form; " + patternWay,
+			wantRefusal: "the --pattern-* flags are one form; " + patternWay,
+		},
+		{
+			name: "ABackgroundEditWithADescriptionForItsTextsIsRefused",
+			facts: loomcore.DecisionEntryFacts{
+				Flags:            loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R", PatternEntry: "PATTERN-x", PatternAction: "background", PatternText: "x"},
+				BackgroundAction: "background",
+			},
+			wantRefusal: "the --pattern-* flags are one form; " + patternWay,
 		},
 		{
 			name: "AWithdrawalWithTextIsRefused",
@@ -148,7 +156,7 @@ func TestDecisionEntries(t *testing.T) {
 				Flags:           loomcore.DecisionEntry{Title: "T", Decision: "D", Rationale: "R", PatternEntry: "PATTERN-x", PatternAction: "withdraws", PatternText: "x"},
 				WithdrawsAction: "withdraws",
 			},
-			wantRefusal: "--pattern-entry, --pattern-action and --pattern-text are one form; " + patternWay,
+			wantRefusal: "the --pattern-* flags are one form; " + patternWay,
 		},
 		{
 			name:        "AFlagBesideTheFromFileIsRefusedUnread",
@@ -188,7 +196,7 @@ func TestDecisionEntries(t *testing.T) {
 		{
 			name:          "AnEntryWithAPartialPatternFormIsRefused",
 			facts:         fromFile(`[{"title":"a","decision":"b","rationale":"c","pattern_action":"adds"}]`),
-			wantRefusal:   "entry 1 of the --from file: pattern_entry, pattern_action and pattern_text are one form; way forward: set pattern_entry and pattern_action together, and pattern_text for adds or changes, never for withdraws, then re-run the verb",
+			wantRefusal:   "entry 1 of the --from file: the pattern_* keys are one form; way forward: set pattern_entry and pattern_action together, pattern_text only for adds or changes, and both pattern_old and pattern_new for background alone, then re-run the verb",
 			wantReadsFrom: true,
 		},
 		{
@@ -205,9 +213,12 @@ func TestDecisionEntries(t *testing.T) {
 			wantReadsFrom: true,
 		},
 		{
-			name:          "AWellFormedFileCarriesEveryEntry",
-			facts:         fromFile(`[{"title":"a","decision":"b","rationale":"c"},{"title":"d","decision":"e","rationale":"f"}]`),
-			want:          []loomcore.DecisionEntry{{Title: "a", Decision: "b", Rationale: "c"}, {Title: "d", Decision: "e", Rationale: "f"}},
+			name:  "AWellFormedFileCarriesEveryEntry",
+			facts: fromFile(`[{"title":"a","decision":"b","rationale":"c"},{"title":"d","decision":"e","rationale":"f","pattern_entry":"PATTERN-x","pattern_action":"background","pattern_old":"g","pattern_new":"h"}]`),
+			want: []loomcore.DecisionEntry{
+				{Title: "a", Decision: "b", Rationale: "c"},
+				{Title: "d", Decision: "e", Rationale: "f", PatternEntry: "PATTERN-x", PatternAction: "background", PatternOld: "g", PatternNew: "h"},
+			},
 			wantReadsFrom: true,
 		},
 	}
@@ -220,6 +231,83 @@ func TestDecisionEntries(t *testing.T) {
 			}
 			if got := tt.facts.ReadsFrom(); got != tt.wantReadsFrom {
 				t.Errorf("ReadsFrom() = %v; want %v", got, tt.wantReadsFrom)
+			}
+		})
+	}
+}
+
+func TestBackgroundEditRefusal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const (
+		wayCopy  = "way forward: copy the place word for word from the background that `lym heddle get pattern-a` prints"
+		wayApart = "way forward: strike the entry's declared changes with --pattern-action withdraws, then declare them again, with changes that meet in one place as one edit"
+	)
+	edit := func(oldText, newText string) loomcore.BackgroundTextEdit {
+		return loomcore.BackgroundTextEdit{Old: oldText, New: newText}
+	}
+	held := func(background string, e loomcore.BackgroundTextEdit, declared ...loomcore.BackgroundTextEdit) loomcore.BackgroundEditFacts {
+		return loomcore.BackgroundEditFacts{ID: "PATTERN-a", Held: true, Background: background, Declared: declared, Edit: e}
+	}
+	tests := []struct {
+		name  string
+		facts loomcore.BackgroundEditFacts
+		want  string
+	}{
+		{"EditsOfSeparatePlaces", held("One. Two.", edit("Two.", "Second."), edit("One.", "First.")), ""},
+		{"IndentOfABullet", held("- A.\n- B.", edit("- B.", "  - B.")), ""},
+		{"NewTextEndingInALineBreak", held("- One.\n- Two.", edit("- Two.", "- Two.\n- Three.\n")), ""},
+		{"DeclaredEditThatFitsNowhereBarsNothing", held("One.", edit("One.", "First."), edit("Gone.", "New.")), ""},
+		{
+			"CommittedEntry", loomcore.BackgroundEditFacts{ID: "PATTERN-a", Committed: true},
+			"the background of PATTERN-a is a committed file, which the task's own commits change; way forward: record the decision without the --pattern-* flags and name the edit in its text",
+		},
+		{
+			"EntryNotHeld", loomcore.BackgroundEditFacts{ID: "PATTERN-a"},
+			"heddle holds no PATTERN entry PATTERN-a; way forward: name an entry PATTERN.local.md holds",
+		},
+		{
+			"OldTextAbsent", held("One.", edit("Gone.", "New.")),
+			`the background of PATTERN-a does not hold the old text "Gone."; ` + wayCopy,
+		},
+		{
+			"OldTextTwice", held("One. One.", edit("One.", "New.")),
+			`the background of PATTERN-a holds the old text "One." more than once; ` + wayCopy + ", with enough of the text around it to name one place",
+		},
+		{
+			"EditThatBringsItsOwnOldTextBack", held("aab", edit("ab", "b")),
+			`the edit of "ab" brings that old text of PATTERN-a back, so a repeated landing would make it again; way forward: take more of the text around it into both the old and the new text`,
+		},
+		{
+			"NewTextTheBackgroundAlreadyHolds", held("- A.\n- B.", edit("- B.", "\n- B.")),
+			`the background of PATTERN-a already holds the new text of the edit of "- B.", so the landing would change nothing; way forward: take more of the text around the place into both the old and the new text, or leave the edit out when the background already reads as you want`,
+		},
+		{
+			"NewTextAnEarlierEditWrites", held("- A. - B.", edit("- B.", "\n- B."), edit("A. ", "A.\n")),
+			`beside the declared edits of PATTERN-a, the edit of "- B." is not left made once, so the landing would go wrong; ` + wayApart,
+		},
+		{
+			"OldTextThatAnEarlierEditWrites", held("One.", edit("Two.", "Three."), edit("One.", "One. Two.")),
+			`the old text "Two." of PATTERN-a stands only in what the declared edit of "One." writes; way forward: declare that edit again, with its old text "One." and the final new text`,
+		},
+		{
+			"RedeclaredEditThatBreaksALaterOne", held("Alpha.", edit("Alpha.", "Delta."), edit("Alpha.", "Beta."), edit("Beta.", "Gamma.")),
+			`with this edit of PATTERN-a, the declared edit of "Beta." is not left made once, so the landing would go wrong; ` + wayApart,
+		},
+		{
+			"EditThatWritesAnEarlierOldTextAgain", held("Alpha. Beta.", edit("Alpha.", "New Beta."), edit("Beta.", "Gamma.")),
+			`with this edit of PATTERN-a, the declared edit of "Beta." is not left made once, so the landing would go wrong; ` + wayApart,
+		},
+		{
+			"EditThatAnEarlierOneLeavesNoPlaceFor", held("Alpha. Beta.", edit("Alpha. Beta.", "Gamma."), edit("Beta.", "Delta.")),
+			`beside the declared edits of PATTERN-a, the edit of "Alpha. Beta." is not left made once, so the landing would go wrong; ` + wayApart,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := loomcore.BackgroundEditRefusal(tt.facts); got != tt.want {
+				t.Errorf("BackgroundEditRefusal(%+v) = %q; want %q", tt.facts, got, tt.want)
 			}
 		})
 	}

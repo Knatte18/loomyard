@@ -53,17 +53,22 @@ func withLandingSkip(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 		return scope{}, err
 	}
 	names := skipNames(skippable)
-	packages := make([]string, 0, len(skippable))
-	for dir := range skippable {
-		packages = append(packages, goPackageOfDir(root, filepath.Join(root, filepath.FromSlash(dir))))
+	skipIn := make(map[string][]impactset.WatchedTest, len(skippable))
+	for dir, dirNames := range skippable {
+		pkg := goPackageOfDir(root, filepath.Join(root, filepath.FromSlash(dir)))
+		for _, test := range watched[dir] {
+			if slices.Contains(dirNames, test.Name) {
+				skipIn[pkg] = append(skipIn[pkg], test)
+			}
+		}
 	}
 	if sc.whole {
-		sc.skip, sc.skipPackages = names, packages
+		sc.skip, sc.skipIn = names, skipIn
 	}
 	sc.tiers = maps.Clone(sc.tiers)
 	for number, share := range sc.tiers {
 		if share.whole {
-			share.skip, share.skipPackages = names, packages
+			share.skip, share.skipIn = names, skipIn
 			sc.tiers[number] = share
 		}
 	}
@@ -91,10 +96,25 @@ func goTierPackageDirs(ctx context.Context, cfg gateslot.Config, root string) ([
 }
 
 // skipsWatchedIn reports whether run's own skip may leave a `//lym:watch` test of the package pkg out.
+// A test of a tier that run's tier neither is nor covers is none, since run would not run it anyway.
 // pkg is an import path.
 func (run tierRun) skipsWatchedIn(pkg string) bool {
 	if len(run.skip) <= len(run.held) {
 		return false
 	}
-	return run.skipPackages == nil || slices.Contains(run.skipPackages, pkg)
+	return run.skipIn == nil || len(run.watchedSkippedIn(pkg)) > 0
+}
+
+// watchedSkippedIn returns the sorted names of the `//lym:watch` tests that run's own skip leaves out of the package pkg.
+// It is empty when run does not tell which packages hold the tests it skips.
+// pkg is an import path.
+func (run tierRun) watchedSkippedIn(pkg string) []string {
+	var names []string
+	for _, test := range run.skipIn[pkg] {
+		if test.Tier == run.number || slices.Contains(run.tier.Covers, test.Tier) {
+			names = append(names, test.Name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,7 +33,12 @@ const (
 	patternActionAdds    = "adds"
 	patternActionChanges = "changes"
 	patternActionRemoves = "removes"
+	// PatternActionBackground replaces one place in the entry's background and leaves its rule text alone.
+	PatternActionBackground = "background"
 )
+
+// patternEditArrow stands between the quoted old and new text of a `background` bullet.
+const patternEditArrow = " → "
 
 // PatternActionWithdraws is the action an added decision names to strike a declared bullet.
 // It is no bullet action, since a withdrawal leaves no bullet behind.
@@ -53,12 +59,61 @@ var patternBulletSuffix = regexp.MustCompile(` — added after Discussion \(([^,
 type PatternChange struct {
 	// ID is the entry ID with its `PATTERN-` prefix and no backticks.
 	ID string
-	// Action is `adds`, `changes` or `removes`.
+	// Action is `adds`, `changes`, `removes` or `background`.
 	Action string
-	// Text is the new entry text; empty for `removes`.
+	// Text is the new entry text, the quoted old and new text for `background`, and empty for `removes`.
 	Text string
 	By   string
 	Date time.Time
+}
+
+// BackgroundChange returns the change that replaces oldText by newText in the background of the entry id.
+// Neither text may be blank.
+func BackgroundChange(id, oldText, newText string) PatternChange {
+	return PatternChange{ID: id, Action: PatternActionBackground, Text: strconv.Quote(oldText) + patternEditArrow + strconv.Quote(newText)}
+}
+
+// BackgroundEdit returns the text a `background` change replaces and the text it puts there.
+// It reports false for any other action, and for a Text that is not two quoted texts that are not blank.
+func (c PatternChange) BackgroundEdit() (oldText, newText string, ok bool) {
+	if c.Action != PatternActionBackground {
+		return "", "", false
+	}
+	oldText, rest, ok := cutQuoted(c.Text)
+	if !ok {
+		return "", "", false
+	}
+	rest, ok = strings.CutPrefix(rest, patternEditArrow)
+	if !ok {
+		return "", "", false
+	}
+	newText, rest, ok = cutQuoted(rest)
+	if !ok || rest != "" {
+		return "", "", false
+	}
+	return oldText, newText, true
+}
+
+// cutQuoted returns the double-quoted text that opens text, unquoted, and what follows it.
+// It reports false when text opens with none or with a blank one.
+func cutQuoted(text string) (unquoted, rest string, ok bool) {
+	quoted, err := strconv.QuotedPrefix(text)
+	if err != nil || quoted[0] != '"' {
+		return "", "", false
+	}
+	if unquoted, err = strconv.Unquote(quoted); err != nil || strings.TrimSpace(unquoted) == "" {
+		return "", "", false
+	}
+	return unquoted, text[len(quoted):], true
+}
+
+// place returns the key of what the change rewrites, which at most one bullet of a section may name.
+// It is the entry ID for a change of the entry itself, and the ID with the old text for an edit of its background.
+func (c PatternChange) place() string {
+	if oldText, _, ok := c.BackgroundEdit(); ok {
+		return c.ID + "\n" + oldText
+	}
+	return c.ID
 }
 
 // Bullet renders the change as the section's bullet, without the appended-after-Discussion suffix.
@@ -81,15 +136,22 @@ func ParsePatternChanges(record []byte) ([]PatternChange, []Finding) {
 
 	var changes []PatternChange
 	var findings []Finding
-	seen := make(map[string]bool)
+	seen, removed, edited := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i := first; i < end; i++ {
 		line := strings.TrimRight(lines[i], " \t\r")
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		change, problem := parsePatternBullet(line)
-		if problem == "" && seen[change.ID] {
+		removes, edits := change.Action == patternActionRemoves, change.Action == PatternActionBackground
+		switch {
+		case problem != "":
+		case seen[change.place()] && edits:
+			problem = "a second `background` bullet for one place of `" + change.ID + "`"
+		case seen[change.place()]:
 			problem = "a second bullet for `" + change.ID + "`"
+		case removes && edited[change.ID] || edits && removed[change.ID]:
+			problem = "`" + change.ID + "` is removed and has its background edited; keep one of the two"
 		}
 		if problem != "" {
 			findings = append(findings, Finding{
@@ -98,7 +160,9 @@ func ParsePatternChanges(record []byte) ([]PatternChange, []Finding) {
 			})
 			continue
 		}
-		seen[change.ID] = true
+		seen[change.place()] = true
+		removed[change.ID] = removed[change.ID] || removes
+		edited[change.ID] = edited[change.ID] || edits
 		changes = append(changes, change)
 	}
 	return changes, findings
@@ -110,7 +174,7 @@ func ParsePatternChanges(record []byte) ([]PatternChange, []Finding) {
 func parsePatternBullet(line string) (PatternChange, string) {
 	head := patternBulletHead.FindStringSubmatch(line)
 	if head == nil {
-		return PatternChange{}, fmt.Sprintf("%q is not a bullet of the shape - `PATTERN-<id>` — adds|changes: <text> or removes, with <id> in [a-z0-9-]+", line)
+		return PatternChange{}, fmt.Sprintf("%q is not a bullet of the shape - `PATTERN-<id>` — adds|changes: <text>, background: \"<old text>\" → \"<new text>\" or removes, with <id> in [a-z0-9-]+", line)
 	}
 	change := PatternChange{ID: head[1]}
 	rest := head[2]
@@ -134,14 +198,19 @@ func parsePatternBullet(line string) (PatternChange, string) {
 	}
 	action, text, _ := strings.Cut(rest, ":")
 	action, text = strings.TrimSpace(action), strings.TrimSpace(text)
-	if action != patternActionAdds && action != patternActionChanges {
-		return PatternChange{}, fmt.Sprintf("`%s` has unknown action %q; want adds, changes or removes", change.ID, action)
+	change.Action, change.Text = action, text
+	switch action {
+	case patternActionAdds, patternActionChanges:
+		if text == "" {
+			return PatternChange{}, fmt.Sprintf("`%s` %s an entry and needs its new text after a colon", change.ID, action)
+		}
+	case PatternActionBackground:
+		if _, _, ok := change.BackgroundEdit(); !ok {
+			return PatternChange{}, fmt.Sprintf("`%s` edits a background and needs \"<old text>\" → \"<new text>\" after a colon, both in double quotes with a line break written \\n, and neither blank", change.ID)
+		}
+	default:
+		return PatternChange{}, fmt.Sprintf("`%s` has unknown action %q; want adds, changes, background or removes", change.ID, action)
 	}
-	if text == "" {
-		return PatternChange{}, fmt.Sprintf("`%s` %s an entry and needs its new text after a colon", change.ID, action)
-	}
-	change.Action = action
-	change.Text = text
 	return change, ""
 }
 
@@ -168,7 +237,7 @@ func patternRuleText(text string) string {
 func patternOverCapFindings(changes []PatternChange) []Finding {
 	var findings []Finding
 	for _, c := range changes {
-		if c.Action == patternActionRemoves {
+		if c.Action == patternActionRemoves || c.Action == PatternActionBackground {
 			continue
 		}
 		length := len([]rune(patternRuleText(c.Text)))
@@ -203,12 +272,13 @@ type PatternClusterMapping struct {
 
 // MapPatternChanges returns record with each mapping's bullet rewritten in place as a `changes` bullet.
 // The bullet names the live entry that absorbs the change.
+// A `background` bullet is never the one rewritten.
 // Every other byte stays,
 // and with no mappings record comes back unchanged.
 func MapPatternChanges(record []byte, mappings []PatternClusterMapping) ([]byte, error) {
 	content := string(record)
 	for _, mapping := range mappings {
-		start, end, found := patternBulletRange(content, mapping.SketchID)
+		start, end, found := patternBulletAt(content, PatternChange{ID: mapping.SketchID})
 		if !found {
 			return nil, fmt.Errorf("the decision record's %q section holds no bullet for %s", patternChangesHeading, mapping.SketchID)
 		}
@@ -253,23 +323,47 @@ func patternChangesInsertOffset(content string) (offset int, needHeading bool) {
 	return len(content), true
 }
 
-// patternBulletRange returns the byte range in content of the first `## PATTERN changes` bullet naming id;
-// the range excludes the newline.
-// A bullet of a malformed shape is found too, as long as its entry ID and dash are in place.
-// found is false when the record has no such section or the section has no bullet for id.
+// patternBullet is where one `## PATTERN changes` bullet stands in a record, without its newline,
+// and the place its change rewrites.
+type patternBullet struct {
+	start, end int
+	place      string
+}
+
+// patternBullets returns the `## PATTERN changes` bullets of content that name id, in order.
+// A bullet of a malformed shape is among them, as long as its entry ID and dash are in place, and its place is id.
+// It returns none when the record has no such section.
 // Headings and bullets inside a fenced code block are not headings or bullets.
-func patternBulletRange(content, id string) (start, end int, found bool) {
+func patternBullets(content, id string) []patternBullet {
 	lines := strings.Split(content, "\n")
 	fenced := codefence.Lines(lines)
 	first, sectionEnd := sectionBounds(lines, fenced, patternChangesHeading)
+	var bullets []patternBullet
 	for i := first; i < sectionEnd; i++ {
 		if fenced[i] {
 			continue
 		}
-		head := patternBulletHead.FindStringSubmatch(strings.TrimRight(lines[i], " \t\r"))
-		if head != nil && head[1] == id {
-			start = lineStart(lines, i)
-			return start, start + len(lines[i]), true
+		line := strings.TrimRight(lines[i], " \t\r")
+		head := patternBulletHead.FindStringSubmatch(line)
+		if head == nil || head[1] != id {
+			continue
+		}
+		start := lineStart(lines, i)
+		bullet := patternBullet{start: start, end: start + len(lines[i]), place: id}
+		if change, problem := parsePatternBullet(line); problem == "" {
+			bullet.place = change.place()
+		}
+		bullets = append(bullets, bullet)
+	}
+	return bullets
+}
+
+// patternBulletAt returns the byte range in content of the bullet that rewrites the same place as change.
+// The range excludes the newline, and found is false when no bullet does.
+func patternBulletAt(content string, change PatternChange) (start, end int, found bool) {
+	for _, bullet := range patternBullets(content, change.ID) {
+		if bullet.place == change.place() {
+			return bullet.start, bullet.end, true
 		}
 	}
 	return 0, 0, false

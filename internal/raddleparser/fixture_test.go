@@ -34,6 +34,7 @@ The second decision.
 
 - §PATTERN-a§ — adds: Rule a.
 - §PATTERN-b§ — adds: Rule b.
+- §PATTERN-bg§ — background: "Old." → "New."
 `))
 
 // validProposal returns a proposal of parts that passes every check against the fixture decision record and board.
@@ -47,7 +48,7 @@ func validProposal() Proposal {
 			{
 				Slug: "part-a", Title: "Part A", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "light",
 				Decisions: []string{"D1"}, Packages: []Package{{Path: "internal/a", Size: 10}},
-				OpenRisks: []string{"Risk one"}, Criteria: []string{"D1: first holds."}, PatternChanges: []string{"PATTERN-a"},
+				OpenRisks: []string{"Risk one"}, Criteria: []string{"D1: first holds."}, PatternChanges: []string{"PATTERN-a", "PATTERN-bg"},
 				CostLine: "about 10 changed lines in one package; " + arrasReason,
 			},
 			{

@@ -116,8 +116,8 @@ func TestNewDarn_Routing(t *testing.T) {
 			t.Errorf("Drift-Expect OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", expect.OnDone, expect.OnStuck, expect.Segment, loomshed.NameDarnWrite)
 		}
 		darn := rows[loomshed.NameDarnWrite]
-		if darn.OnDone != loomshed.NameDriftVerify || darn.OnStuck != "" || darn.OnReroute != "" || darn.Segment != "" {
-			t.Errorf("Darn-Write OnDone/OnStuck/OnReroute/Segment = %q/%q/%q/%q; want %q/empty/empty/empty", darn.OnDone, darn.OnStuck, darn.OnReroute, darn.Segment, loomshed.NameDriftVerify)
+		if darn.OnDone != loomshed.NameDriftVerify || darn.OnStuck != "" || darn.OnReroute != loomshed.NameDriftExpect || darn.Segment != "" {
+			t.Errorf("Darn-Write OnDone/OnStuck/OnReroute/Segment = %q/%q/%q/%q; want %q/empty/%q/empty", darn.OnDone, darn.OnStuck, darn.OnReroute, darn.Segment, loomshed.NameDriftVerify, loomshed.NameDriftExpect)
 		}
 		if verify := rows[loomshed.NameDriftVerify]; verify.OnDone != loomshed.NameCodeBouncer || verify.OnStuck != "" || verify.Segment != "" {
 			t.Errorf("Drift-Verify OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", verify.OnDone, verify.OnStuck, verify.Segment, loomshed.NameCodeBouncer)

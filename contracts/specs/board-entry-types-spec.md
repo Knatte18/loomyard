@@ -5,7 +5,7 @@
 
 ## By type
 
-- `bug` and `enhancement`: a `darn` task with profile `speed`, `light` or `solid`, which [Profiles](#profiles) tells apart.
+- `bug` and `enhancement`: a `darn` task with profile `speed`, `lean`, `light` or `solid`, which [Profiles](#profiles) tells apart.
   Such a task runs `motif` only for an extremely good reason, stated on the entry as its `motif_reason`.
   The board refuses a `bug` or `enhancement` task on the `motif` recipe that carries no `motif_reason`,
   and it refuses a `motif_reason` from a run's agent, the triage agent included.
@@ -86,6 +86,10 @@ When in doubt, take `light`.
   and whose wrong result would show at once or do no harm.
   Examples are a typing error, the words of a message, a comment, or a default value the entry states.
   A change of behaviour, a race and anything that can lose data never take it, since the run has no review.
+- `lean`: a change of behaviour that the task's text settles down to the place and the result,
+  such as a named function that shall trim its argument.
+  A cheaper model writes it and gives it one plain review, where `speed` has no review at all.
+  [When a task may take lean](#when-a-task-may-take-lean) holds its rule.
 - `light`: an ordinary change, such as a new flag on a command or a bug with one cause.
 - `solid`: data risk, a wide change, a bundle, several bugs, or any change that needs more review.
   Examples are a change to how a record is written, or one signature changed across many packages.
@@ -101,6 +105,27 @@ When in doubt, take `light`.
 - `driver`: work that runs things against a real hub, such as trials, walks and test drives,
   whose writer commits its own report of what it ran and recorded.
 - `evaluation`: never chosen by hand. lym sets it on the tasks it files to evaluate a project's approved goal.
+
+#### When a task may take lean
+
+A task takes `lean` only when its text passes all four points, and `light` in any doubt:
+
+1. It names the file and the function to change, for each change it asks for.
+2. It says what the code shall do there, so nothing is left to design.
+3. It asks for no search, such as "find the other places" or "treat them alike".
+4. It holds at most two changes and leaves no question open.
+
+The size of the change is no sign: a long change can be well described, and a short one can hide a search.
+
+The write that sets `lean` gives `lean_quotes` beside it, one for each change, quoted word for word from the task's body:
+`"lean_quotes": [{"where": "<the words that name the file and the function>", "what": "<the words that say what the code shall do>"}]`.
+It gives the task `touches` that name the file too, unless the task has them.
+Never write the body to fit the quotes: when it lacks such words, the task takes `light`.
+The board refuses `lean` without them, and it refuses a later change of the body that removes a quoted word,
+unless the same write sets another profile.
+
+A `lean` writer that has to search for more places, or to choose between designs, hands the task back,
+and the run goes on by itself as `light`, from its start.
 
 ### motif
 
@@ -148,6 +173,10 @@ and no other shipped profile holds a block for it.
 
 Fewer, larger tasks: one task for notes whose fixes touch the same packages.
 Notes about different packages stay apart, whatever theme they share.
+
+Small related changes go into one `light` or `solid` task, never into several `lean` ones:
+most of what a small task costs is the fixed cost of its run.
+Two changes may share one `lean` task when both pass its four points and they touch the same files.
 
 ## Paths and waits
 

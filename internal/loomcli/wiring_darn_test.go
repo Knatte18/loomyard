@@ -131,7 +131,7 @@ func TestWire_RecipeSeams(t *testing.T) {
 		}
 	})
 
-	darnSeams := []string{"DarnTable", "Darn.Commit", "Darn.LatestOutcome", "Darn.CommittedRecord", "Darn.BranchCommits", "Darn.ForgetWriterCommit", "Darn.RecordWriterCommit", "TaskChangedPaths", "RecordWrite.ReadEntry", "RecordWrite.ReadStored", "RecordWrite.Commit"}
+	darnSeams := []string{"DarnTable", "Darn.Commit", "Darn.LatestOutcome", "Darn.CommittedRecord", "Darn.BranchCommits", "Darn.ForgetWriterCommit", "Darn.RecordWriterCommit", "Darn.SwitchProfile", "Darn.EarlierSwitch", "TaskChangedPaths", "RecordWrite.ReadEntry", "RecordWrite.ReadStored", "RecordWrite.Commit"}
 
 	t.Run("a darn seed fills the darn seams, the verify source and the attempts", func(t *testing.T) {
 		t.Parallel()
@@ -198,6 +198,7 @@ func TestWire_RecipeSeams(t *testing.T) {
 			{"SupportLogPath", c.env.Darn.SupportLogPath, loomengine.DiscussionSupportLog(loc)},
 			{"StopMarkerPath", c.env.Darn.StopMarkerPath, shedrun.StopMarker(loc, c.runID)},
 			{"ConditionStopMarkerPath", c.env.Darn.ConditionStopMarkerPath, shedrun.ConditionStopMarker(loc, c.runID)},
+			{"ProfileSwitchMarkerPath", c.env.Darn.ProfileSwitchMarkerPath, shedrun.ProfileSwitchMarker(loc, c.runID)},
 		} {
 			if path.got != path.want {
 				t.Errorf("c.env.Darn.%s = %q; want %q", path.field, path.got, path.want)
@@ -233,6 +234,12 @@ func TestWire_RecipeSeams(t *testing.T) {
 		}
 		if budget := c.env.VerifyBudget; budget.Limit != 45*time.Minute || budget.Notify == nil {
 			t.Errorf("c.env.VerifyBudget = limit %v, Notify nil %v; want darn.yaml's 45 minutes and a Notify", budget.Limit, budget.Notify == nil)
+		}
+		// A switch that went on past an interrupted writer run would have the next writer resume that session.
+		retireErr := errors.New("run root unreadable")
+		c.retireRuns = func() (int, error) { return 0, retireErr }
+		if err := c.env.Darn.SwitchProfile("two designs"); !errors.Is(err, retireErr) {
+			t.Errorf("c.env.Darn.SwitchProfile() = %v; want it to set aside the interrupted runs first and return %v", err, retireErr)
 		}
 	})
 
@@ -920,16 +927,9 @@ func TestLatestDarnOutcome(t *testing.T) {
 			wantFindings:    true,
 		},
 		{
-			name:         "a Darn-Write reroute entry is skipped for the last real entry",
-			status:       &shedengine.Status{CurrentProducer: loomshed.NameDarnWrite, State: shedengine.StateBlocked, Error: "verify gate failed", History: []shedengine.HistoryEntry{{Producer: loomshed.NameDarnWrite, Outcome: shedengine.Stuck}, {Producer: loomshed.NameDarnWrite, Outcome: shedengine.OutcomeReroute}}},
+			name:         "an entry before a Darn-Write reroute is not found, since its work was set aside",
+			status:       &shedengine.Status{CurrentProducer: loomshed.NameDarnWrite, State: shedengine.StateRunning, History: []shedengine.HistoryEntry{{Producer: loomshed.NameDarnWrite, Outcome: shedengine.Stuck}, {Producer: loomshed.NameDarnWrite, Outcome: shedengine.OutcomeReroute}}},
 			findingsKept: true,
-			wantFound:    true,
-			want:         loomshed.DarnOutcome{Outcome: shedengine.Stuck},
-			wantFindings: true,
-		},
-		{
-			name:   "a lone Darn-Write reroute entry reports not found",
-			status: &shedengine.Status{CurrentProducer: loomshed.NameFinalize, State: shedengine.StateRunning, History: []shedengine.HistoryEntry{{Producer: loomshed.NameDarnWrite, Outcome: shedengine.OutcomeReroute}}},
 		},
 		{
 			name:        "a findings path that cannot be statted is returned as the error",
@@ -1018,7 +1018,7 @@ func TestDarnDeps_LatestOutcomeNamesTheRowsFindingsFile(t *testing.T) {
 		t.Fatalf("write the findings file: %v", err)
 	}
 
-	got, found, err := darnDeps(loc, shedrun.SelfRunID, shedrun.RecipeDarn).LatestOutcome()
+	got, found, err := darnDeps(loc, shedrun.SelfRunID, shedrun.RecipeDarn, "").LatestOutcome()
 	want := loomshed.DarnOutcome{Outcome: shedengine.Stuck, FindingsPath: findingsPath}
 	if err != nil || !found || got != want {
 		t.Errorf("LatestOutcome() = %+v, %v, %v; want %+v, true, nil", got, found, err, want)

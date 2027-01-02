@@ -18,10 +18,11 @@ import (
 // heavyTreeUnits is the most units the tests hold together.
 // lightTreeUnits weighs a tree whose steps build nothing.
 // A farm server test may still compile the farm server under it, since a binary compiles it once.
-// gateTreeUnits weighs a tree whose tiers may build and test Go code.
-// farmTreeUnits weighs a tree that serves runs which build and test Go code.
+// gateTreeUnits weighs a tree whose tiers may build and test Go code, one run at a time.
+// farmTreeUnits weighs a tree with a farm that may serve several such runs at once.
+// It is also the weight of a farm rig whose test takes no lighter one.
 const (
-	heavyTreeUnits = 12
+	heavyTreeUnits = 18
 	lightTreeUnits = 1
 	gateTreeUnits  = 2
 	farmTreeUnits  = 4

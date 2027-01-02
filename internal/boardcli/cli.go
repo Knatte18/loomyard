@@ -547,31 +547,31 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, recur_kind?, recur_to?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, dossiers?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, lean_quotes?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, recur_kind?, recur_to?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, dossiers?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to add work or an idea to the board, or change an entry.
 A "notice" names siblings to chain, touches to set, a "warning" operator or orch steps.
 
 Fields:
-  "slug"       string — required; new: ` + agentname.SlugGrammar + `
+  "slug" string — required; new: ` + agentname.SlugGrammar + `
   "title", "brief", "body", "status" string — brief is one line, body markdown
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
   "touches", "dossiers" array — paths changed, dossiers it came from; [] clears
   "isolated", "followup_off" bool — no dependencies by design, no follow-up note
-  "kind"      string — "task", "note", "project" or "action", default "note"
-  "labels"     array  — replaces all; a task needs a type label, a note exactly one
-  "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
-  "priority"   string — a note's "high", "normal" or "low"; "normal" clears
+  "kind" string — "task", "note", "project" or "action", default "note"
+  "labels" array — replaces all; a task needs a type label, a note exactly one
+  "recipe" string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
+  "priority" string — a note's "high", "normal" or "low"; "normal" clears
   "short_name" string — label; default the slug
   "created", "revised" string — RFC 3339 creation and scope change
   "run_settings" object — config keys per module; {} clears; beam.pull_request, beam.land_notice,
     beam.autonomy, beam.run_watch, beam.window_placement, beam.plan_ahead and beam.gate_host are per task
-  "profile"    string — a "lym board profiles" name; "" clears
-  "account"    string — "auto" or a letter of claude.account_letters; "" clears
-  "project"    string — its open project; "" for none
+  "profile", "lean_quotes" — a "lym board profiles" name, "" clears; lym board entry-types
+  "account" string — "auto" or a letter of claude.account_letters; "" clears
+  "project" string — its open project; "" for none
   "order", "issues" array — a project's member slugs, hub issues
-  "lane"      string — "fast" starts its tasks first; "" clears
+  "lane" string — "fast" starts its tasks first; "" clears
   "parked", "triage_skip", "motif_reason" string — a reason; "" clears
   "recur", "recur_at", "recur_kind", "recur_to" — a chore: lym board policy notes
   "script", "holds" — an action's script and held slugs

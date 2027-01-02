@@ -7,7 +7,8 @@ by: sonnet-5-6-review-bench, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; the code reviewer of darn profile `light` is now Sonnet,
-  and the planned darn profile `lean`, whose reviewer the study also weighs, is not yet built.
+  and so is that of the darn profile `lean`, where the study advised Opus.
+  Whether later bug fixes trace to such changes more often than before is not yet known.
 ```
 
 Is `claude-sonnet-5-6` good enough as the Code-Review reviewer, and what does it save?

@@ -125,6 +125,10 @@
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,
 // so a hub that declares `tier0` bounds them by its parallel and a hub that declares none adds no `-p`.
+// HolderEnv also hands their children the directory for temporary files that Pool.TempDir names,
+// so that what a killed build leaves lies where the hub's leftovers are cleared.
+// SharedTempDir makes that directory, and it is the one a gate call hands its tiers.
+// A directory that the holder's environment sets wins when it differs from the one this process inherited.
 //
 // # Prebuilt store
 //
@@ -320,7 +324,8 @@
 // SettleMeasurement folds in what was measured on the tree that landed, once the task's work has landed.
 // A task's gate runs on several trees, such as before and after a merge of the parent or over a part of a batch,
 // so a measurement of a tree that did not land is dropped there.
-// The processes, git calls and tmux servers of a baseline are those of the newest landing, higher or lower.
+// The processes, git calls and tmux servers of a baseline are those of the newest landing measured with its own tests.
+// They follow that landing higher or lower, and a later landing with fewer tests may raise them.
 // So a rise that landed with a notice, such as one of an untouched package, is not charged to the next change.
 // Its sleep and CPU times follow their package down alone, since load on a machine raises both.
 // One whose measurement the record does not name is set again at the next landing, so that each figure names its landing.
@@ -331,12 +336,29 @@
 // and each CPU time it lowers names it per machine in `cpu_lowered_by`,
 // so a branch that lacks that landing, and may still run the tests it replaced, can be told.
 // A later landing that lowers no count clears `counts_lowered_by` when a count rises past its noise.
-// A figure set where there was none, such as after a rise, names no commit there.
+// A figure set where no baseline bounded the run, such as after a rise, names no commit there.
+// Bound: the first landing of a set of skipped tests is named also when a figure is lower for the skipped tests alone.
 // `counts_source` and `cpu_source` name the machine, landing commit and time of every figure's measurement:
 // the first per judged count, and the second per machine,
 // and `landed` keeps per machine the newest landing's whole measurement, so a cost finding can name both.
 // `landed_before` keeps those of a few landings before it, so the figure of a landing a branch holds is not lost.
 // The sleep time is sampled, so it follows down only past SleepSlack.
+// A landing's run may skip some tests of a package, and what it measured is then less than the package costs.
+// `skipping` keeps such figures apart from `tiers`, in one baseline per set of skipped tests, each with their names.
+// Bounding gives a run the newest baseline measured with every test the run runs,
+// so a figure that lacks a test is never held against a run of that test.
+// The first baseline of a set of skipped tests starts from the one that bounded those runs before,
+// so it keeps that one's landings and the CPU times of other machines.
+// A baseline over more tests rises to at least the counts of such a landing.
+// `lifted` says per count when such a landing last raised it.
+// Bounding raises the counts of the baseline it gives to those another was so raised to after it was measured.
+// A rise that landed so is not charged to the next change as far as the counts show it.
+// Bound: a rise smaller than the cost of the skipped tests stays unseen in the baselines over more tests.
+// Bound: a run can still be charged with a rise that landed in a run skipping other tests.
+// That is so when the rise lifted no baseline that bounds the charged run.
+// Bound: a build that does not know `skipping` keeps that key when it raises a package and lands the raise.
+// A run may then be judged against a figure from before the raise.
+// That lasts until a newer build raises the package or lands a newer figure that bounds the run.
 // RaiseBaselines lets a change past its baselines land: a stated rise drops them and keeps them open for its task.
 // Each task's rise of a package stands beside the others.
 // Only a landing of a task that raised it sets them again, until BaselineRaiseHold lapses the rise,

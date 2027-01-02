@@ -5,7 +5,7 @@
      It then hands the result to shuttle as the writer's whole prompt.
      Every marker below is a top-level {{.X}} substitution, and the file has no {{if}}/{{range}} conditionals.
      Every marker must be non-empty except pattern_directive, project_directive, friction_directive, parent_directive, report_directive,
-     sealed_expectation, bug_entry and test_rules.
+     profile_switch, sealed_expectation, bug_entry and test_rules.
      sealed_expectation holds darn-fragment-sealed-expectation, led by a blank line, for a run that sealed a drift expectation;
      bug_entry holds darn-fragment-bug-entry, led by a blank line, for an entry labelled `bug`;
      test_rules holds loom-fragment-test-economy and loom-fragment-loosened-check, each led by a blank line,
@@ -23,7 +23,9 @@
      followed by darn-fragment-measurements and darn-fragment-docs-and-commits.
      report_directive holds darn-fragment-dossier when darn.dossier is on, and otherwise darn-fragment-report when darn.report_dir is set.
      Either is led by a blank line and followed by darn-fragment-study.
-     It shares make_change's line, so an empty value leaves the prompt's bytes unchanged. -->
+     It shares make_change's line, so an empty value leaves the prompt's bytes unchanged.
+     profile_switch holds darn-fragment-profile-switch, led by a blank line, when darn.switch_profile_to is set.
+     It shares that line too. -->
 
 # Darn — make the change a board entry asks for, in one session
 
@@ -49,6 +51,7 @@ Prior work:
 {{.prior_work}}
 
 When the prior work is not `(none)`, it names what is already on the task branch or in the scratch directory: continue from an earlier spawn's work and fix what the prior work names, never restart the change.
+When it says the run switched its profile, the branch went back to its start: make the whole change yourself, and continue only work it lists after that note.
 When it says a spawn was interrupted or may have been, read the commits and scratch entries it lists before you continue, since an interrupted spawn records no outcome.
 When it is `(none)`, this is the first spawn and the branch holds no work of yours yet.
 
@@ -82,7 +85,7 @@ Check whether landed work, another board entry or another run overtook or contra
 
 ## Step 4 — Make the change
 
-{{.make_change}}{{.report_directive}}
+{{.make_change}}{{.report_directive}}{{.profile_switch}}
 
 ## Step 5 — Write the change description
 

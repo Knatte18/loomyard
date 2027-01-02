@@ -213,15 +213,17 @@ func requireBullets(record []byte, heading string, listed []string) error {
 	return nil
 }
 
-// listedPatternBullets returns the `## PATTERN changes` bullet line of each entry id, verbatim and in ids' order.
+// listedPatternBullets returns the `## PATTERN changes` bullet lines of each entry id, verbatim and in ids' order.
 func listedPatternBullets(content string, ids []string) ([]string, error) {
 	var bullets []string
 	for _, id := range ids {
-		start, end, found := patternBulletRange(content, id)
-		if !found {
+		held := patternBullets(content, id)
+		if len(held) == 0 {
 			return nil, fmt.Errorf("the decision record's %q section holds no bullet for %s", patternChangesHeading, id)
 		}
-		bullets = append(bullets, content[start:end])
+		for _, bullet := range held {
+			bullets = append(bullets, content[bullet.start:bullet.end])
+		}
 	}
 	return bullets, nil
 }

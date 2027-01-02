@@ -24,7 +24,8 @@ import (
 // defaultPolicyRecheck is a connection's first wait before it rereads the policy when the options name no interval.
 const defaultPolicyRecheck = 5 * time.Second
 
-// minPolicyRecheck is the shortest wait between two rereads of the policy.
+// minPolicyRecheck is the least time from the last reread of the policy to one a change of its file schedules,
+// unless the options name a shorter first wait.
 const minPolicyRecheck = time.Second
 
 // maxPolicyRecheck is the longest wait an idle connection's rereads back off to, unless the first wait is longer.
@@ -164,7 +165,8 @@ func (h *servedHub) serveRuns(ctx context.Context, conn *farmwire.Conn, told []f
 // It closes a connection whose Provision was refused for a kept-off row once the policy no longer keeps the row off,
 // so the caller connects again and its Provision is judged anew.
 func (c *connection) reportQueue(changed <-chan struct{}) {
-	recheck := max(cmp.Or(c.served.opts.PolicyRecheck, defaultPolicyRecheck), minPolicyRecheck)
+	recheck := cmp.Or(c.served.opts.PolicyRecheck, defaultPolicyRecheck)
+	shortest := min(recheck, minPolicyRecheck)
 	wait := recheck
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -213,7 +215,7 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 				continue
 			}
 			wait = recheck
-			timer.Reset(time.Until(read.Add(minPolicyRecheck)))
+			timer.Reset(time.Until(read.Add(shortest)))
 			continue
 		case <-timer.C:
 			watch()

@@ -39,6 +39,11 @@ func TestDeclaredLocalPatternChanges(t *testing.T) {
 			want:   []heddleengine.PatternChange{{ID: "PATTERN-a", Rule: "New a."}, {ID: "PATTERN-new", Rule: "Added."}},
 		},
 		{
+			name:   "EditedBackgroundLeavesTheRuleAlone",
+			record: section + "- `PATTERN-a` — background: \"- Old \\\"a\\\".\\n\" → \"- New a.\\n\"\n",
+			want:   []heddleengine.PatternChange{{ID: "PATTERN-a", OldBackground: "- Old \"a\".\n", NewBackground: "- New a.\n"}},
+		},
+		{
 			name:   "RemovedEntry",
 			record: section + "- `PATTERN-a` — removes\n",
 			want:   []heddleengine.PatternChange{{ID: "PATTERN-a", Remove: true}},

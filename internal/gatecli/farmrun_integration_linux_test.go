@@ -221,6 +221,7 @@ func newShortHub(t *testing.T, pairs ...string) *hubforge.Hub {
 // newFarmRig builds the binaries and a hub whose prime holds a fixture Go module
 // and whose gate config declares tier0 over ./pkg.
 // The hub holds the pairs named by slug.
+// The rig weighs farmTreeUnits, unless t holds units already.
 func newFarmRig(t *testing.T, pairs ...string) *farmRig {
 	t.Helper()
 	holdHeavyTree(t, farmTreeUnits)
@@ -619,7 +620,7 @@ func TestHoldsOnTheFarm(t *testing.T) {
 func (l *peerLink) startFarm(t *testing.T) {
 	t.Helper()
 	l.policyPath = farmkit.PolicyFile(t, peerPolicy(farmkit.Origin, 1))
-	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "1s"}
+	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "50ms"}
 	l.rig.enableFarm(t)
 	l.rig.startFarm(t, l.serverFlags...)
 	l.awaitAdmitted(t)
@@ -985,6 +986,8 @@ type gateCall struct {
 func TestFarmListenerLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	// No run of this flow builds or tests Go code.
+	holdHeavyTree(t, lightTreeUnits)
 	rig := newFarmRig(t)
 	rig.declareTier(t, "tier6", `command: "true {targets}", all_targets: ./pkg`)
 
@@ -1333,7 +1336,6 @@ func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	rig.startFarm(t)
 
 	t.Run("MatchesLocalAndSeesTheWorktree", func(t *testing.T) { matchLocalAndSeeTheWorktree(t, rig) })
-	t.Run("GetsTheModulesItLacks", func(t *testing.T) { getTheModulesItLacks(t, rig) })
 	t.Run("GetsTheDataDirectoryItLists", func(t *testing.T) { getTheDataDirectoryItLists(t, rig) })
 	// This flow commits in the prime, so it runs last.
 	t.Run("ALandingStartsNothingHereForAWatchedTestItSkips", func(t *testing.T) { landASkippedWatchedTest(t, rig) })

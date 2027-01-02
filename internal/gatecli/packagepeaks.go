@@ -90,7 +90,7 @@ func recordPeaks(record *gateslot.RunRecord, run tierRun, root string, commands 
 	}
 	// A run that cannot tell which packages hold its skipped tests marks none.
 	for pkg := range tally.held {
-		if run.skipPackages != nil && run.skipsWatchedIn(pkg) {
+		if run.skipIn != nil && run.skipsWatchedIn(pkg) {
 			tally.partial[pkg] = true
 		}
 	}

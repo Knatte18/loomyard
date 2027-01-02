@@ -6,9 +6,11 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -22,6 +24,7 @@ func GateDir(l *lymcwd.Location) string {
 // Its slot directory is the Bolt checkout's.
 // Its limits are those the Bolt checkout's gate.yaml and this machine's override give, loaded strictly.
 // Every read sees a change to either file at once, and parses them only after a change.
+// Its directory for temporary files is the hub's shared one, or none when the hub's env config sets one itself.
 func GateSlots(l *lymcwd.Location) *gateslot.Pool {
 	return gateSlotsLoadedBy(l, gateslot.LoadConfig)
 }
@@ -46,5 +49,27 @@ func gateSlotsLoadedBy(l *lymcwd.Location, loadConfig func(configengine.Dirs) (g
 		}
 		return cfg.Limits(), nil
 	}
-	return &gateslot.Pool{Dir: GateDir(l), Limits: gateslot.CachedLimits(digest, load)}
+	return &gateslot.Pool{
+		Dir: GateDir(l), Limits: gateslot.CachedLimits(digest, load),
+		TempDir: func() string { return buildTempDir(l) },
+	}
+}
+
+// buildTempDir returns the directory for temporary files that the builds of l's hub share.
+// It is empty when the hub's env config sets the directory itself, and when none can be used, which is logged.
+func buildTempDir(l *lymcwd.Location) string {
+	hubEnv, err := envconfig.LoadConfig(fabricengine.ConfigDirs(l))
+	if err != nil {
+		logger.Warn("hubgeom: a build keeps the inherited directory for temporary files, since the env config did not read", "hub", l.HubPath, "cause", err)
+		return ""
+	}
+	if _, set := hubEnv.Vars[gateslot.TempDirEnv]; set {
+		return ""
+	}
+	dir, err := gateslot.SharedTempDir(l.HubPath)
+	if err != nil {
+		logger.Warn("hubgeom: a build keeps the inherited directory for temporary files", "hub", l.HubPath, "cause", err)
+		return ""
+	}
+	return dir
 }

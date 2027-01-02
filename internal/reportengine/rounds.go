@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -238,7 +239,7 @@ func (row *RunRow) readDecisions(records Reader, tag gitrepo.TagRef) ([]Finding,
 }
 
 // countLLMSteps sets the run's LLM-step counts, the steps an LLM took by hand:
-// the goto and reroute entries of the loom history,
+// the goto and reroute entries of the loom history, bar a darn writer's reroute,
 // and the goto and reroute entries of the batten record with its unexplained resumes.
 // Entries that an automatic step, an applied arbiter verdict or an applied arbiter attempt accounts for are left out.
 func (row *RunRow) countLLMSteps() {
@@ -315,10 +316,13 @@ func isResume(from, to shedengine.State) bool {
 }
 
 // countHandSteps counts the goto and reroute entries of history whose index is not accounted for.
+// A darn writer's reroute is no hand's step: the run switched its profile by itself.
 func countHandSteps(history []shedengine.HistoryEntry, accounted map[int]bool) int {
 	count := 0
 	for index, entry := range history {
-		if (entry.Outcome == shedengine.OutcomeGoto || entry.Outcome == shedengine.OutcomeReroute) && !accounted[index] {
+		byHand := entry.Outcome == shedengine.OutcomeGoto ||
+			entry.Outcome == shedengine.OutcomeReroute && entry.Producer != loomshed.NameDarnWrite
+		if byHand && !accounted[index] {
 			count++
 		}
 	}

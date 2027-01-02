@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/stencil"
@@ -105,6 +106,38 @@ func (e LocalEntry) Text() string {
 func (e LocalEntry) WithRule(rule string) LocalEntry {
 	e.Rule = entryLinkTailRe.ReplaceAllString(strings.TrimSpace(rule), "")
 	return e
+}
+
+// WithBackgroundEdit returns the entry with newText in place of oldText in its background.
+// Neither text may be blank.
+func (e LocalEntry) WithBackgroundEdit(oldText, newText string) (LocalEntry, error) {
+	const wayForward = "way forward: copy the place word for word from the background that `lym heddle get %s` prints"
+	slug := strings.ToLower(e.ID)
+	switch strings.Count(e.Background, oldText) {
+	case 0:
+		return LocalEntry{}, fmt.Errorf("the background of %s does not hold the old text %q; "+wayForward, e.ID, oldText, slug)
+	case 1:
+		e.Background = strings.TrimSpace(strings.Replace(e.Background, oldText, newText, 1))
+		return e, nil
+	}
+	return LocalEntry{}, fmt.Errorf("the background of %s holds the old text %q more than once; "+wayForward+", with enough of the text around it to name one place", e.ID, oldText, slug)
+}
+
+// HoldsBackgroundEdit reports whether the background already reads as it does once newText has replaced oldText.
+// It reports false where newText is a part of oldText, since finding newText then shows nothing.
+func (e LocalEntry) HoldsBackgroundEdit(oldText, newText string) bool {
+	// An edit trims the background, so the blanks at an end of newText may be gone from that end of it.
+	// A cut form counts at that end only where oldText stands nowhere outside it.
+	cutStart, cutEnd := strings.TrimLeftFunc(newText, unicode.IsSpace), strings.TrimRightFunc(newText, unicode.IsSpace)
+	first, last := strings.Index(e.Background, oldText), strings.LastIndex(e.Background, oldText)
+	holdsNew := strings.Contains(e.Background, newText) ||
+		strings.HasPrefix(e.Background, cutStart) && first < len(cutStart) ||
+		strings.HasSuffix(e.Background, cutEnd) && (last < 0 || last >= len(e.Background)-len(cutEnd)) ||
+		e.Background == strings.TrimSpace(newText)
+	if !holdsNew || strings.Contains(oldText, newText) {
+		return false
+	}
+	return strings.Contains(newText, oldText) || !strings.Contains(e.Background, oldText)
 }
 
 // LocalFile is one file of the local form.

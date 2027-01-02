@@ -80,6 +80,9 @@ type Task struct {
 	RunSettings map[string]any `json:"run_settings,omitempty"`
 	// Profile names the hub run profile whose settings lie under RunSettings at seeding; empty means none.
 	Profile string `json:"profile,omitempty"`
+	// LeanQuotes quotes from Body each change the entry asked for when a write gave it the profile lean, nil for none.
+	// The quotes stay when the entry leaves that profile.
+	LeanQuotes []LeanQuote `json:"lean_quotes,omitempty"`
 	// Account names the Claude account the entry's runs take: beamsetting.AccountAuto or a hub letter.
 	// It may hold the legacy default or account number an older build wrote.
 	// Empty means unset.
@@ -383,7 +386,7 @@ func CheckAccount(value string) error {
 // normalizeTask puts t into its stored form, or refuses it when its fields do not fit its kind.
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
-// A park's reason, a note's triage skip reason and a motif reason are stored trimmed.
+// A park's reason, a note's triage skip reason, a motif reason and the texts of its lean quotes are stored trimmed.
 // Touches are stored cleaned, each once, and a malformed path is refused; so are the dossiers it names.
 // An entry that is not a note holds no triage skip.
 // One that does not recur holds no filing time, kind, receiver or record of a filing.
@@ -425,6 +428,7 @@ func normalizeTask(t *Task) error {
 	t.Parked = strings.TrimSpace(t.Parked)
 	t.TriageSkip = strings.TrimSpace(t.TriageSkip)
 	t.MotifReason = strings.TrimSpace(t.MotifReason)
+	t.LeanQuotes = trimLeanQuotes(t.LeanQuotes)
 	if t.Kind != KindNote {
 		t.TriageSkip = ""
 	}

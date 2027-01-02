@@ -61,6 +61,7 @@
 //
 // A payload's `run_settings` is checked before the store is written.
 // `profile` names a run profile in the hub's `profiles.yaml`, and `""` clears it.
+// A write onto the profile `lean` gives `lean_quotes` too, a list of `{"where":…,"what":…}` quoted from the body.
 // `account` is `auto` or a hub letter, stored as text, and `""` clears it.
 // An older build's `default`, and its account number from 1 to 26 as text or a JSON number, still pass.
 // A plain project's `run_settings` hold only the `beam` module's per-task keys other than `account`.

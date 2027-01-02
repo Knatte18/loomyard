@@ -408,6 +408,7 @@ func assertLymOwnStateIsExempt(t *testing.T, h *hubforge.Hub) {
 		filepath.Join(shedrun.DriveReportsDir(l, runID), "report.md"),
 		shedrun.StopMarker(l, runID),
 		shedrun.ConditionStopMarker(l, runID),
+		shedrun.ProfileSwitchMarker(l, runID),
 		shedrun.NoticeEpisodeFile(l, runID),
 		shedrun.StatusFile(l, runID),
 		shedrun.SeedFile(l, runID),

@@ -216,6 +216,7 @@ func buildDarn(env SeatEnv) ([]seatengine.Table, error) {
 		DecisionRecordPath:      standInPath(env, "decision-record.md"),
 		StopMarkerPath:          standInPath(env, "stop-marker"),
 		ConditionStopMarkerPath: standInPath(env, "condition-stop-marker"),
+		ProfileSwitchMarkerPath: standInPath(env, "profile-switch-marker"),
 		LanguageSkills:          skills,
 		SubagentModel:           standInModel,
 		MeasureCall:             measureCallStandIn,

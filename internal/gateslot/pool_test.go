@@ -615,6 +615,14 @@ func TestLeaseEnv(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = lease.Release() })
 	slotPath := filepath.Join(pool.Dir, "slot-1.lock")
+	tempPool := newPool(t, fixedLimits(1))
+	tempPool.TempDir = func() string { return "/shared" }
+	tempLease, err := tempPool.Acquire(shortContext(t), Holder{Site: "site"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tempLease.Release() })
+	tempSlotPath := filepath.Join(tempPool.Dir, "slot-1.lock")
 
 	holderTests := []struct {
 		name          string
@@ -628,6 +636,8 @@ func TestLeaseEnv(t *testing.T) {
 		{"existing GOFLAGS sits between the cache-off flag and the added flags", []string{"GOFLAGS=-mod=readonly", "A=1"}, nil, 2, []string{"A=1", "GOFLAGS=-count=1 -mod=readonly -p=2 -trimpath"}},
 		{"a lease sets the inheritance variable over an older one", []string{"LYM_GATE_SLOT=old", "A=1"}, lease, 0, []string{"A=1", "GOFLAGS=-count=1 -trimpath", "LYM_GATE_SLOT=" + slotPath}},
 		{"no lease leaves an inherited slot variable alone", []string{"LYM_GATE_SLOT=old", "A=1"}, nil, 0, []string{"LYM_GATE_SLOT=old", "A=1", "GOFLAGS=-count=1 -trimpath"}},
+		{"the pool's temporary directory replaces the inherited one", []string{"TMPDIR=" + os.Getenv("TMPDIR"), "A=1"}, tempLease, 0, []string{"A=1", "GOFLAGS=-count=1 -trimpath", "TMPDIR=/shared", "LYM_GATE_SLOT=" + tempSlotPath}},
+		{"a temporary directory the base sets itself wins over the pool's", []string{"TMPDIR=/own", "A=1"}, tempLease, 0, []string{"TMPDIR=/own", "A=1", "GOFLAGS=-count=1 -trimpath", "LYM_GATE_SLOT=" + tempSlotPath}},
 	}
 	for _, tc := range holderTests {
 		t.Run("HolderEnv "+tc.name, func(t *testing.T) {
