@@ -716,7 +716,7 @@
 // The triage agent's strand writes the board only within the writes its record, a TriageRecord, opens.
 // Config.TriageListing reads that record for such a session,
 // and the write critical section judges the write's net change against it, after the draft rule has run.
-// A create write makes one note of the listing a draft task of recipe darn and profile light or solid.
+// A create write makes one note of the listing a draft task of recipe darn or motif and profile speed, light or solid.
 // That note is not parked, carries no outsider text and waits on no open note;
 // a wait on any other entry stays in the task's depends_on, and the queue holds the task until it lands.
 // It may change the task's body, labels and touches, and keep its project or take a removed note's.

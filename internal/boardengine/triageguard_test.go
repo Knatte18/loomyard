@@ -159,7 +159,7 @@ func TestTriageStrandGuard(t *testing.T) {
 			wayForward: "give it recipe darn"},
 		{name: "MotifTaskFoldingABugNote", act: merge([]string{"plain"}, darn("doc-note", map[string]any{"recipe": "motif"})),
 			wayForward: "give it recipe darn"},
-		{name: "UpsertWithANullStatusInALiveProject", act: upsert(darn("member", map[string]any{"status": nil})),
+		{name: "UpsertWithANullStatusInALiveProject", act: upsert(darn("member", map[string]any{"status": nil, "profile": "speed"})),
 			want: func(t *testing.T, entries map[string]boardengine.Task) { wantDraftTask(t, entries, "member", "proj") }},
 		{name: "SkipOfAListedNote", act: upsert(map[string]any{"slug": "kept", "triage_skip": "waits on the operator"}),
 			want: func(t *testing.T, entries map[string]boardengine.Task) {

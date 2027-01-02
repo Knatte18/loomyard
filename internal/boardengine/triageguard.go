@@ -26,14 +26,14 @@ type TriageRecord struct {
 }
 
 // triageProfiles are the run profiles a task the triage strand creates may name.
-var triageProfiles = []string{"light", "solid"}
+var triageProfiles = []string{"speed", "light", "solid"}
 
 // triageRecipes are the recipes a task the triage strand creates may name.
 var triageRecipes = []string{shedrun.RecipeDarn, shedrun.RecipeMotif}
 
 // triageWrites is the way forward of a triage strand's refusal that names no narrower one.
 const triageWrites = "way forward: make only the triage strand's writes: " +
-	"a create write that makes one note of the listing a draft darn or motif task with profile light or solid, " +
+	"a create write that makes one note of the listing a draft darn or motif task with profile speed, light or solid, " +
 	"with `lym board merge` folding in other notes of the listing and giving the task a title that covers them all, " +
 	"or with `lym board upsert` keeping the note's title, " +
 	"a skip write that sets \"triage_skip\" on a note of the listing that carries none, " +

@@ -5,7 +5,7 @@
 
 ## By type
 
-- `bug` and `enhancement`: a `darn` task with profile `light`, or `solid` where the change needs more review.
+- `bug` and `enhancement`: a `darn` task with profile `speed`, `light` or `solid`, which [Profiles](#profiles) tells apart.
   Such a task runs `motif` only for an extremely good reason, stated on the entry as its `motif_reason`.
   The board refuses a `bug` or `enhancement` task on the `motif` recipe that carries no `motif_reason`,
   and it refuses a `motif_reason` from a run's agent, the triage agent included.
@@ -66,7 +66,12 @@ A part that looks large raises the task's profile and stays in it.
 `lym board profiles` lists what each profile sets, those a hub added in its own `profiles.yaml` included.
 The shipped profiles are:
 
-- `speed`: a trivial change.
+- `speed`: a change whose entry names the file and the change itself, with nothing left to find out,
+  and whose wrong result would show at once or do no harm.
+  Examples are a typing error, the words of a message, a comment, or a default value the entry states.
+  A change of behaviour, a race and anything that can lose data never take it,
+  since a `darn` run on `speed` has no review.
+  When in doubt, take `light`.
 - `light`: an ordinary change.
 - `solid`: data risk, a wide change, a bundle, several bugs, or any change that needs more review.
 - `wide`: a change whose errors would cost the most, which needs more review than `solid` gives.

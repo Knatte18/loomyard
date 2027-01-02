@@ -148,11 +148,13 @@ func TestTemplateLadder(t *testing.T) {
 		discussion, plan, code int
 		darnCode               int
 		solo                   []string
+		// darnModule is the darn block's darn module, nil when the block holds none.
+		darnModule any
 	}{
-		{"speed", 0, 0, 1, 0, []string{"tapestry", "arras"}},
-		{"light", 1, 1, 1, 1, nil},
-		{"solid", 2, 2, 1, 2, nil},
-		{"wide", 3, 2, 1, 3, nil},
+		{"speed", 0, 0, 1, 0, []string{"tapestry", "arras"}, map[string]any{"writer": "sonnet[medium]"}},
+		{"light", 1, 1, 1, 1, nil, nil},
+		{"solid", 2, 2, 1, 2, nil, nil},
+		{"wide", 3, 2, 1, 3, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {
@@ -164,6 +166,9 @@ func TestTemplateLadder(t *testing.T) {
 			darn, err := profiles.Settings(tt.profile, "darn")
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(darn["darn"], tt.darnModule) {
+				t.Errorf("Settings(%s, darn) darn = %v; want %v", tt.profile, darn["darn"], tt.darnModule)
 			}
 			got := map[string]map[string]int{}
 			want := map[string]map[string]int{"discussion": perch(tt.discussion), "plan": perch(tt.plan), "code": perch(tt.code), "darn code": perch(tt.darnCode)}
