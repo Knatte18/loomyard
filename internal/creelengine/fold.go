@@ -710,6 +710,7 @@ func (p *pool) applyCarried(rec record, day string) bool {
 				ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Path: rec.Path, Kind: kind,
 				Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
 				Posted: rec.OrigAt, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased,
+				Replied: rec.Replied, Unanswered: rec.Reason,
 				EndedUnreadBy: rec.Receiver, EndedUnreadAt: rec.ReceiverAt, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, TurnReply: rec.TurnReply, Marked: rec.MarkedAt, origin: day,
 				SendingHub: rec.SendingHub, SendingRepository: rec.SendingRepository, SendingID: rec.SendingID, Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: rec.DeliveredTo,
 				SendingMachine: rec.SendingMachine,
@@ -838,7 +839,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 				ReadAt: msg.ReadAt, ConsumedSeconds: int64(msg.ChaseConsumed / time.Second), Chase: msg.Chases, MarkSeconds: int64(msg.ChaseMark / time.Second),
 				Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt, OrigAt: msg.Posted, Topic: msg.Topic, Run: msg.Run, Fallback: msg.Fallback, TurnReply: msg.TurnReply, MarkedAt: msg.Marked,
 				SendingHub: msg.SendingHub, SendingRepository: msg.SendingRepository, SendingID: msg.SendingID, Trusted: msg.Trusted, RemotePosted: msg.RemotePosted, DeliveredTo: msg.DeliveredTo,
-				SendingMachine: msg.SendingMachine,
+				SendingMachine: msg.SendingMachine, Replied: msg.Replied, Reason: msg.Unanswered,
 			})
 		}
 	}

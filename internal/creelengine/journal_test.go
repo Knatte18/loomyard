@@ -846,6 +846,11 @@ func TestJournal_Retention(t *testing.T) {
 			{Event: eventChased, ID: 1, To: beta, Chase: 1},
 			{Event: eventPosted, ID: 3, From: "ly:CREEL", To: "ly:BATTEN", Body: "sender notice"},
 			{Event: eventRead, By: "ly:WEAVER"},
+			// Neither question is ever read: one is answered, the other settled unanswered.
+			{Event: eventPosted, ID: 5, From: alpha, To: beta, Body: "answered unread", ExpectReply: true},
+			{Event: eventPosted, Kind: kindReply, ID: 6, From: beta, To: alpha, Body: "answer", ReplyTo: 5},
+			{Event: eventPosted, ID: 7, From: alpha, To: beta, Body: "settled unread", ExpectReply: true},
+			{Event: eventUnanswered, ID: 7, To: beta, Reason: UnansweredAskerGone},
 		} {
 			if err := chaseWriter.append(rec); err != nil {
 				t.Fatalf("append %s: %v", rec.Event, err)
@@ -879,6 +884,12 @@ func TestJournal_Retention(t *testing.T) {
 			}
 			if p.programs["ly:CREEL"] {
 				t.Errorf("%s: programs = %v; want no ly:CREEL, the condition a post to it is refused as an unknown receiver on", label, p.programs)
+			}
+			if answered := p.messages[5]; answered == nil || !answered.Replied || isOpenQuestion(answered) {
+				t.Errorf("%s: answered message = %+v; want it carried unread and still replied", label, answered)
+			}
+			if settled := p.messages[7]; settled == nil || settled.Unanswered != UnansweredAskerGone || isOpenQuestion(settled) {
+				t.Errorf("%s: settled message = %+v; want it carried unread and still settled unanswered", label, settled)
 			}
 		}
 	})

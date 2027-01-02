@@ -116,6 +116,8 @@ type record struct {
 	Path     []string    `json:"path,omitempty"`
 	// ExpectReply marks a posted record, or a carried snapshot of one, whose message expects a reply.
 	ExpectReply bool `json:"expect_reply,omitempty"`
+	// Replied marks a carried snapshot of a message that has been answered.
+	Replied bool `json:"replied,omitempty"`
 	// Chase is the chase number of a chase's posted record and of a chased record.
 	// On a carried snapshot it is the chase count of the message.
 	Chase int `json:"chase,omitempty"`
@@ -135,6 +137,7 @@ type record struct {
 	// ExpiresAt is a hold's expiry.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 	// Reason is the stall a stalled record names.
+	// On other records it is why the entry was held, returned or settled unanswered.
 	Reason string `json:"reason,omitempty"`
 	// Step is the reminder backoff step of a reminded record.
 	Step int `json:"step,omitempty"`
