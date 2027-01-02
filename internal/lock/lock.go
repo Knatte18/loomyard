@@ -63,6 +63,21 @@ func Held(lockPath string) (bool, error) {
 	return false, probe.Release()
 }
 
+// HeldPastProbe reports whether any holder, exclusive or shared, keeps the lock at lockPath for ProbeGrace or longer.
+// A holder that releases it sooner, as a read-only probe does, reads as none.
+// A lock file or directory that does not exist reads as not held and is not created.
+// A free lock is taken for an instant, so another caller that tries it then finds it held.
+func HeldPastProbe(lockPath string) (bool, error) {
+	if _, err := os.Stat(lockPath); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	probe, acquired, err := AcquireWriteLockWithin(lockPath, ProbeGrace)
+	if err != nil || !acquired {
+		return err == nil, err
+	}
+	return false, probe.Release()
+}
+
 // AcquireWriteLockWithin acquires an exclusive lock, waiting at most wait for it.
 // It reports (lock, true, nil) on success.
 // It reports (nil, false, nil) when the lock is still held once wait runs out, and that is not an error.

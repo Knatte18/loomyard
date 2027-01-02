@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -85,6 +86,16 @@ func TestBattenDriverDeps(t *testing.T) {
 		if !isSet {
 			t.Errorf("driverDepsFor() leaves %s nil; the driver calls it", seam)
 		}
+	}
+
+	// A driver that took a passing probe for another driver would leave its stop without a hand-back.
+	probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
+	if err != nil || !free {
+		t.Fatalf("TryAcquireWriteLock(run lock) = %v, %v; want it taken", free, err)
+	}
+	time.AfterFunc(lock.ProbeGrace/5, func() { _ = probe.Release() })
+	if held, err := deps.RunLockHeld(); held || err != nil {
+		t.Errorf("RunLockHeld() during a passing probe = %v, %v; want false, nil", held, err)
 	}
 
 	if leaves := battenLoopSpec(c.location, c.slug).LeavesToDriver; leaves == nil || !leaves(shedengine.TransientBoardClaim) {

@@ -291,6 +291,10 @@ func TestAcquireWriteLockWithin(t *testing.T) {
 			if got != nil {
 				got.Release()
 			}
+			// Each row that keeps its holder keeps it past the grace too.
+			if held, err := lock.HeldPastProbe(lockPath); err != nil || held == tt.wantLocked {
+				t.Errorf("HeldPastProbe() = %v, %v; want %v, nil", held, err, !tt.wantLocked)
+			}
 		})
 	}
 }

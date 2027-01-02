@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -288,7 +289,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		Step:               c.driverStep,
 		Goto:               c.driverGoto,
 		ReadStatus:         c.readRunStatus,
-		RunLockHeld:        func() (bool, error) { return runLockHeld(c.shedPaths.LockPath) },
+		RunLockHeld:        func() (bool, error) { return lock.HeldPastProbe(c.shedPaths.LockPath) },
 		SaveEnvelope:       func(raw []byte) (string, error) { return sheddriver.SaveEnvelope(reportsDir, time.Now(), raw) },
 		SettlePath:         shedrun.SettleRecords(location, slug),
 		RecordSettlement:   recordSettlement,

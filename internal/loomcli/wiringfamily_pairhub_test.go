@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -205,6 +206,19 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 		if !deps.PreconditionHaltsLeaveNoEntry {
 			t.Error("PreconditionHaltsLeaveNoEntry = false; want true, since loom's shed restores before any row")
+		}
+
+		// A driver that took a passing probe for another driver would leave its stop without a hand-back.
+		if err := os.MkdirAll(filepath.Dir(c.shedPaths.LockPath), 0o755); err != nil {
+			t.Fatalf("MkdirAll() = %v; want nil", err)
+		}
+		probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
+		if err != nil || !free {
+			t.Fatalf("TryAcquireWriteLock(run lock) = %v, %v; want it taken", free, err)
+		}
+		time.AfterFunc(lock.ProbeGrace/5, func() { _ = probe.Release() })
+		if held, err := deps.RunLockHeld(); held || err != nil {
+			t.Errorf("RunLockHeld() during a passing probe = %v, %v; want false, nil", held, err)
 		}
 
 		// Every arbiter spawn of the run went to stops already handed to the parent,
