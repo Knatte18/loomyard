@@ -8,15 +8,26 @@
 // A call outside every hub takes the directory of its worktree.
 // A TMPDIR that the hub's env config or a tier's env sets wins, and a farm run has a directory of its own.
 //
+// A build or check that holds a gate slot outside such a call gets the same directory, through `gateslot.HolderEnv`.
+// Red-first's and the format step's builds are such.
+// The dev deploy that builds a hardener sandbox's lym gets it too, though it holds no slot.
+//
 // A killed build or test leaves its files there, such as a `go-build` directory.
-// Every live call holds a shared lock, `temp.lock` in the hub's gate directory.
-// A call that finds itself alone at its start or its end removes what ended processes left.
-// It keeps an entry that a live process uses.
-// While a process started under the directory outlives its call, it also keeps every entry as new as that process.
-// Bound: while the hub's calls overlap without a pause, nothing is removed.
+// Each call removes what ended processes left, at its start and at its end, also while other calls run.
+// `temp.lock` in the hub's gate directory keeps two calls from clearing at once.
+// A call keeps an entry that a live process uses.
+// It also keeps one that holds a file changed no earlier than the oldest live process started under the directory.
+// On Linux a file's status change counts too, so a copy that keeps older modification times stays.
+// A call renames each entry before it removes it, so a process that starts meanwhile makes its own under the old name.
+// It removes nothing outside that directory.
+// Bound: an entry left while an older process still runs stays until a call that starts or ends after that process has.
+// Bound: a process that starts between the check of an entry and its rename can lose what it puts there.
 // Bound: a process that sets a TMPDIR of its own leaves its files where that points.
-// Bound: a build started outside such a call keeps the inherited directory.
-// Red-first's and the format step's builds are such, and what a killed one leaves there stays.
+// Bound: a build that an agent or the operator starts by hand keeps the inherited directory.
+// So does a build inside a deploy or action command, since processes of that command may live on.
+// So does a formatting program, which holds no slot,
+// and a rename check of `language.rename_checks`, which runs with no slot.
+// What a killed one of these leaves there stays.
 //
 // The call reads the free space of the directory's filesystem all through its runs.
 // A run that fails on this machine judged no code when that space fell under a floor while it ran.

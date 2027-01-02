@@ -125,6 +125,10 @@
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,
 // so a hub that declares `tier0` bounds them by its parallel and a hub that declares none adds no `-p`.
+// HolderEnv also hands their children the directory for temporary files that Pool.TempDir names,
+// so that what a killed build leaves lies where the hub's leftovers are cleared.
+// SharedTempDir makes that directory, and it is the one a gate call hands its tiers.
+// A directory that the holder's environment sets wins when it differs from the one this process inherited.
 //
 // # Prebuilt store
 //

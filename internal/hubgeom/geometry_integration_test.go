@@ -322,6 +322,19 @@ func TestGeometryOverRealHub(t *testing.T) {
 				}
 			}
 		}
+
+		pool := hubgeom.GateSlots(h.Location)
+		dir := pool.TempDir()
+		// The owner file beside the directory names whose life bounds it.
+		if owner, err := os.ReadFile(dir + ".owner"); err != nil || string(owner) != h.Location.HubPath {
+			t.Errorf("TempDir() = %q, owned by %q, %v; want the directory of the hub %q", dir, owner, err, h.Location.HubPath)
+		}
+		if err := os.WriteFile(machineFile, []byte("vars:\n  TMPDIR: /elsewhere\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if dir := pool.TempDir(); dir != "" {
+			t.Errorf("TempDir() = %q on a hub whose env config sets TMPDIR; want none", dir)
+		}
 	}) {
 		return
 	}

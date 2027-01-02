@@ -19,7 +19,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcli"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -62,9 +64,15 @@ func Command() *cobra.Command {
 }
 
 // deployDevBin rebuilds the `.dev-bin` lym with `go run ./tools/deploy -dev` in the worktree, and waits for it.
+// The build gets the hub's shared directory for temporary files, when the worktree's hub has one.
 func deployDevBin(worktreeRoot string) error {
 	cmd := exec.Command(devDeployProgram, devDeployArgs...)
 	cmd.Dir = worktreeRoot
+	if location, err := lymcwd.ResolveWorktree(worktreeRoot); err != nil {
+		logger.Warn("hardencli: the deploy keeps the inherited directory for temporary files", "dir", worktreeRoot, "cause", err)
+	} else if dir := hubgeom.GateSlots(location).TempDir(); dir != "" {
+		cmd.Env = gateslot.WithTempDir(cmd.Environ(), dir)
+	}
 	logger.Info("hardencli: deploying the .dev-bin lym", "dir", worktreeRoot, "exe", devDeployProgram, "args", devDeployArgs)
 	if combined, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go run ./tools/deploy -dev: %w: %s", err, combined)

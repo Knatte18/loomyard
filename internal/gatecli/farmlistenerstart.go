@@ -8,9 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -104,6 +107,11 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 	defer log.Close()
 	cmd := exec.Command(lym, "gate", "farm", "listen")
 	cmd.Dir = location.AnchorPath()
+	// The listener outlives this call.
+	// Under the hub's shared directory for temporary files it would keep every newer leftover there from being cleared.
+	if shared, err := gateslot.SharedTempDir(location.HubPath); err == nil && os.Getenv(gateslot.TempDirEnv) == shared {
+		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool { return strings.HasPrefix(entry, gateslot.TempDirEnv+"=") })
+	}
 	// Both streams go to the log, so a refusal on stdout is kept.
 	cmd.Stdout = log
 	cmd.Stderr = log

@@ -122,7 +122,8 @@ func runResources(tags, pkgFlag string) error {
 }
 
 // withGateSlot holds one gate slot under site while mode runs, and releases it when mode returns.
-// mode gets the process environment carrying the held slot, and the `-p` value to run under.
+// mode gets the `-p` value to run under,
+// and the process environment carrying the held slot and the hub's directory for temporary files.
 // That value is the pool's tier0 parallel, or the CPU count where the hub declares no tier0.
 // Outside every hub, no slot is held, and mode gets the environment with `-trimpath` alone;
 // the `-p` value is the CPU count.
