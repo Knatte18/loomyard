@@ -160,6 +160,12 @@
 // A tackler switched off, or a spawn budget spent, hands the stop back without a spawn.
 // A recipe that sets `TacklerDeps.Snapshot` has the driver refuse a verdict over a tampered tree.
 //
+// # Recorded attempts
+//
+// `ListAttempts` and `RelaunchAttempt` hold what the tackler's and the arbiter's attempt records share.
+// A directory without its attempt record is an attempt that never began, so it is not listed.
+// A consumed resume that fails with no move written leaves no applied mark, so it can be consumed again.
+//
 // # The shed config module
 //
 // `shed.yaml` holds the defaults every shed-driven recipe inherits.

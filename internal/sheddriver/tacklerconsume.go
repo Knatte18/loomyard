@@ -1,10 +1,11 @@
-// tacklerconsume.go consumes a tackler's resume verdict to re-launch a run:
-// it marks the attempt applied and performs the verdict's goto.
+// tacklerconsume.go consumes a tackler's resume verdict to re-launch a run.
+// It acts on a validated resume that is not yet applied.
 
 package sheddriver
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -12,6 +13,7 @@ import (
 // ConsumeTacklerAttempt applies the tackler attempt held in attemptDir to the run base addresses.
 // The verdict it applies is the call's validated one in envelope.json, never the agent's verdict.yaml.
 // It marks the attempt applied before it performs the verdict's goto, both under one hold of the status lock.
+// An error that leaves no move written leaves the attempt unapplied.
 // A resume with no goto leaves the status unchanged.
 // When the run already stands at the verdict's goto target, no second goto is performed.
 func ConsumeTacklerAttempt(attemptDir string, base shedengine.RelaunchRequest) error {
@@ -40,15 +42,14 @@ func ConsumeTacklerAttempt(attemptDir string, base shedengine.RelaunchRequest) e
 		return refuse("already applied")
 	}
 
-	request := base
-	request.Target = envelope.Goto
-	request.Admit = func(current shedengine.Status) (bool, error) {
-		inEffect, reason := AdmitRelaunch(current, attempt.StopKey, attempt.PauseBefore, attempt.PauseAfter, request.Target, "tackler")
-		if reason != "" {
-			return false, refuse("%s", reason)
-		}
-		return inEffect, MarkTacklerApplied(attemptDir)
-	}
-	_, err = shedengine.Relaunch(request)
-	return err
+	return RelaunchAttempt(AttemptResume{
+		StopKey:     attempt.StopKey,
+		PauseBefore: attempt.PauseBefore,
+		PauseAfter:  attempt.PauseAfter,
+		Target:      envelope.Goto,
+		Actor:       "tackler",
+		Refuse:      func(reason string) error { return refuse("%s", reason) },
+		Mark:        func() error { return MarkTacklerApplied(attemptDir) },
+		MarkPath:    filepath.Join(attemptDir, tacklerAppliedFileName),
+	}, base)
 }

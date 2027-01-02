@@ -12,7 +12,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -95,32 +94,12 @@ func ReadTacklerAttempt(dir string) (TacklerAttempt, error) {
 // A subdirectory without attempt.json holds an attempt that never began, and is skipped:
 // the file is written before the spawn.
 func ListTacklerAttempts(tacklerDir string) ([]TacklerAttempt, error) {
-	entries, err := os.ReadDir(tacklerDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("sheddriver:read tackler directory: %w", err)
-	}
-	var attempts []TacklerAttempt
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		dir := filepath.Join(tacklerDir, entry.Name())
-		var attempt TacklerAttempt
+	read := func(dir string) (TacklerAttempt, bool, error) {
+		attempt := TacklerAttempt{Dir: dir}
 		found, err := readRecordJSON(filepath.Join(dir, tacklerAttemptFileName), &attempt)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			continue
-		}
-		attempt.Dir = dir
-		attempts = append(attempts, attempt)
+		return attempt, found, err
 	}
-	slices.SortFunc(attempts, func(a, b TacklerAttempt) int { return a.Number - b.Number })
-	return attempts, nil
+	return ListAttempts(tacklerDir, read, func(a TacklerAttempt) int { return a.Number })
 }
 
 // NewestTacklerAttempt returns the newest attempt directory recorded for key under tacklerDir.

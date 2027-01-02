@@ -126,28 +126,15 @@ func ReadArbiterAttempt(dir string) (ArbiterAttempt, error) {
 
 // ListArbiterAttempts reads every subdirectory of arbiterDir as an attempt, sorted by Number.
 // An absent arbiterDir lists none.
+// A subdirectory without attempt.json holds an attempt that never began, and is left out.
 // The count of attempts is the spawn budget.
 func ListArbiterAttempts(arbiterDir string) ([]ArbiterAttempt, error) {
-	entries, err := os.ReadDir(arbiterDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+	read := func(dir string) (ArbiterAttempt, bool, error) {
+		attempt := ArbiterAttempt{Dir: dir}
+		found, err := readArbiterJSON(filepath.Join(dir, arbiterAttemptFileName), &attempt)
+		return attempt, found, err
 	}
-	if err != nil {
-		return nil, fmt.Errorf("loom: read arbiter directory: %w", err)
-	}
-	var attempts []ArbiterAttempt
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		attempt, err := ReadArbiterAttempt(filepath.Join(arbiterDir, entry.Name()))
-		if err != nil {
-			return nil, err
-		}
-		attempts = append(attempts, attempt)
-	}
-	slices.SortFunc(attempts, func(a, b ArbiterAttempt) int { return a.Number - b.Number })
-	return attempts, nil
+	return sheddriver.ListAttempts(arbiterDir, read, func(a ArbiterAttempt) int { return a.Number })
 }
 
 // ArbiterRecord is one attempt directory's parsed content.

@@ -1,12 +1,69 @@
-// relaunch.go decides whether a re-launch on a recorded judge attempt may proceed.
+// relaunch.go re-launches a run on the resume verdict of a recorded judge attempt:
+// it decides whether the re-launch may proceed, marks the attempt applied and performs the verdict's goto.
 
 package sheddriver
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
+
+// AttemptResume is a resume verdict to apply to a run, with what its attempt recorded at spawn.
+// Every field is required, except that Target is empty for a resume that leaves the run where it stands.
+type AttemptResume struct {
+	StopKey     StopKey
+	PauseBefore string
+	PauseAfter  string
+	// Target is the verdict's goto row.
+	Target string
+	// Actor names the spawner in refusal texts.
+	Actor string
+	// Refuse returns the error of a refused resume, given the reason.
+	Refuse func(reason string) error
+	// Mark writes the applied mark, the file at MarkPath.
+	Mark     func() error
+	MarkPath string
+}
+
+// RelaunchAttempt applies resume to the run base addresses.
+// It marks the attempt applied before it performs the goto, both under one hold of the status lock.
+// An error that leaves no move written leaves the attempt unapplied.
+// When the run already stands at the target, no second goto is performed.
+func RelaunchAttempt(resume AttemptResume, base shedengine.RelaunchRequest) error {
+	request := base
+	request.Target = resume.Target
+	marked, moveWritten := false, false
+	request.Admit = func(current shedengine.Status) (bool, error) {
+		inEffect, reason := AdmitRelaunch(current, resume.StopKey, resume.PauseBefore, resume.PauseAfter, resume.Target, resume.Actor)
+		if reason != "" {
+			return false, resume.Refuse(reason)
+		}
+		if err := resume.Mark(); err != nil {
+			return false, err
+		}
+		marked = true
+		return inEffect, nil
+	}
+	// A call to Admitted means the move is written, so an error after it leaves the move and its mark standing.
+	request.Admitted = func(target string) error {
+		moveWritten = true
+		if base.Admitted == nil {
+			return nil
+		}
+		return base.Admitted(target)
+	}
+	_, err := shedengine.Relaunch(request)
+	if err != nil && marked && !moveWritten {
+		if removeErr := os.Remove(resume.MarkPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			return errors.Join(err, fmt.Errorf("sheddriver: remove the applied mark %s: %w", resume.MarkPath, removeErr))
+		}
+	}
+	return err
+}
 
 // AdmitRelaunch decides whether a re-launch on a recorded attempt may proceed.
 // current is the status now, held under the lock.

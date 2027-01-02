@@ -47,6 +47,8 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 		wantProduce string
 		// wantHistory is the history length asserted on a success row when non-zero.
 		wantHistory int
+		// failStatusWrite consumes once with a status write that fails, then retries over the restored status file.
+		failStatusWrite bool
 	}{
 		{name: "missing envelope", wantErr: "unusable: the tackler call left no envelope"},
 		{
@@ -79,6 +81,10 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 		{
 			name:     "resume with a goto moves the run",
 			envelope: &TacklerEnvelope{Verdict: TacklerVerdictResume, Reason: "safe", Goto: "Plan-Write"}, wantProduce: "Plan-Write",
+		},
+		{
+			name: "a failed status write leaves no applied mark, and the retry moves the run", envelope: &gotoPlanWriteEnvelope,
+			failStatusWrite: true, wantProduce: "Plan-Write",
 		},
 	}
 	for _, tt := range tests {
@@ -123,7 +129,32 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err = ConsumeTacklerAttempt(attemptDir, shedengine.RelaunchRequest{StatusPath: statusPath, LockPath: runLock, StatusLockPath: statusLock, Producers: producers, RunID: "self", Guard: tt.guard})
+			request := shedengine.RelaunchRequest{StatusPath: statusPath, LockPath: runLock, StatusLockPath: statusLock, Producers: producers, RunID: "self", Guard: tt.guard}
+			if tt.failStatusWrite {
+				// The guard runs after the status is read and before it is written,
+				// and no write replaces a directory with a file.
+				failing := request
+				failing.Guard = func(string) (string, error) {
+					if err := os.Remove(statusPath); err != nil {
+						return "", err
+					}
+					return "", os.Mkdir(statusPath, 0o755)
+				}
+				if err := ConsumeTacklerAttempt(attemptDir, failing); err == nil {
+					t.Fatal("consume with a failing status write = nil; want the write's error")
+				}
+				if applied, err := TacklerApplied(attemptDir); err != nil || applied {
+					t.Fatalf("applied mark after the failed status write = %v, %v; want false, nil", applied, err)
+				}
+				if err := os.Remove(statusPath); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(statusPath, statusBefore, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			err = ConsumeTacklerAttempt(attemptDir, request)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
