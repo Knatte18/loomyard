@@ -200,7 +200,8 @@ func (t AgentTents) Check(agent shuttleengine.TentAgent) error {
 // It gets the hub's environment variables, and of this process's own only those that lym and the engine need.
 // Those the engine needs come from this process alone.
 // The name is an orch's exactly when agent is one, since what lym runs outside for a tent follows its name.
-// The values pass in a file in envDir, a folder that this agent writes, which the start in the tent removes.
+// The values pass in a file in envDir, a folder that this agent alone writes, which the start in the tent removes.
+// The files that earlier refused starts left in envDir are removed.
 func AgentTent(ctx context.Context, l *lymcwd.Location, agent shuttleengine.TentAgent, envDir string, program []string) ([]string, error) {
 	folders, err := agentTentFolders(l, agent)
 	if err != nil {
@@ -234,12 +235,10 @@ func AgentTent(ctx context.Context, l *lymcwd.Location, agent shuttleengine.Tent
 			env = append(env, key+"="+value)
 		}
 	}
-	inner, err := tentrun.StartByFile(envDir, env, program)
-	if err != nil {
-		return nil, fmt.Errorf("write the environment of the agent's tent: %w; way forward: fix the cause it names, then start the agent again", err)
-	}
-	return tentengine.Command(ctx, TentGeometry(l.HubPath), tentengine.Start{
-		Program: inner, Writable: folders, Label: name.String(),
+	return tentrun.StartByFile(envDir, env, program, func(inner []string) ([]string, error) {
+		return tentengine.Command(ctx, TentGeometry(l.HubPath), tentengine.Start{
+			Program: inner, Writable: folders, Label: name.String(),
+		})
 	})
 }
 

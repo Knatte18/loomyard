@@ -85,6 +85,7 @@ func (run *Run) Stop() error {
 	if err != nil {
 		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", guid, run.runDir, err)
 	}
+	run.runner.removeStoppedStartFiles(run.record(), run.runDir)
 	return removeStrandIfPresent(run.runner.reed, guid, "the run was stopped by the process that drives it")
 }
 
@@ -268,10 +269,12 @@ func (r *Runner) stopRecorded(runDir, guid string, interrupted bool, reason stri
 // A stop racing another writer of the record loses neither change.
 // A record already terminal keeps its outcome, and one still reading running whose output files all exist keeps running.
 // interrupted marks the stopped record as one whose session ended unfinished, which a later start of its role resumes.
+// Whatever the record reads, it also removes what a refused start in a tent left for the run.
 func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
-	var stopped RunState
+	var held, stopped RunState
 	recorded := false
 	err := updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
+		held = rs
 		if !found || isTerminalOutcome(rs.Outcome) || stopOutcome(runOutcomeRunning, rs.OutputFiles) != runOutcomeStopped {
 			return rs, errLeaveRunRecord
 		}
@@ -283,6 +286,7 @@ func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
 	if err != nil {
 		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", guid, runDir, err)
 	}
+	r.removeStoppedStartFiles(held, runDir)
 	if recorded {
 		r.reportRecordedSession(stopped, Outcome(runOutcomeStopped))
 	}

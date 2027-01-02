@@ -17,9 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
@@ -1341,16 +1343,31 @@ func TestRun_Finalize_ReportsUsageAndTimes(t *testing.T) {
 			if tt.noSession {
 				sessionID = ""
 			}
+			runDir := t.TempDir()
 			run := fx.newRun(Spec{Timeout: time.Minute, Role: "implementer", ModelChoice: ModelChoice{Model: "opus"}},
-				withRunDir(t.TempDir()),
-				withRunState(RunState{StrandGUID: "strand-1", SessionID: sessionID, CreatedAt: started.Format(time.RFC3339)}),
+				withRunDir(runDir),
+				withRunState(RunState{StrandGUID: "strand-1", SessionID: sessionID, InTent: true, CreatedAt: started.Format(time.RFC3339)}),
 				withRunClock(newFakeClock(ended), ended.Add(time.Minute)))
+			// A start in a tent that was refused leaves the hub's variables in the hook folder:
+			// the returned line is never run, as when no tent starts.
+			hooks := agentdirs.Hooks(runDir)
+			if err := os.MkdirAll(hooks, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			asIs := func(program []string) ([]string, error) { return program, nil }
+			if _, err := tentrun.StartByFile(hooks, []string{"TOKEN=secret"}, []string{"agent"}, asIs); err != nil {
+				t.Fatalf("StartByFile() error: %v", err)
+			}
 
 			result, err := run.finalize(tt.outcome)
 			if err != nil {
 				t.Fatalf("finalize(%s) error: %v", tt.outcome, err)
 			}
 
+			// A done run's whole directory is gone, and with it the hook folder.
+			if left, err := os.ReadDir(hooks); len(left) != 0 || err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the hook folder after the run's end: %v, error %v; want nothing in it", left, err)
+			}
 			if result.Usage != tt.wantUsage {
 				t.Errorf("Result.Usage = %+v; want %+v", result.Usage, tt.wantUsage)
 			}

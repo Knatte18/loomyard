@@ -48,7 +48,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		EndedAt:       run.clock.Now(),
 		SessionStates: slices.Clone(run.shadow.states),
 	}
-	if err := run.checkPairAfterTent(); err != nil {
+	if err := run.endTent(); err != nil {
 		return result, err
 	}
 	if createdAt, err := time.Parse(time.RFC3339, run.record().CreatedAt); err == nil {

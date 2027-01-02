@@ -4,10 +4,11 @@
 date: 2027-01-02
 commit: 8f1626b53
 by: hunt-tents, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; `tent-door-misses-commands` is fixed: the commands it names now run outside an agent's tent.
-  `tent-status-hides-policy` is fixed too; `refused-tent-leaves-env` is not yet acted on.
+  the three filed faults are fixed: the commands `tent-door-misses-commands` names now run outside an agent's tent,
+  `lym tent status` names a broken policy (`tent-status-hides-policy`),
+  and the next start or the end of the run removes what a refused start left (`refused-tent-leaves-env`).
   No fault that loses work was found.
 ```
 

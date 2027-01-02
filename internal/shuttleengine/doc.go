@@ -76,6 +76,7 @@
 // An engine offers to run its sessions in a tent through TentSessions;
 // while any kind is named, an agent of a run on an engine without it does not start.
 // A refused start matches ErrTentRefused.
+// The end of a run removes the hub's variables that a start no tent came of left in the run's hook folder.
 // A conversation that began in a tent is resumed only in one;
 // the refusal matches ErrResumeNeedsTent, and a caller may start the work over on it.
 // ReadOutsideAgents tells which agents of a worktree run outside a tent, each with the reason.

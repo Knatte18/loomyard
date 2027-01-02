@@ -10,6 +10,9 @@
 // A tent starts with an environment of its own, so the command's environment is carried in through a file.
 // That file is readable by its owner alone, and it is gone before the program runs.
 // So no value stands on a command line, and nothing of this process's own environment gets in by itself.
+// A process that becomes its tent hands the file over with StartByFile.
+// It cannot clean up when the tent's command fails after the process has become it.
+// The next start in the same folder removes what is left there, and so does RemoveStartFiles.
 // The names a tent sets for itself keep the tent's values: the home folder, the user, PATH and TMPDIR.
 //
 // # A refusal
@@ -46,6 +49,8 @@ import (
 const (
 	// envFileName is the file in a start's directory that holds the program's environment until the program starts.
 	envFileName = "env"
+	// startFilePrefix begins the name of each file that StartByFile hands an environment over in.
+	startFilePrefix = envFileName + "-"
 	// startDirPattern names the directory of one start.
 	startDirPattern = "start-"
 	// leftoverAge is how old an entry of a tent's directory is before it counts as left by a killed process.
@@ -227,20 +232,56 @@ func (s *Stay) close() {
 	}
 }
 
-// StartByFile writes env to a new file in dir that only its owner can read.
-// It returns the command line that starts program by that file.
-// The shell of that line takes its environment from the file, removes the file and becomes program.
+// StartByFile returns the command line that starts program in a tent with env, which passes in a new file in dir.
+// Only the file's owner can read it, and the start in the tent removes it.
+// command returns the line that runs the words it is given in a tent, or why none starts; no file then stays.
+// A line that is run and starts no tent leaves the file.
+// Files that earlier starts left in dir are removed first, so no other start by a file in dir may be under way.
 // The entries whose names a tent owns or no shell can export are left out of the file.
-func StartByFile(dir string, env, program []string) ([]string, error) {
-	file, err := os.CreateTemp(dir, envFileName+"-*")
+func StartByFile(dir string, env, program []string, command func(program []string) ([]string, error)) ([]string, error) {
+	RemoveStartFiles(dir)
+	file, err := os.CreateTemp(dir, startFilePrefix+"*")
 	if err != nil {
+		return nil, startFileError(err)
+	}
+	// The values are written only once a tent can start, since finding that out can take long enough to be killed in.
+	line, err := command(enterWords(enterScript, file.Name(), program))
+	if err != nil {
+		_ = file.Close()
+		RemoveStartFiles(dir)
 		return nil, err
 	}
 	_, err = file.WriteString(exports(env))
 	if err = errors.Join(err, file.Close()); err != nil {
-		return nil, err
+		RemoveStartFiles(dir)
+		return nil, startFileError(err)
 	}
-	return enterWords(enterScript, file.Name(), program), nil
+	return line, nil
+}
+
+// startFileError returns err, which kept a start's environment from its file, with its way forward.
+func startFileError(err error) error {
+	return fmt.Errorf("write the environment of the program's tent: %w; way forward: fix the cause it names, then start the program again", err)
+}
+
+// RemoveStartFiles removes the environment files that starts by file left in dir because no tent started.
+// One that cannot be removed is only logged.
+func RemoveStartFiles(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			logger.Warn("tentrun: could not look for the environment files of refused starts", "dir", dir, "cause", err)
+		}
+		return
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), startFilePrefix) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			logger.Warn("tentrun: could not remove the environment file of a refused start", "dir", dir, "file", entry.Name(), "cause", err)
+		}
+	}
 }
 
 // enterWords returns the command line that runs script over envFile and program.

@@ -14,9 +14,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/tentconfig"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // ErrTentRefused matches the error of a start that the tent switch refuses:
@@ -159,6 +161,42 @@ func (run *Run) checkPairAfterTent() error {
 		return nil
 	}
 	return run.runner.tents.CheckPair()
+}
+
+// endTent removes the hub's environment variables that a refused start in a tent left in the run's directory.
+// It refuses, and removes nothing, once the run's agent may have changed where the run's records lie.
+func (run *Run) endTent() error {
+	return run.runner.removeStartFiles(run.record(), run.runDir)
+}
+
+// removeStartFiles removes what a refused start in a tent left of the hub's environment variables.
+// The run is that of the record rs in runDir.
+// It does nothing for a run outside a tent.
+// It refuses, and removes nothing, once the run's agent may have changed where the run's records lie.
+func (r *Runner) removeStartFiles(rs RunState, runDir string) error {
+	if !rs.InTent {
+		return nil
+	}
+	if r.tents != nil {
+		if err := r.tents.CheckPair(); err != nil {
+			return err
+		}
+	}
+	tentrun.RemoveStartFiles(HookDir(runDir))
+	return nil
+}
+
+// removeStoppedStartFiles removes what a refused start in a tent left of the hub's environment variables.
+// The run is the stopped one of the record rs in runDir.
+// It removes nothing when the runner was told nothing of tents, since it cannot check where the run's records lie.
+// A refused removal is only logged, so the stop goes on.
+func (r *Runner) removeStoppedStartFiles(rs RunState, runDir string) {
+	if r.tents == nil {
+		return
+	}
+	if err := r.removeStartFiles(rs, runDir); err != nil {
+		logger.Warn("shuttle: left the environment file of a stopped run in place", "strandGUID", rs.StrandGUID, "runDir", runDir, "error", err)
+	}
 }
 
 // SetTents tells the runner how agents start in tents.

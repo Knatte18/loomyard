@@ -82,9 +82,28 @@ func TestATentCarriesTheEnvironmentInAndTellsARefusedStartFromAFailedProgram(t *
 
 	// A start by file takes the environment from the file, which its command line names alone.
 	dir := t.TempDir()
-	words, err := tentrun.StartByFile(dir, []string{"HANDED=it's here"}, []string{"sh", "-c", `printf %s "$HANDED"`})
-	if err != nil {
-		t.Fatalf("StartByFile() error = %v; want nil", err)
+	refused := errors.New("no policy")
+	var words []string
+	for _, tt := range []struct {
+		name    string
+		refusal error
+		// wantFiles is how many files the folder holds while the returned line has not run.
+		wantFiles int
+	}{
+		{"ARefusedStartLeavesNoFile", refused, 0},
+		{"AStartWhoseLineHasNotRun", nil, 1},
+		{"TheNextStartRemovesWhatThatOneLeft", nil, 1},
+		{"ARefusedStartRemovesItToo", refused, 0},
+		{"AStartAfterThat", nil, 1},
+	} {
+		words, err = tentrun.StartByFile(dir, []string{"HANDED=it's here"}, []string{"sh", "-c", `printf %s "$HANDED"`},
+			func(program []string) ([]string, error) { return program, tt.refusal })
+		if !errors.Is(err, tt.refusal) {
+			t.Fatalf("%s: StartByFile() error = %v; want %v", tt.name, err, tt.refusal)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) != tt.wantFiles {
+			t.Errorf("%s: the folder holds %v, %v; want %d files", tt.name, left, err, tt.wantFiles)
+		}
 	}
 	if slices.ContainsFunc(words, func(word string) bool { return strings.Contains(word, "it's here") }) {
 		t.Errorf("the command line %q holds the value; want it in the file alone", words)
