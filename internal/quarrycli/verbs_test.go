@@ -380,6 +380,7 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 	const primaryConstructor = "class Service(ILog log)\n{\n    void Run() => log.Write();\n}\n"
 	const positionalRecord = "record Person(\n    string First,\n    string Last);\n"
 	const membersOnBraceLines = "class C\n{ void First() { }\n    void Last() { } }\n"
+	const uncommaedEnum = "enum Color\n{\n    Red,\n    Green, // kept\n    Blue\n}\n"
 	// The records sibling of the worktree w, as a path from the fixture's root.
 	sibling := fabricengine.RecordsWorktreePath(&lymcwd.Location{}, "w")
 
@@ -660,6 +661,28 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			wantFiles: map[string]string{
 				"m.ts":    "enum E {\n  B = 2,\n}\n",
 				"dest.ts": "  A = 1,\n",
+			},
+		},
+		{
+			name:      "CSharpEnumMemberWithoutCommaRefused",
+			files:     map[string]string{"C.cs": uncommaedEnum},
+			args:      []string{"move", "global#Color.Blue", "C.cs:3"},
+			wantFiles: map[string]string{"C.cs": uncommaedEnum},
+			wantExit:  1,
+		},
+		{
+			name:      "CSharpEnumMemberAfterUncommaedMemberRefused",
+			files:     map[string]string{"C.cs": uncommaedEnum},
+			args:      []string{"move", "global#Color.Red", "C.cs:6"},
+			wantFiles: map[string]string{"C.cs": uncommaedEnum},
+			wantExit:  1,
+		},
+		{
+			name:  "CSharpEnumMemberBetweenCommaedMembers",
+			files: map[string]string{"C.cs": uncommaedEnum},
+			args:  []string{"move", "global#Color.Green", "C.cs:3"},
+			wantFiles: map[string]string{
+				"C.cs": "enum Color\n{\n\n    Green, // kept\n\n    Red,\n    Blue\n}\n",
 			},
 		},
 		{

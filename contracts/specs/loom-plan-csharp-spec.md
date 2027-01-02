@@ -40,6 +40,9 @@ Its declaration is derived from the resolved `Old` symbol with the name replaced
 A member no identifier names — an operator, an indexer, a finalizer or a constructor — cannot be renamed this way.
 The `New` side keeps the `Old` side's type parameters, its owner's included, as in `Shop#Cache<>` -> `plan:Shop#Store<>`,
 and its parameter list, which it may also leave out (`rename-not-a-rename`).
+It keeps the `Old` side's namespace and owner chain,
+except that an owner a pair of the plan renames may be written by its new name,
+as in `Shop#Order.Add(int)` -> `plan:Shop#Purchase.Put` beside `Shop#Order` -> `plan:Shop#Purchase`.
 To make a symbol generic, or no longer generic, delete the old one and create the new one, or `Edit` the file by its path.
 
 ## Re-signs

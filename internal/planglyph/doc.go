@@ -40,7 +40,8 @@
 //     glyph-rejected also covers an answer no policy understands.
 //     A target spelling the member an earlier card's Create handle names resolves for every card from that one on.
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.
-//     For a member of a C# type, those are the members of the types of that name at every arity.
+//     For a member of a C# type, those are the members of the types of that name at every arity,
+//     and the explicit interface implementations of the missing name.
 //     A member declared once per constraint set or branch is one member, so a partitioned ambiguous answer resolves.
 //     In Go its declarations sit in files no single build environment selects together.
 //     In Python they stand in clauses of one if or try that exclude each other, and in C# in branches of one #if.
@@ -98,12 +99,14 @@
 //   - rename-not-a-rename (blocking): a Rename pair that no change of the name alone can finish.
 //     Its new side stands for the old symbol itself.
 //     In C#, one with other type parameters, its owner's included, or another parameter list is such a pair too.
+//     So is one in another namespace, or under another owner than the old one or the new name a pair gives that type.
 //   - bind-count-mismatch (blocking): BindHandles, a card that owns more handles
 //     than the delta read when its batch is recorded matched.
 //   - plan-references-deleted-symbol (blocking), rename-candidate (informational): DetectDrift,
 //     the exact-tier and evidence-tier halves of drift detection.
 //   - later-target-removed (blocking): RemovedTargets, a symbol a batch's delta deleted that a pending card targets.
 //   - scope-outside-plan (informational): ScopeGuard, a symbol a completed batch's delta touched outside its targets.
+//     A C# type around a targeted member is none while its head is unchanged.
 //   - create-not-done, delete-not-done, rename-not-done (all blocking): DoneChecks,
 //     a Create, Delete or Rename target judged after the batch that was supposed to build, remove or rename it.
 //     A Delete target or Rename old side that is not found is not done either in two cases:

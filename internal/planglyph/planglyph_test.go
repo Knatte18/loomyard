@@ -374,6 +374,7 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 	const useMissingClassMember = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `pkg.cart#Basket.totl`\n\n**Intent:** use it\n"
 	const editModule = "**Edit:**\n- `pkg/cart.py`\n\n**Intent:** unrelated\n"
 	const useTypeWithoutArity = "**Edit:**\n- `cs/Draw.cs`\n\n**Uses:**\n- `Acme.Draw#Renderer`\n- `Acme.Draw#Renderer.Title`\n\n**Intent:** use it\n"
+	const useExplicitMember = "**Edit:**\n- `cs/Conn.cs`\n\n**Uses:**\n- `Acme.Data#Conn.Dispose()`\n\n**Intent:** use it\n"
 	const testFileWay = " (a _test.go file the card changes goes under Custom on a card of its own, since edit-test-file refuses it under Edit;" +
 		" Uses still takes it when the card only reads it)"
 	unverified := func(target, file string) string {
@@ -401,8 +402,10 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 		// Its readable symbols are all of another namespace, while a namespace line of its text spells Depot.
 		"cs/Two.cs": "namespace Acme.Pay;\n\n// namespace Acme.Depot\npublic class Two\n{\n    public void Broken( { }\n}\n",
 		// It only uses Depot, and names Two.
-		"cs/User.cs":    "using Acme.Depot;\n\n// Two\nnamespace Acme.Web;\n\npublic class User\n{\n    public void Broken( { }\n}\n",
-		"cs/Depot.cs":   "namespace Acme.Depot;\n\npublic class Store { }\n",
+		"cs/User.cs":  "using Acme.Depot;\n\n// Two\nnamespace Acme.Web;\n\npublic class User\n{\n    public void Broken( { }\n}\n",
+		"cs/Depot.cs": "namespace Acme.Depot;\n\npublic class Store { }\n",
+		"cs/Conn.cs": "namespace Acme.Data;\n\npublic class Conn : System.IDisposable\n{\n    public void Open() { }\n    void System.IDisposable.Dispose() { }\n" +
+			"    public class Inner\n    {\n        public void Dispose() { }\n    }\n}\n",
 		"sub/a.go":      source,
 		"sub/a_test.go": externalSource,
 		// The parser loses After behind the broken line.
@@ -511,6 +514,13 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 				`target "Acme.Draw#Renderer.Title"'s unit exists but the member is missing — check for a misspelled member; ` +
 					`no card of the plan creates it; members beside it: Renderer<>.Title`,
 			},
+		},
+		{
+			name:     "MissingExplicitInterfaceMemberIsListed",
+			language: "csharp",
+			cards:    []string{useExplicitMember},
+			want: []string{`target "Acme.Data#Conn.Dispose()"'s unit exists but the member is missing — check for a misspelled member; ` +
+				`no card of the plan creates it; members beside it: Conn.Inner, Conn.Open(), Conn.System.IDisposable.Dispose()`},
 		},
 		{
 			name:          "HalfReadTestFileNamesTheGroupThatTakesIt",

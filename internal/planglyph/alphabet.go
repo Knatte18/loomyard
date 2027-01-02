@@ -26,8 +26,8 @@ type alphabetCode struct {
 	// It is empty when the head states its own owner.
 	declarationOwner func(g glyph.Glyph, head string) string
 	// renameDeclaration derives the declaration of a Rename pair's new side newHandle on card.
-	// sym is the declaration of the pair's old side oldRef.
-	renameDeclaration func(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool)
+	// sym is the declaration of the pair's old side oldRef, and renamed holds the renames of the plan's pairs.
+	renameDeclaration func(renamed renamedRefs, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool)
 	// carriedHandles takes an old side rewritten as old says.
 	// It returns the substitutions that keep the new-side handles of its Rename pairs on cards in step with it.
 	carriedHandles func(cards []planparser.Card, old glyphRewrite) map[string]string
@@ -52,6 +52,13 @@ type alphabetCode struct {
 	mayDeclareUnread func(unit, file string, hasSymbols bool, source func() ([]byte, error)) (bool, error)
 	// sameOwner reports whether wanted, the owner chain of a member that was not found, may stand for the chain declared.
 	sameOwner func(wanted, declared []string) bool
+	// explicitMember reports whether member is the missing member wanted as an explicit implementation of an interface.
+	// symbols are the declarations of wanted's unit.
+	// It is nil when the alphabet writes no interface into an owner chain.
+	explicitMember func(wanted, member glyph.Glyph, symbols []quarry.Symbol) bool
+	// excusesEnclosingType tells that a type around a targeted member is no deviation while its head stays as it was.
+	// It is set where a type's text holds its members and each declaration in it is a symbol judged by itself.
+	excusesEnclosingType bool
 	// formerSpellings returns the other spellings a plan may hold for a declared member, from before its glyph changed.
 	// It is nil when no glyph of the alphabet changed.
 	formerSpellings func(declared glyph.Glyph) []string
@@ -91,22 +98,24 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		skipComments:        skipSpaceAndComments,
 	},
 	glyph.CSharp: {
-		displayName:        "C#",
-		declarationOwner:   csharpOwner,
-		renameDeclaration:  csharpRenameDeclaration,
-		carriedHandles:     carriedHandleSubs,
-		interfaceMethod:    noInterfaceMethod,
-		resignAccepted:     csharpResignAccepted,
-		resignWay:          csharpResignWay,
-		rejectedBodyWay:    "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
-		selfGlyphHolds:     noUnitHold,
-		mayDeclareUnread:   csharpMayDeclareUnread,
-		sameOwner:          csharpSameOwner,
-		formerSpellings:    csharpFormerSpellings,
-		classifyCandidates: csharpBranches.classify,
-		renamesParts:       true,
-		checkMove:          noMoveCheck,
-		skipComments:       skipSpaceAndComments,
+		displayName:          "C#",
+		declarationOwner:     csharpOwner,
+		renameDeclaration:    csharpRenameDeclaration,
+		carriedHandles:       carriedHandleSubs,
+		interfaceMethod:      noInterfaceMethod,
+		resignAccepted:       csharpResignAccepted,
+		resignWay:            csharpResignWay,
+		rejectedBodyWay:      "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
+		selfGlyphHolds:       noUnitHold,
+		mayDeclareUnread:     csharpMayDeclareUnread,
+		sameOwner:            csharpSameOwner,
+		explicitMember:       csharpExplicitMember,
+		excusesEnclosingType: true,
+		formerSpellings:      csharpFormerSpellings,
+		classifyCandidates:   csharpBranches.classify,
+		renamesParts:         true,
+		checkMove:            csharpCheckMove,
+		skipComments:         skipSpaceAndComments,
 	},
 	glyph.Python: {
 		displayName:        "Python",
@@ -295,5 +304,21 @@ func csharpSameOwner(wanted, declared []string) bool {
 		bareA, _, _ := strings.Cut(a, "<")
 		bareB, _, _ := strings.Cut(b, "<")
 		return bareA == bareB
+	})
+}
+
+// csharpExplicitMember reports whether member implements wanted explicitly:
+// it has wanted's name at any arity, and its owner chain opens with wanted's and goes on with an interface.
+// A nested type goes on a chain too, and symbols, the declarations of wanted's namespace, tell the two apart.
+func csharpExplicitMember(wanted, member glyph.Glyph, symbols []quarry.Symbol) bool {
+	depth := len(wanted.Owner)
+	if depth == 0 || len(member.Owner) <= depth || !csharpSameOwner(wanted.Owner, member.Owner[:depth]) ||
+		!csharpSameOwner([]string{wanted.Name}, []string{member.Name}) {
+		return false
+	}
+	return !slices.ContainsFunc(symbols, func(s quarry.Symbol) bool {
+		return s.Kind == quarry.KindType && s.Glyph.Lang == member.Lang && strings.HasPrefix(s.ID, member.Unit+"#") &&
+			csharpSameOwner(s.Glyph.Owner, member.Owner[:depth]) &&
+			csharpSameOwner([]string{s.Glyph.Name}, []string{member.Owner[depth]})
 	})
 }

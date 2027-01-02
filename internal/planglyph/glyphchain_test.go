@@ -387,6 +387,31 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			canonical: "plan:" + namespace + "#Crate<>",
 		},
 		{
+			name: "a member renamed beside its type stands under the type's new name",
+			cards: []string{
+				renameCard(namespace+"#Renderer.Draw(int)", "plan:"+namespace+"#Painter.Paint(int)"),
+				renameCard(namespace+"#Renderer", "plan:"+namespace+"#Painter"),
+			},
+			sections:  []plankit.Section{renameMechanic},
+			canonical: "plan:" + namespace + "#Painter.Paint(int)",
+		},
+		{
+			name:         "a Rename that moves a member to another type is refused",
+			cards:        []string{renameCard(namespace+"#Renderer.Fill(int)", "plan:"+namespace+"#Outer.Paint(int)")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"another owner"},
+		},
+		{
+			name:         "a Rename into another namespace is refused",
+			cards:        []string{renameCard(namespace+"#Renderer.Fill(int)", "plan:Other#Renderer.Paint(int)")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"another namespace"},
+		},
+		{
 			name:      "a method renames with its parameter list canonicalized and no func receiver",
 			cards:     []string{renameCard(namespace+"#Renderer.Draw(int)", "plan:"+namespace+"#Renderer.Paint")},
 			sections:  []plankit.Section{renameMechanic},

@@ -190,7 +190,9 @@ and leaves the refs of the other languages alone.
   a card renames it only after that dependency merges.
 - `rename-not-a-rename` *(planglyph)* — a symbol pair that changes something other than the name:
   its `New` side stands for the `Old` symbol itself, as when only the unit differs,
-  or, in C#, has other type parameters, its owner's included, or writes another parameter list.
+  or, in C#, has other type parameters, its owner's included, writes another parameter list or another namespace,
+  or stands under another owner.
+  A C# member may stand under the new name of its type when a pair of the plan renames that type.
   Way forward: change the name alone, or delete the old symbol and create the new one.
 - `rename-mechanic-missing` — a `Rename` group, but no `## Rename mechanic` section.
 - `rename-leaves-test` — for Go code, a pair renames `unit#Name` or the method `unit#T.M` and leaves its test:

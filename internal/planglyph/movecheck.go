@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/Knatte18/quarry/quarry"
 
@@ -64,6 +65,40 @@ func hasLinesToItself(symbol quarry.Symbol, source string, skip func(source stri
 // and each name of a statement spans the whole statement.
 func noMoveCheck(DeclarationMove) error {
 	return nil
+}
+
+// csharpCheckMove returns an error when move would leave two enum members without a comma between them.
+func csharpCheckMove(move DeclarationMove) error {
+	// quarry gives an enum member the kind of a const, whose own head writes the keyword.
+	if move.Symbol.Kind != quarry.KindConst || holdsDepthZeroWord(tokenizeHead(move.Symbol.Signature), "const") {
+		return nil
+	}
+	const way = "; add the comma with an edit first, or move whole lines by path:start-end"
+	source := string(move.Source)
+	if next := skipSpaceAndComments(source, move.Symbol.DeclEnd); !strings.HasPrefix(source[next:], ",") {
+		return errors.New("it is an enum member with no comma after it" + way)
+	}
+	before := string(move.Destination)
+	if move.At != linemove.Append {
+		lines := strings.SplitAfter(before, "\n")
+		before = strings.Join(lines[:min(move.At-1, len(lines))], "")
+	}
+	if code := csharpCodeAlone(before); !strings.HasSuffix(code, ",") && !strings.HasSuffix(code, "{") {
+		return errors.New("it is an enum member, and the code before the destination ends in neither a comma nor the opening brace" + way)
+	}
+	return nil
+}
+
+// csharpCodeAlone returns source without its comments, directive lines and trailing white space.
+// Each literal stands in the answer as a placeholder.
+func csharpCodeAlone(source string) string {
+	code := csharpDirectiveOrText.ReplaceAllStringFunc(strings.TrimPrefix(source, linemove.ByteOrderMark), func(match string) string {
+		if strings.ContainsAny(match[:1], `"'@`) {
+			return "_"
+		}
+		return ""
+	})
+	return strings.TrimRightFunc(code, unicode.IsSpace)
 }
 
 // typeScriptGap matches the white space and comments between two words.

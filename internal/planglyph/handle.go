@@ -76,14 +76,14 @@ func renameSignature(signature, oldName, newName string) (string, bool) {
 
 // renameDeclSource derives a Rename pair's to-side declaration from the declaration its Old side names.
 // The derived declaration's unit is Old's resolved unit, never the draft handle's unit half.
-// A Rename keeps its symbol in its unit, and a draft that misspells the unit is corrected by canonicalization.
-// Only the identifier comes from the draft handle.
-func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRoot string, results map[string]quarry.ResolveResult) (declSource, Finding, bool) {
+// A Rename keeps its symbol in its unit.
+// Only the identifier comes from the draft handle, except that a C# owner may take the new name renamed gives its type.
+func renameDeclSource(plan *planparser.Plan, renamed renamedRefs, card, oldRef, newHandle, worktreeRoot string, results map[string]quarry.ResolveResult) (declSource, Finding, bool) {
 	sym, finding, ok := renameOldSymbol(plan, card, oldRef, worktreeRoot, results)
 	if !ok {
 		return declSource{}, finding, false
 	}
-	decl, finding, ok := codeOf(sym.Glyph.Lang).renameDeclaration(card, oldRef, newHandle, sym)
+	decl, finding, ok := codeOf(sym.Glyph.Lang).renameDeclaration(renamed, card, oldRef, newHandle, sym)
 	if !ok {
 		return declSource{}, finding, false
 	}
@@ -97,7 +97,7 @@ func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRo
 // since the declaration only serves to predict the glyph.
 // An interface method's signature is its bare method spec, with no "func" and no receiver, which is rejected for naming;
 // its declaration is then a method on the symbol's owner, "func (Owner) Spec".
-func goRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func goRenameDeclaration(_ renamedRefs, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	identifier, finding, ok := renameIdentifier(card, newHandle)
 	if !ok {
 		return quarry.Declaration{}, finding, false
@@ -124,14 +124,14 @@ func goRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (qua
 // It serves an alphabet whose head never states its owner, such as Python's def or class line.
 // It takes sym's head verbatim, with its declared identifier swapped for the new handle's.
 // The declaration sits under sym's own unit and the declarations sym sits in.
-func headRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func headRenameDeclaration(_ renamedRefs, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	return renameHeadFrom(card, oldRef, newHandle, sym, 0, "")
 }
 
 // typeScriptRenameDeclaration derives the to-side declaration of a TypeScript Rename pair from sym, its old side.
 // It takes sym's head verbatim, with its declared identifier swapped for the new handle's.
 // A head opens at its first decorator, and an identifier inside the leading decorators stays as it is.
-func typeScriptRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func typeScriptRenameDeclaration(_ renamedRefs, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	return renameHeadFrom(card, oldRef, newHandle, sym, typeScriptDecoratorsEnd(sym.Signature), "")
 }
 
@@ -143,7 +143,7 @@ const rustMacroNameSuffix = "!"
 // A head opens at its first outer attribute,
 // and an identifier inside the leading attributes or a restricted visibility stays as it is.
 // A macro's head holds its name without the glyph's trailing `!`.
-func rustRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+func rustRenameDeclaration(_ renamedRefs, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
 	searchFrom := rustVisibilityEnd(sym.Signature, rustAttributesEnd(sym.Signature))
 	return renameHeadFrom(card, oldRef, newHandle, sym, searchFrom, rustMacroNameSuffix)
 }
@@ -169,12 +169,68 @@ func renameHeadFrom(card, oldRef, newHandle string, sym quarry.Symbol, searchFro
 
 // csharpRenameDeclaration derives a C# Rename pair's to-side declaration from sym, the old side's declaration:
 // a declaration head, under sym's unit and owner chain.
-func csharpRenameDeclaration(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
-	head, finding, ok := renameCSharpHead(card, oldRef, newHandle, sym)
+// A type of that chain that renamed names takes its new name when newHandle writes it.
+func csharpRenameDeclaration(renamed renamedRefs, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	head, owner, finding, ok := renameCSharpHead(renamed, card, oldRef, newHandle, sym)
 	if !ok {
 		return quarry.Declaration{}, finding, false
 	}
-	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Owner: csharpOwner(sym.Glyph, head), Decl: head}, Finding{}, true
+	// The head's explicit-interface qualifier is read against the old chain, which a changed owner keeps in length.
+	ownerGlyph := sym.Glyph
+	ownerGlyph.Owner = owner
+	return quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Owner: csharpOwner(ownerGlyph, head), Decl: head}, Finding{}, true
+}
+
+// renamedRefs maps the glyph of each old side of a plan's Rename pairs to the name its pair's new side gives it.
+type renamedRefs map[string]string
+
+// renamedNames returns the renames of every Rename pair of plan whose two sides are member glyphs of one alphabet.
+func renamedNames(plan *planparser.Plan) renamedRefs {
+	renamed := make(renamedRefs)
+	for _, c := range plan.Cards {
+		for _, p := range c.Pairs {
+			old, err := planparser.ParseRef(plan, p.Old)
+			if err != nil || old.IsSelf() {
+				continue
+			}
+			body, isHandle := planparser.HandleBody(p.New)
+			if !isHandle {
+				body = p.New
+			}
+			// A new side that is no glyph is reported where its declaration is derived.
+			if g, err := planparser.ParseRefIn(old.Lang, body); err == nil && !g.IsSelf() {
+				renamed[old.String()] = g.Name
+			}
+		}
+	}
+	return renamed
+}
+
+// csharpRenamedOwner returns written, the owner chain of a C# Rename pair's new side newHandle on card.
+// Each of its components must be the one the old side's glyph old has there,
+// or the name renamed gives that enclosing type.
+func csharpRenamedOwner(renamed renamedRefs, card, oldRef, newHandle string, old glyph.Glyph, written []string) ([]string, Finding, bool) {
+	moved := notARename(card, fmt.Sprintf("Rename pair's new side %q stands under another owner than its old side %q, and no pair of the plan renames a type to that owner; "+
+		"write the old side's owner, or, to move the member, delete it and create the new one", newHandle, oldRef))
+	if len(written) != len(old.Owner) {
+		return nil, moved, false
+	}
+	for i, name := range written {
+		was := old.Owner[i]
+		if name == was {
+			continue
+		}
+		if csharpSameOwner(written[i:i+1], old.Owner[i:i+1]) {
+			return nil, notARename(card, fmt.Sprintf("Rename pair's new side %q writes its owner with other type parameters than its old side %q, and a rename changes the name alone; "+
+				"write the owner as the old side does, or, to change them, %s", newHandle, oldRef, csharpArityWay)), false
+		}
+		enclosing := old
+		enclosing.Owner, enclosing.Name, enclosing.Params = old.Owner[:i], was, nil
+		if renamed[enclosing.String()] != name {
+			return nil, moved, false
+		}
+	}
+	return written, Finding{}, true
 }
 
 // renameIdentifier returns the bare member name of a Rename pair's new side newHandle on card.
@@ -261,13 +317,15 @@ func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, r
 // The new identifier is the name of the new handle's body parsed in sym's alphabet,
 // without its generic arity suffix, never a last-dot split, since a parameter type may hold dots.
 // A new handle with another arity than sym's is refused.
-// So is one that writes another parameter list, or sym's owner with other type parameters.
+// So is one that writes another namespace, another parameter list,
+// or an owner that is neither sym's own nor one renamed gives its types.
 // A new handle may leave the parameter list out.
-func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string, Finding, bool) {
+// The second return is the owner chain the new handle writes.
+func renameCSharpHead(renamed renamedRefs, card, oldRef, newHandle string, sym quarry.Symbol) (string, []string, Finding, bool) {
 	body, _ := planparser.HandleBody(newHandle)
 	newGlyph, err := planparser.ParseRefIn(sym.Glyph.Lang, body)
 	if err != nil || newGlyph.IsSelf() {
-		return "", Finding{
+		return "", nil, Finding{
 			Check:    "rename-old-unresolved",
 			Card:     card,
 			Detail:   fmt.Sprintf("Rename pair's new side %q is no C# member glyph; spell the new handle `plan:<namespace>#<owner.member>` in the C# alphabet with canonical parameter types", newHandle),
@@ -278,7 +336,7 @@ func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string
 
 	head, ok := renameCSharpDecl(sym, identifier)
 	if !ok {
-		return "", Finding{
+		return "", nil, Finding{
 			Check:    "rename-old-unresolved",
 			Card:     card,
 			Detail:   fmt.Sprintf("Rename pair's old side %q has no declared name an identifier spells, as an operator, an indexer, a finalizer or a constructor has none; drop the pair, since such a member is renamed with its type or not at all", oldRef),
@@ -287,18 +345,22 @@ func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string
 	}
 
 	if _, oldArity, _ := strings.Cut(sym.Glyph.Name, "<"); newArity != oldArity {
-		return "", notARename(card, fmt.Sprintf("Rename pair's new side %q has other type parameters than its old side %q, and a rename changes the name alone; "+
+		return "", nil, notARename(card, fmt.Sprintf("Rename pair's new side %q has other type parameters than its old side %q, and a rename changes the name alone; "+
 			"write the old side's type parameters after the new name, as in `Name<>`, or, to change them, %s", newHandle, oldRef, csharpArityWay)), false
 	}
-	if newGlyph.Unit == sym.Glyph.Unit && csharpSameOwner(newGlyph.Owner, sym.Glyph.Owner) && !slices.Equal(newGlyph.Owner, sym.Glyph.Owner) {
-		return "", notARename(card, fmt.Sprintf("Rename pair's new side %q writes its owner with other type parameters than its old side %q, and a rename changes the name alone; "+
-			"write the owner as the old side does, or, to change them, %s", newHandle, oldRef, csharpArityWay)), false
+	if newGlyph.Unit != sym.Glyph.Unit {
+		return "", nil, notARename(card, fmt.Sprintf("Rename pair's new side %q names another namespace than its old side %q, and a rename changes the name alone; "+
+			"keep the old side's namespace, or, to move the symbol, delete the old one and create the new one", newHandle, oldRef)), false
+	}
+	owner, finding, ok := csharpRenamedOwner(renamed, card, oldRef, newHandle, sym.Glyph, newGlyph.Owner)
+	if !ok {
+		return "", nil, finding, false
 	}
 	if newGlyph.Params != nil && (sym.Glyph.Params == nil || !slices.Equal(newGlyph.Params, sym.Glyph.Params)) {
-		return "", notARename(card, fmt.Sprintf("Rename pair's new side %q has another parameter list than its old side %q, and a rename changes the name alone; "+
+		return "", nil, notARename(card, fmt.Sprintf("Rename pair's new side %q has another parameter list than its old side %q, and a rename changes the name alone; "+
 			"write the old side's parameter list after the new name, or, to change it, delete the old member and create the new one", newHandle, oldRef)), false
 	}
-	return head, Finding{}, true
+	return head, owner, Finding{}, true
 }
 
 // glyphRewrite is one member's glyph before and after the plan is rewritten to follow the code.
@@ -389,11 +451,18 @@ func partitionedRenameOldDetail(oldRef string, candidates []constrainedCandidate
 // When it is true, a failure to re-read the plan from that source is a real infrastructure failure,
 // never merely an in-memory plan that was never on disk to begin with.
 func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []quarry.ResolveResult) ([]Finding, bool, error) {
+	return canonicalizeHandles(plan, plan, worktreeRoot, results)
+}
+
+// canonicalizeHandles is CanonicalizeHandles over the cards of plan.
+// The Rename pairs of every card of whole tell which types are renamed.
+func canonicalizeHandles(plan, whole *planparser.Plan, worktreeRoot string, results []quarry.ResolveResult) ([]Finding, bool, error) {
 	if !plan.GlyphLanguage() {
 		return nil, false, nil
 	}
 
 	resultIndex := resultByTarget(results)
+	renamed := renamedNames(whole)
 
 	var findings []Finding
 	var sources []declSource
@@ -416,7 +485,7 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 			if !planparser.IsHandleRef(p.New) {
 				continue
 			}
-			src, finding, ok := renameDeclSource(plan, card, p.Old, p.New, worktreeRoot, resultIndex)
+			src, finding, ok := renameDeclSource(plan, renamed, card, p.Old, p.New, worktreeRoot, resultIndex)
 			if !ok {
 				findings = append(findings, finding)
 				continue

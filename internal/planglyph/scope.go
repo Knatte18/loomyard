@@ -8,6 +8,7 @@ import (
 	"fmt"
 	pathpkg "path"
 	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/quarry/glyph"
@@ -45,6 +46,8 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 // A package self glyph covers every symbol of a module directly in that package.
 // It also covers a direct subpackage's own `__init__.py`, never a module inside a subpackage.
 // A renamed symbol is covered when each of its old and new sides is, by its file or by its glyph's unit.
+// A C# type around a targeted member is left out when its head is unchanged.
+// So is a new partial part of it that declares no attribute and no base list.
 //
 // It also reports, at file level, each entry of delta.Files that no symbol of the delta lives in,
 // every disposition included, unless some card target covers it.
@@ -61,6 +64,7 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 // A zero-value delta is indistinguishable from a real empty one, so that degradation is the caller's own responsibility.
 func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.GitDeltaAnswer) []Finding {
 	union := targetGlyphUnion(cards)
+	targets := targetReadings(plan, cards)
 
 	var findings []Finding
 	seen := make(map[string]bool)
@@ -93,12 +97,19 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 		report(rp.To.ID, rp.To.File, []string{rp.From.File, rp.To.File}, []string{rp.From.ID, rp.To.ID})
 	}
 	for _, s := range delta.Created {
+		if s.Kind == quarry.KindType && s.Partial && addsNothingToItsHead(s.Signature) && enclosesTargetedMember(targets, s.Glyph) {
+			continue
+		}
 		report(s.ID, s.File, []string{s.File}, []string{s.ID})
 	}
 	for _, s := range delta.Deleted {
 		report(s.ID, s.File, []string{s.File}, []string{s.ID})
 	}
 	for _, m := range delta.Modified {
+		bodyOnly := slices.Equal(m.Changed, []quarry.ChangedDimension{quarry.ChangedBody})
+		if m.Kind == quarry.KindType && bodyOnly && len(m.After) > 0 && enclosesTargetedMember(targets, m.After[0].Glyph) {
+			continue
+		}
 		file := ""
 		if len(m.After) > 0 {
 			file = m.After[0].File
@@ -199,17 +210,9 @@ func selfGlyphsHold(plan *planparser.Plan, cards []planparser.Card, ids []string
 		return false
 	}
 	var selves []glyph.Glyph
-	for _, c := range cards {
-		for _, t := range c.Targets {
-			readings, err := planparser.RefReadings(plan, resolveKeyFor(t))
-			if err != nil {
-				continue
-			}
-			for _, g := range readings {
-				if g.IsSelf() {
-					selves = append(selves, g)
-				}
-			}
+	for _, g := range targetReadings(plan, cards) {
+		if g.IsSelf() {
+			selves = append(selves, g)
 		}
 	}
 	held := func(member glyph.Glyph) bool {
@@ -222,6 +225,50 @@ func selfGlyphsHold(plan *planparser.Plan, cards []planparser.Card, ids []string
 		if err != nil || !slices.ContainsFunc(members, held) {
 			return false
 		}
+	}
+	return true
+}
+
+// targetReadings returns every glyph the targets of cards may stand for, in each language of plan that reads them.
+func targetReadings(plan *planparser.Plan, cards []planparser.Card) []glyph.Glyph {
+	if !plan.GlyphLanguage() {
+		return nil
+	}
+	var glyphs []glyph.Glyph
+	for _, c := range cards {
+		for _, t := range c.Targets {
+			readings, err := planparser.RefReadings(plan, resolveKeyFor(t))
+			if err != nil {
+				continue
+			}
+			glyphs = append(glyphs, readings...)
+		}
+	}
+	return glyphs
+}
+
+// enclosesTargetedMember reports whether the type g holds a member that one of targets names.
+// It reports false in an alphabet that excuses no such type.
+func enclosesTargetedMember(targets []glyph.Glyph, g glyph.Glyph) bool {
+	chain := append(slices.Clone(g.Owner), g.Name)
+	return slices.ContainsFunc(targets, func(t glyph.Glyph) bool {
+		return !t.IsSelf() && t.Lang == g.Lang && t.Unit == g.Unit && codeOf(g.Lang).excusesEnclosingType &&
+			len(t.Owner) >= len(chain) && slices.Equal(t.Owner[:len(chain)], chain)
+	})
+}
+
+// addsNothingToItsHead reports whether the head of a type's part declares no attribute, base list or constraint.
+// Any of those would change the type the part belongs to.
+func addsNothingToItsHead(head string) bool {
+	if strings.HasPrefix(head, "[") {
+		return false
+	}
+	depth := 0
+	for _, tok := range tokenizeHead(head) {
+		if depth == 0 && tok.text == ":" {
+			return false
+		}
+		depth = max(depth+nestingDelta(tok), 0)
 	}
 	return true
 }

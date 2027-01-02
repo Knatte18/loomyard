@@ -4,6 +4,7 @@
 package planglyph
 
 import (
+	"cmp"
 	"reflect"
 	"testing"
 
@@ -27,12 +28,47 @@ func TestScopeGuard_SymbolCoverage(t *testing.T) {
 		return quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{From: sym("sub#Foo", fromFile), To: sym("sub#Bar", toFile)}}}
 	}
 
+	// csharpDelta is quarry's own delta of C# files, each map keyed by path.
+	csharpDelta := func(before, after map[string]string) quarry.DeltaAnswer {
+		repo, err := openRepo(t.TempDir())
+		if err != nil {
+			t.Fatalf("openRepo returned error: %v", err)
+		}
+		var entries []quarry.DeltaEntry
+		for path, text := range after {
+			entry := quarry.DeltaEntry{Path: path, After: []byte(text)}
+			if old, ok := before[path]; ok {
+				entry.Before = []byte(old)
+			}
+			entries = append(entries, entry)
+		}
+		answer, err := repo.Delta(entries)
+		if err != nil {
+			t.Fatalf("Delta returned error: %v", err)
+		}
+		return answer
+	}
+	order := func(head, total, price string) map[string]string {
+		return map[string]string{"Order.cs": "namespace Shop;\n\n" + head + "\n{\n    public int Total() => " + total + ";\n" +
+			"    public class Line\n    {\n        public int Price() => " + price + ";\n    }\n}\n"}
+	}
+	plain := order("public partial class Order", "1", "1")
+	newPart := func(head string) map[string]string {
+		return map[string]string{"Order.Validation.cs": "namespace Shop;\n\n" + head + "\n{\n    public bool Validate() => true;\n}\n"}
+	}
+
 	for _, tc := range []struct {
-		name    string
-		targets []string
-		delta   quarry.DeltaAnswer
-		want    []string
+		name string
+		// language is the plan's language, go when empty.
+		language string
+		targets  []string
+		delta    quarry.DeltaAnswer
+		want     []string
 	}{
+		{name: "C# types around a targeted member are left out", language: "csharp", targets: []string{"Shop#Order.Line.Price()"}, delta: csharpDelta(plain, order("public partial class Order", "1", "2"))},
+		{name: "C# type around a targeted member is reported when its head changed", language: "csharp", targets: []string{"Shop#Order.Total()"}, delta: csharpDelta(plain, order("public sealed partial class Order", "2", "1")), want: []string{"Order.cs"}},
+		{name: "new C# partial part around a targeted member is left out", language: "csharp", targets: []string{"plan:Shop#Order.Validate()"}, delta: csharpDelta(nil, newPart("public partial class Order"))},
+		{name: "new C# partial part that adds a base list is reported", language: "csharp", targets: []string{"plan:Shop#Order.Validate()"}, delta: csharpDelta(nil, newPart("public partial class Order : IChecked")), want: []string{"Order.Validation.cs"}},
 		{name: "member glyph covers itself", targets: []string{"sub#Foo"}, delta: created(sym("sub#Foo", "sub/a.go"))},
 		{name: "member glyph never covers its package's other members", targets: []string{"sub#Foo"}, delta: created(sym("sub#Bar", "sub/b.go")), want: []string{"sub/b.go"}},
 		{name: "member handle covers the symbol it stands for", targets: []string{"plan:sub#Foo"}, delta: created(sym("sub#Foo", "sub/a.go"))},
@@ -63,7 +99,7 @@ func TestScopeGuard_SymbolCoverage(t *testing.T) {
 			cards := []planparser.Card{{Number: 1, Slug: "one", Targets: tc.targets}}
 
 			var got []string
-			for _, f := range ScopeGuard(&planparser.Plan{Language: "go"}, cards, quarry.GitDeltaAnswer{DeltaAnswer: tc.delta}) {
+			for _, f := range ScopeGuard(&planparser.Plan{Language: cmp.Or(tc.language, "go")}, cards, quarry.GitDeltaAnswer{DeltaAnswer: tc.delta}) {
 				if f.Check != "scope-outside-plan" || f.Severity != SeverityInformational {
 					t.Errorf("finding = %+v; want an informational scope-outside-plan", f)
 				}

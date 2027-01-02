@@ -142,6 +142,7 @@ func (l *treeListing) glyphs() (quarry.GlyphsAnswer, error) {
 // siblingMembers returns the members declared beside g's member, each spelled as a glyph's member half, sorted.
 // They are the members of g's owner, or the unit's members with no owner when g has none.
 // A C# owner stands for the types of its name at every arity.
+// A C# explicit interface implementation of the missing member is listed too.
 // A Go external test unit's members may also sit in its package's directory, so that directory is listed too.
 // tree lists the worktree of repo.
 func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]string, error) {
@@ -165,10 +166,13 @@ func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]stri
 			symbols = append(symbols, answer.Symbols...)
 		}
 	}
-	sameOwner := codeOf(g.Lang).sameOwner
+	code := codeOf(g.Lang)
 	var names []string
 	for _, s := range symbols {
-		if s.Glyph.Lang != g.Lang || s.Glyph.Unit != g.Unit || !sameOwner(g.Owner, s.Glyph.Owner) || s.Glyph.Name == "" {
+		if s.Glyph.Lang != g.Lang || s.Glyph.Unit != g.Unit || s.Glyph.Name == "" {
+			continue
+		}
+		if !code.sameOwner(g.Owner, s.Glyph.Owner) && (code.explicitMember == nil || !code.explicitMember(g, s.Glyph, symbols)) {
 			continue
 		}
 		_, member, _ := strings.Cut(s.ID, "#")
