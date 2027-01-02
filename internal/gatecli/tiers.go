@@ -111,6 +111,10 @@ type tierRun struct {
 	measuresLoad bool
 	// farm is the farm block of the run's language in a farm attempt, and nil in any other run.
 	farm *langtable.Farm
+	// language is the row of the run's language in a farm attempt, and the zero row in any other run.
+	language langtable.Row
+	// farmSettings are the environment entries the languages of the hub's farm runs set, in a farm attempt.
+	farmSettings []string
 }
 
 // greenArgs returns the args a green entry of run records and matches on: args without the held tests' skip.

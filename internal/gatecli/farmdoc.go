@@ -110,6 +110,11 @@
 // It gets the call's `LANG` and `LC_*` variables too, so code that reads the locale judges as it does here.
 // It gets the call's `TZ` the same way, or else the name of this machine's own time zone when it can be read.
 // A `TZ` that names this machine's own zone file is sent as that name too.
+// It gets the shell's `GOFLAGS`, unless `gate.tiers.<tier>.env` or `env.vars` sets its own.
+// It gets no other variable the calling shell exports, unless `gate.tiers.<tier>.env` or `env.vars` sets it.
+// A line names, without its value, each such variable that the tier's command, code or build configuration files mention.
+// The line leaves out those that describe a machine, a login, a desktop or a terminal, such as `HOME` and `DISPLAY`.
+// It also leaves out an agent session's own, those a farm sets for a language, such as `GOPROXY`, and lym's own.
 // It gets no variable that names a provider account, unless the value is a directory of the worktree.
 // Its files and caches lie on the farm's disk or in its RAM, as `gate.farm.storage` says;
 // a run on disk may have its temporary files in RAM.

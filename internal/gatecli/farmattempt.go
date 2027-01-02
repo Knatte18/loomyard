@@ -445,6 +445,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // The files the run's commands wrote in the farm's tree are copied into the worktree, as a run here leaves them.
 // A line names those the farm dropped.
 // Another names the files kept home, which the run's tests do not find on the farm.
+// One more names the variables of the calling shell that the run is not sent and the tier's files mention.
 // A file the run wrote under one of those names is not copied back.
 // Neither is one edited in the worktree since the run's tree was sent, which fails a passing run.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
@@ -607,6 +608,12 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if keptHomeNote != "" {
 		printLine(request.stderr, keptHomeNote)
 		logBuffer.WriteString(keptHomeNote + "\n")
+	}
+	leftOut := mentionedNames(leftOutNames(env, farmRequest.Env, request.root, run.farmSettings), commands, request.root, run.language)
+	leftOutNote := unsentEnvLine(tierName(run.number), answer.Machine, leftOut)
+	if leftOutNote != "" {
+		printLine(request.stderr, leftOutNote)
+		logBuffer.WriteString(leftOutNote + "\n")
 	}
 
 	timeout := farmTimeout(run, request, build.step)
@@ -780,6 +787,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	if keptHomeNote != "" {
 		farm.notes = append(farm.notes, keptHomeNote)
+	}
+	if leftOutNote != "" {
+		farm.notes = append(farm.notes, leftOutNote)
 	}
 	if finished {
 		base := farmBase{files: []sentFiles{sent}, sendings: sendings}

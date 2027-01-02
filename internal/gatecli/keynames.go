@@ -31,6 +31,7 @@ const (
 	tierWatchPathsLeaf = gateslot.TierWatchPathsLeaf
 	tierInputPathsLeaf = gateslot.TierInputPathsLeaf
 	tierResultsLeaf    = "results"
+	tierEnvLeaf        = "env"
 	tierFarmLeaf       = "farm"
 	tierFarmDataLeaf   = gateslot.TierFarmDataLeaf
 	tierSlotsLeaf      = "slots"

@@ -288,6 +288,19 @@ so a machine with little more than that makes a poor farm for a hub on `ram`.
   A tier's `env` that sets `TZ` wins.
   Most programs need the zone's file on the farm, and read UTC without it:
   name the package that holds the zones, `tzdata`, in `gate.farm.packages`.
+- No other variable that the shell you call from exports, since it may hold a secret or a path of your machine.
+  The shell's `GOFLAGS` is sent, unless the tier or the hub sets its own.
+  A test that reads a variable left out can therefore pass on the farm and fail on your machine,
+  or the other way round.
+  To send one, set it in `gate.tiers.<tier>.env`, or for the whole hub in `env.vars`.
+  A variable that names a provider account is sent only when its value is a directory of the worktree,
+  and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` are never sent.
+  A stderr line names, without its value, each variable left out that the tier's command
+  or a code or build configuration file of its language mentions.
+  It does not name those that describe a machine, a login, a desktop or a terminal, such as `HOME`, `DISPLAY` and `TERM`,
+  an agent session's own, or those that start with `LYM_`.
+  Nor does it name a variable the farm sets for a language, such as `GOPROXY`,
+  and the tier cannot set one that belongs to a language of the run.
 - No file of a git submodule.
   A worktree with a checked-out submodule therefore runs its tiers on your machine, under `--host farm` too,
   and a stderr line names the submodule.

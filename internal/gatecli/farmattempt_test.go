@@ -172,6 +172,8 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		lease   endedLease
 		tierEnv map[string]string
 		env     []string
+		// exported are variables of the calling shell, which the call's environment holds unchanged.
+		exported []string
 		// tree replaces the tree whose dependency source sends nothing; nil keeps it.
 		tree             farmTree
 		farmDependencies time.Duration
@@ -542,6 +544,29 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			},
 		},
 		{
+			name:    "an exported variable that the tier's code mentions is named as left out, without its value",
+			lease:   endedLease{result: farmwire.RunResult{Started: true, AllRan: true}},
+			tierEnv: map[string]string{"TIER_SETS": "on"},
+			exported: []string{"HUNT_SETTING=made-up-value", "HUNT=1", "ONLY_IN_PROSE=1", "TIER_SETS=on", "HOME=/home/user",
+				"DISPLAY=:0", "GOPROXY=off", "GOTOOLCHAIN=auto", "DOTNET_NOLOGO=0"},
+			held: map[string]string{
+				"pkg/a_test.go": `package pkg; var read = []string{os.Getenv("HUNT_SETTING"), os.Getenv("TIER_SETS"), os.Getenv("HOME"),
+					os.Getenv("DISPLAY"), os.Getenv("GOPROXY"), os.Getenv("GOTOOLCHAIN"), os.Getenv("DOTNET_NOLOGO")}`,
+				"README.md": "Set ONLY_IN_PROSE.\n",
+			},
+			budgetRerun: true,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				const want = "gate test: tier6 runs on the farm machine septim without HUNT_SETTING: "
+				isNote := slices.ContainsFunc(got.notes, func(note string) bool { return strings.HasPrefix(note, want) })
+				if !strings.Contains(stderr, want) || !strings.Contains(string(got.log), want) || !isNote {
+					t.Errorf("stderr %q, log %q, notes %q; want each to hold %q", stderr, got.log, got.notes, want)
+				}
+				if strings.Contains(stderr, "made-up-value") {
+					t.Errorf("stderr = %q; want it without the variable's value", stderr)
+				}
+			},
+		},
+		{
 			name: "a written file under a kept-home name is held back, and the kept-home line is a note and no cause",
 			lease: endedLease{
 				result:  farmwire.RunResult{Started: true, Written: []string{"credentials.json"}},
@@ -618,7 +643,7 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			}
 			unit := cmp.Or(tt.unit, time.Minute)
 			request := testRequest{
-				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},
+				root: root, stderr: &stderr, sessionEnv: append([]string{"GOFLAGS=-v"}, tt.exported...),
 				timeoutUnit: unit, farmGrace: unit, farmSetup: unit, farmDependencies: tt.farmDependencies, goNotices: true,
 			}
 			if tt.earlierMB != nil {
@@ -661,7 +686,11 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			plankit.WriteTree(t, root, tt.held)
 			var got tierResult
 			if tt.budgetRerun {
-				e := &execution{ctx: ctx, out: &out, env: tt.env, request: request}
+				e := &execution{
+					ctx: ctx, out: &out, env: slices.Concat(tt.env, tt.exported), request: request,
+					cfg: gateslot.Config{Languages: langtable.Shipped(), Scoper: "go",
+						Farm: gateslot.FarmConfig{Toolchains: []string{"dotnet"}}},
+				}
 				var cause string
 				got, cause = e.rerunOnFarm(lease, tree, "septim", 1, false, func() { t.Error("the re-run gave the farm up") })(run)
 				if cause != "" {

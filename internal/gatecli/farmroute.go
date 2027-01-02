@@ -492,7 +492,9 @@ type farmRerun struct {
 // threads is that machine's thread count, and throttled says it is throttled.
 func (e *execution) runOnFarm(run tierRun, machine string, threads int, throttled bool) tierRun {
 	run = farmTierRun(run, e.cfg.Farm, machine, threads, throttled)
-	run.farm = e.cfg.LanguageOf(run.tier).Farm
+	run.language = e.cfg.LanguageOf(run.tier)
+	run.farm = run.language.Farm
+	run.farmSettings = farmRunSettings(e.cfg)
 	return run
 }
 
