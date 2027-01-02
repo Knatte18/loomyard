@@ -34,6 +34,7 @@ type SessionEnd struct {
 // The hook runs at every terminal outcome of a run.
 // It also runs when a stop ends an unfinished run's record,
 // and when a stop of a finished run's strand records the run done.
+// When the run's end or the stop removes the strand, the hook runs after the removal, whether or not it succeeded.
 // A session that never started, with no session id, is not reported.
 // A nil fn, the default, reports nothing.
 // fn runs synchronously and its panics are not recovered, so it must never block and must report its own failures.

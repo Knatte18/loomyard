@@ -118,6 +118,10 @@ type TranscriptRead struct {
 	FreshSubagent bool
 	// Started is the time of the record's first timestamped line of any kind, zero when none.
 	Started time.Time
+	// StoredCostUSD is the provider's own figure for the whole cost of the session, its forks included.
+	// It also covers requests that are no message of any transcript, such as the one that writes a compaction's summary.
+	// It is nil when the transcript holds no such figure, as a fork's never does.
+	StoredCostUSD *float64
 	// Repeats counts the records collapsed away:
 	// streamed records folded into their message's final record, plus, in a fork, every record of a replayed parent message.
 	Repeats int
@@ -155,6 +159,7 @@ type SessionRead struct {
 // An entry whose message an older session holds is left out and counts as a repeat.
 // A fork that several sessions hold is the newest one's.
 // A fork's entry carries no usage when any of the sessions counts its message.
+// The stored cost is the sum of the sessions' own, and nil when any of them has none.
 // The reads themselves are left unchanged, and no reads give the zero read.
 func JoinSessionReads(reads []SessionRead) SessionRead {
 	if len(reads) == 0 {
@@ -187,6 +192,11 @@ func joinMain(older, newer TranscriptRead) TranscriptRead {
 	}
 	if !older.Started.IsZero() {
 		joined.Started = older.Started
+	}
+	joined.StoredCostUSD = nil
+	if older.StoredCostUSD != nil && newer.StoredCostUSD != nil {
+		sum := *older.StoredCostUSD + *newer.StoredCostUSD
+		joined.StoredCostUSD = &sum
 	}
 	joined.Repeats += older.Repeats
 	joined.Entries = slices.Clone(older.Entries)

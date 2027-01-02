@@ -77,6 +77,10 @@ func TestReadSession(t *testing.T) {
 		localCommand   = `{"type":"user","message":{"role":"user","content":"<local-command-stdout>ok</local-command-stdout>"}}`
 		compactSummary = `{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"summary"}}`
 		commandCaveat  = `{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request.</local-command-caveat>"}}`
+		// Recorded from one session of Claude Code 2.1.358 on 2026-12-28: at its first exit, and at its exit after a resume.
+		// TestCostState_Contract logs such a line from a live transcript, to record these again.
+		costAtExit   = `{"type":"cost-state","sessionId":"b8a07c24-6a0e-4c5b-8feb-74f49f7c19da","totalCostUSD":2.155034,"totalAPIDuration":402355,"totalAPIDurationWithoutRetries":402331,"totalToolDuration":1119,"totalLinesAdded":0,"totalLinesRemoved":0,"totalDuration":477424,"startTime":1798472845869,"modelUsage":{"claude-opus-4-8":{"inputTokens":32,"outputTokens":27541,"thinkingTokens":22414,"cacheReadInputTokens":1115823,"cacheCreationInputTokens":145350,"cacheCreationEphemeral5mInputTokens":145350,"cacheCreationEphemeral1hInputTokens":0,"webSearchRequests":0,"costUSD":2.155034}},"hasUnknownModelCost":false}`
+		costAtResume = `{"type":"cost-state","sessionId":"b8a07c24-6a0e-4c5b-8feb-74f49f7c19da","totalCostUSD":15.583383999999993,"totalAPIDuration":2021727,"totalAPIDurationWithoutRetries":2021610,"totalToolDuration":47707,"totalLinesAdded":2487,"totalLinesRemoved":399,"totalDuration":2361153,"startTime":1798472845869,"modelUsage":{"claude-opus-4-8":{"inputTokens":32,"outputTokens":27541,"thinkingTokens":22414,"cacheReadInputTokens":1115823,"cacheCreationInputTokens":145350,"cacheCreationEphemeral5mInputTokens":145350,"cacheCreationEphemeral1hInputTokens":0,"webSearchRequests":0,"costUSD":2.155034},"claude-opus-5-6":{"inputTokens":67096,"outputTokens":216851,"thinkingTokens":70056,"cacheReadInputTokens":11278980,"cacheCreationInputTokens":1313430,"cacheCreationEphemeral5mInputTokens":1313430,"cacheCreationEphemeral1hInputTokens":0,"webSearchRequests":0,"costUSD":13.428349999999996}},"hasUnknownModelCost":false}`
 	)
 	commandLine := func(name string) string {
 		return fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"<command-name>/%[1]s</command-name>\n            <command-message>%[1]s</command-message>\n            <command-args></command-args>"}}`, name)
@@ -92,6 +96,18 @@ func TestReadSession(t *testing.T) {
 		setup func(t *testing.T) []shuttleengine.LocatedSession
 		check func(t *testing.T, sessions []shuttleengine.LocatedSession, reads []shuttleengine.SessionRead, err error)
 	}{
+		{
+			name:  "the last line of a resumed session's whole cost is the stored cost",
+			setup: writtenSessions([]string{userGo, costAtExit, userGo, costAtResume}, map[string][]string{"f.jsonl": {userGo}}),
+			check: onlyRead(func(t *testing.T, read shuttleengine.SessionRead) {
+				if got := read.Main.StoredCostUSD; got == nil || *got != 15.583383999999993 {
+					t.Errorf("StoredCostUSD = %v; want 15.583383999999993", got)
+				}
+				if got := read.Forks[0].StoredCostUSD; got != nil {
+					t.Errorf("fork StoredCostUSD = %v; want none for a transcript with no such line", *got)
+				}
+			}),
+		},
 		{
 			name: "a message streamed over three lines carries its usage once, on its last line",
 			setup: writtenSessions([]string{

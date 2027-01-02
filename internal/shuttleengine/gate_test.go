@@ -498,7 +498,7 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 					if err := os.Remove(outputFile); err != nil {
 						t.Errorf("remove the output file: %v", err)
 					}
-					if err := fx.Runner.recordStop(dir, "strand-1", false); err != nil {
+					if _, err := fx.Runner.recordStop(dir, "strand-1", false); err != nil {
 						t.Errorf("record the stop: %v", err)
 					}
 				}

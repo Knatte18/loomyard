@@ -230,6 +230,9 @@
 // The forks and subagents of a session with no role count under "fork" and "subagent".
 // A record with no forks list counts wholly under its role.
 // A session that ran on several models counts each model's cost under that model.
+// What a session's compactions cost is part of its recorded cost, under the session's role and its main model.
+// A record written before compactions were counted lacks that part.
+// The record of a session whose process was still running when it was recorded can lack some or all of it.
 // Each group gives the runs it appears in, its known cost and its share of the window's known cost.
 // It also gives its mean cost per run.
 // That mean is the group's known cost over every run it appears in, unpriced sessions included.

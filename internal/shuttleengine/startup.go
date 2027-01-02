@@ -173,10 +173,11 @@ func (run *Run) abandonStartup(outcome Outcome, cause error) (Result, error) {
 		}
 	}
 
-	result, _ := run.finalize(outcome)
+	var rerr error
+	result, _ := run.finalizeRemovingStrand(outcome, func() { rerr = run.removeStartupStrand() })
 
 	removeNote := "the strand was removed"
-	if rerr := run.removeStartupStrand(); rerr != nil {
+	if rerr != nil {
 		logger.Warn("shuttle: startup: remove strand after not-ready teardown failed", "strandGUID", run.record().StrandGUID, "attempts", startupRemoveAttempts, "error", rerr)
 		removeNote = fmt.Sprintf("the strand could NOT be removed after %d attempts (%v); remove it by hand (\"lym reed status\" / \"lym reed remove\")", startupRemoveAttempts, rerr)
 	} else {

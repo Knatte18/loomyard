@@ -92,6 +92,8 @@ type ForkUsage struct {
 // Row is the run row that spawned the session.
 // Each token count is nil when the reading is unknown, and CostUSD is nil when any message had no known price.
 // The counts, the cost and the models list include the session's forks and subagents.
+// CompactionCostUSD is the part of CostUSD that no message accounts for, in practice what writing compact summaries cost.
+// It counts under Model, adds no tokens, and is absent when it is zero or unknown.
 // Started and Ended are RFC 3339 UTC and absent when unknown.
 // Models is set only when the session's messages, a fork's included, ran on more than one model.
 // Forks lists each fork or subagent transcript that carries usage, and is absent when the transcripts were not read.
@@ -115,6 +117,7 @@ type SessionUsageRecord struct {
 	CacheReadTokens   *int64       `json:"cache_read_tokens"`
 	OutputTokens      *int64       `json:"output_tokens"`
 	CostUSD           *float64     `json:"cost_usd"`
+	CompactionCostUSD *float64     `json:"compaction_cost_usd,omitempty"`
 	Started           string       `json:"started,omitempty"`
 	Ended             string       `json:"ended,omitempty"`
 	Models            []ModelUsage `json:"models,omitempty"`

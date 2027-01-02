@@ -213,6 +213,8 @@ func TestWait_APIErrorRetry(t *testing.T) {
 			}
 			pane := &reactingReed{echoReed: &echoReed{fakeReed: &fakeReed{StatusQueue: status}, pane: "❯ "}, failSends: failSends}
 			fx := newFixture(t, pane, engine, withConfig(gateConfig))
+			removedAtSessionEnd := -1
+			fx.Runner.SetSessionEnd(func(SessionEnd) { removedAtSessionEnd = len(pane.RemoveStrandCalls) })
 			var clk Clock = fc
 			var sentAt []time.Time
 			if tt.limitLandsAfter > 0 {
@@ -312,6 +314,9 @@ func TestWait_APIErrorRetry(t *testing.T) {
 			}
 			if tt.ownWindow && len(pane.RemoveStrandCalls) != tt.wantRemoved {
 				t.Errorf("RemoveStrand calls = %d; want %d", len(pane.RemoveStrandCalls), tt.wantRemoved)
+			}
+			if tt.ownWindow && removedAtSessionEnd != tt.wantRemoved {
+				t.Errorf("RemoveStrand calls at the session end = %d; want %d", removedAtSessionEnd, tt.wantRemoved)
 			}
 			if tt.covered && !lifted {
 				t.Error("Wait() ended the run while a pause covered it; want it held until the pause lifted")

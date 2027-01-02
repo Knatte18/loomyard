@@ -176,6 +176,9 @@
 // The record is written first; a failed write leaves the strand untouched.
 // Runner.StopFinishedStrand is for a run no Wait finalizes.
 // In process it records such a run done when its output files all exist, and reports the session's end.
+// A stop that removes the strand reports the session's end after the removal.
+// So does a run whose own end removes the strand.
+// A provider may write what a session cost only as its process exits.
 // Runner.StopStepRuns and Runner.StopOrphanedStepRuns apply the same record-then-remove order to every run of a step.
 // They record each stop as interrupted, since the step ended before the run's work did.
 // Runner.RecordInterruptedStop records such a stop and leaves the strand to its caller.

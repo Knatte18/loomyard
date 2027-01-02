@@ -93,7 +93,12 @@ func TestRunner_SessionEnd(t *testing.T) {
 				t.Fatalf("saveRunState: %v", err)
 			}
 			var ends []SessionEnd
-			fx.Runner.SetSessionEnd(func(end SessionEnd) { ends = append(ends, end) })
+			fx.Runner.SetSessionEnd(func(end SessionEnd) {
+				ends = append(ends, end)
+				if len(fake.RemoveStrandCalls) != 1 {
+					t.Errorf("strand removals before the session end = %d; want 1", len(fake.RemoveStrandCalls))
+				}
+			})
 
 			stop := fx.Runner.StopStrand
 			if tt.finishedStop {

@@ -337,6 +337,22 @@ type claudeRecord struct {
 	CustomTitle      string         `json:"customTitle"`
 	Effort           string         `json:"effort"`
 	Message          *claudeMessage `json:"message"`
+	// TotalCostUSD is the cost of every request of the session so far, set on a cost-state line alone.
+	TotalCostUSD *float64 `json:"totalCostUSD"`
+	// HasUnknownModelCost marks a cost-state line whose total leaves out a model with no known price.
+	HasUnknownModelCost bool `json:"hasUnknownModelCost"`
+}
+
+// costStateType is the type of the line that holds a session's whole cost, its forks' requests included.
+// Claude Code writes it as the session's process exits, and a resumed session's next line carries the total on.
+const costStateType = "cost-state"
+
+// storedCost returns the whole cost that a cost-state record holds, and nil when the cost of some model is unknown.
+func (r claudeRecord) storedCost() *float64 {
+	if r.HasUnknownModelCost {
+		return nil
+	}
+	return r.TotalCostUSD
 }
 
 // endsTurn reports whether the record ends its session's turn:
@@ -527,6 +543,8 @@ type parsedTranscript struct {
 	name string
 	// started is the time of the first line whose timestamp parses, whatever the line's type.
 	started time.Time
+	// storedCostUSD is the cost the last cost-state line holds, nil when there is no such line or it lacks a model's cost.
+	storedCostUSD *float64
 	// repeats counts the assistant lines folded into their message's last line, plus every line of a skipped message.
 	repeats int
 	// countedIDs holds the ids of the messages that carry usage; a fork transcript's copy of one is not counted again.
@@ -567,6 +585,9 @@ func parseTranscript(path, transcriptKey string, includeSidechain bool, skipIDs 
 			parsed.version.extend(record.Version, at)
 			if record.Type == "custom-title" && record.CustomTitle != "" {
 				parsed.name = record.CustomTitle
+			}
+			if record.Type == costStateType {
+				parsed.storedCostUSD = record.storedCost()
 			}
 			if (record.Type == "user" || record.Type == "assistant") && (includeSidechain || !record.IsSidechain) {
 				entry := newTranscriptEntry(record, transcriptKey, lineNumber)

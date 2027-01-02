@@ -42,7 +42,7 @@ func TestUsageRecords(t *testing.T) {
 	first := SessionUsageRecord{
 		SessionID: "sess-a", Row: "Implement", Role: "implementer", Model: "opus", Engine: "claude",
 		EngineVersion: "2.1.358", LymBuild: "0123456789ab",
-		InputTokens: int64Ptr(10), CacheWriteTokens: int64Ptr(20), CacheReadTokens: int64Ptr(30), OutputTokens: int64Ptr(40), CostUSD: floatPtr(1.5),
+		InputTokens: int64Ptr(10), CacheWriteTokens: int64Ptr(20), CacheReadTokens: int64Ptr(30), OutputTokens: int64Ptr(40), CostUSD: floatPtr(1.5), CompactionCostUSD: floatPtr(0.25),
 		Started: "2026-11-05T09:00:00Z", Ended: "2026-11-05T09:05:00Z",
 		Models: []ModelUsage{{Model: "opus", InputTokens: 6, CacheReadTokens: 30, OutputTokens: 30, CostUSD: floatPtr(1)}, {Model: "haiku", InputTokens: 4, CacheWriteTokens: 20, OutputTokens: 10}},
 	}

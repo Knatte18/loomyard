@@ -105,10 +105,11 @@ func (run *Run) settleStaleRelaunch() (Result, bool, error) {
 	strand, tracked := strandStatusByGUID(status.Strands, run.record().StrandGUID)
 	if !tracked || !strand.Live {
 		logger.Warn("shuttle: a relaunch's waiter died and its bound passed over a strand that is not live; the run ends as a strand that died", "runDir", run.runDir, "strandGUID", run.record().StrandGUID)
-		result, ferr := run.finalize(run.classifyDeadlineExpiry(OutcomeDied))
-		if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID, "a relaunch of its session was cut off and never came up"); removeErr != nil {
-			logger.Warn("shuttle: remove the strand of a stale relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
-		}
+		result, ferr := run.finalizeRemovingStrand(run.classifyDeadlineExpiry(OutcomeDied), func() {
+			if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID, "a relaunch of its session was cut off and never came up"); removeErr != nil {
+				logger.Warn("shuttle: remove the strand of a stale relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
+			}
+		})
 		return result, true, ferr
 	}
 
@@ -374,10 +375,11 @@ func (run *Run) endFailedRelaunch(cause error, startPath bool) (Result, bool, er
 		result, err := run.abandonStartup(outcome, cause)
 		return result, true, err
 	}
-	result, err := run.finalize(outcome)
-	if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID, "the relaunch of its session failed"); removeErr != nil {
-		logger.Warn("shuttle: remove the strand of a run that ended in a relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
-	}
+	result, err := run.finalizeRemovingStrand(outcome, func() {
+		if removeErr := removeStrandIfPresent(run.runner.reed, run.record().StrandGUID, "the relaunch of its session failed"); removeErr != nil {
+			logger.Warn("shuttle: remove the strand of a run that ended in a relaunch failed", "strandGUID", run.record().StrandGUID, "error", removeErr)
+		}
+	})
 	return result, true, err
 }
 

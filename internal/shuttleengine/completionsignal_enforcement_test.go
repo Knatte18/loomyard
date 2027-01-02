@@ -90,6 +90,9 @@ var negativeVerdictMarkers = map[string]bool{
 //     stop, not a verdict on whether the run finished; the write itself goes through stopOutcome.
 //   - recordStop [Errorf] — the failed locked read-modify-write of the record, returned before
 //     any strand removal. It is a refusal to stop, with the write behind stopOutcome.
+//   - recordStop [runOutcomeStopped] — the success return, whose function reports the session of a run
+//     this call recorded stopped. It reports only after the write, which happens only when stopOutcome,
+//     consulting the file contract, answered stopped.
 //   - recordFinish [Errorf] — the failed locked read-modify-write of a finished run's record, returned before
 //     any strand removal. Its write is done, behind the allOutputFilesExist call in the same hold.
 //   - RecordInterruptedStop [Errorf] — the failed search for the strand's run record, returned with nothing written.
@@ -106,10 +109,12 @@ var negativeVerdictMarkers = map[string]bool{
 //     a scan-root read failure, and events-file I/O. None classifies a run as unfinished.
 //     All are listed: a scan that hand-excluded them would need an unenforceable judgement about which Errorf counts,
 //     and reviewing a new site by hand costs less.
-//   - finalize [Errorf]: sites that each fire after the run already reached a positive verdict.
-//     None is a negative verdict on whether the run finished; each is an infrastructure fault surfacing after the fact.
-//     They are the fork-audit failure; the refusal to finish a fork-authorized done run whose engine has no fork audit;
-//     and the error finalize returns when run.evaluateGate() fails for an OutcomeDone it is about to finalize.
+//   - finalizeRemovingStrand [Errorf]: the error it returns when run.evaluateGate() fails for an OutcomeDone
+//     it is about to finalize. The run already reached a positive verdict, so it is an infrastructure fault
+//     and no negative verdict on whether the run finished.
+//   - auditAuthorizedForks [Errorf]: the refusal to finish a fork-authorized done run whose engine has no
+//     fork audit, and the fork-audit failure. Both are reached only for an OutcomeDone,
+//     so neither is a negative verdict on whether the run finished.
 //   - awaitStartup [Errorf,OutcomeDied] — the three retry-cap arms, each the status-cap teardown
 //     behind the direct allOutputFilesExist check.
 //   - awaitStartup [OutcomeDied] — the not-ready answer of checkLivenessTick and the tick-cap exhaustion
@@ -144,7 +149,8 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"classifyStartupWindow [OutcomeDied]":             1,
 	"collectAttachCandidates [Errorf]":                1,
 	"dispositionCandidate [verdictRespawnEligible]":   2,
-	"finalize [Errorf]":                               3,
+	"auditAuthorizedForks [Errorf]":                   2,
+	"finalizeRemovingStrand [Errorf]":                 1,
 	"leftoverThenAgeVerdict [verdictError]":           1,
 	"leftoverThenAgeVerdict [verdictRespawnEligible]": 3,
 	"normalizeAttachSpec [Errorf]":                    1,
@@ -153,6 +159,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 	"Stop [Errorf]":                                   1,
 	"stopOutcome [runOutcomeStopped]":                 1,
 	"recordStop [Errorf]":                             1,
+	"recordStop [runOutcomeStopped]":                  1,
 	"recordFinish [Errorf]":                           1,
 	"RecordInterruptedStop [Errorf]":                  1,
 	"stopForRelaunch [Errorf]":                        2,

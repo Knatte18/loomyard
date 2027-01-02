@@ -8,22 +8,31 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// finalize builds run's terminal Result and persists the classification into the run's RunState.Outcome.
+// finalize ends the run with outcome and removes no strand beyond what a done run's cleanup removes.
+func (run *Run) finalize(outcome Outcome) (Result, error) {
+	return run.finalizeRemovingStrand(outcome, func() {})
+}
+
+// finalizeRemovingStrand builds run's terminal Result and persists the classification into the run's RunState.Outcome.
 // It performs cleanup for OutcomeDone.
 // For fork mode, it audits the session's subagents and attaches the result.
 //
-// finalize is the single gate verdict site.
+// removeStrand removes the strand of an end whose cleanup leaves it.
+// It is called exactly once: before the session's end is reported, or on a return that reports none.
+//
+// This is the single gate verdict site.
 // On OutcomeDone it evaluates the gate before the Outcome write, the fork audit and cleanup;
 // it stamps the verdict onto result.Gate, so no Done escapes ungated.
 // An exhausted gate still takes the ordinary Done-path cleanup.
 //
 // The Outcome write happens for every terminal outcome, before the fork audit.
-// finalize returns early with (result, err) when AuditForks fails.
+// It returns early with (result, err) when AuditForks fails.
 // A write placed after the audit would leave a run that classified OutcomeDone persisted at "running";
 // that is the live-but-idle state the sentinel exists to prevent, when its pane is still alive on a later resume.
 // The write is best-effort: a failed record write is only logged;
@@ -31,12 +40,14 @@ import (
 // The accepted residual is that such a record keeps "running";
 // if its pane is also still live and idle, it stays attachable for that one run.
 //
-// finalize is also the run's teardown observability point.
+// This is also the run's teardown observability point.
 // The Live-Substrate Spawn Observability invariant requires teardown to be instrumented as the spawn is:
 // without the "run finished" Info line, the durable Info+ trace file would show every run beginning and none ending.
 // The cleanup failures are logged at Warn for the same reason:
 // a teardown that did not confirm clean is what that level is for.
-func (run *Run) finalize(outcome Outcome) (Result, error) {
+func (run *Run) finalizeRemovingStrand(outcome Outcome, removeStrand func()) (Result, error) {
+	removeStrandOnce := sync.OnceFunc(removeStrand)
+	defer removeStrandOnce()
 	run.logSessionState(true)
 	result := Result{
 		Outcome:       outcome,
@@ -103,7 +114,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	if model == "" {
 		model = run.record().Model
 	}
-	run.runner.reportSessionEnd(SessionEnd{
+	end := SessionEnd{
 		SessionID: result.SessionID, EarlierSessionIDs: sessions.earlier(),
 		Engine:    result.Engine,
 		Role:      role,
@@ -113,20 +124,18 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		EndedAt:   result.EndedAt,
 		Outcome:   outcome,
 		Usage:     result.Usage,
-	})
+	}
 
 	if outcome == OutcomeDone && run.record().ForkSubagents {
-		auditor, ok := run.engine.(ForkAuditor)
-		if !ok {
-			return result, fmt.Errorf("shuttle: run %s: engine %q cannot audit the forks its ForkSubagents record authorizes", run.runDir, run.engineName)
-		}
-		audit, err := run.auditForks(auditor)
+		audit, err := run.auditAuthorizedForks(result.SessionID)
 		if err != nil {
 			// The run succeeded and nothing has been cleaned up yet, so the caller gets the whole classified Result.
 			// Do not return identity() here: it is for the mechanism-failure exits, where no outcome was reached.
 			// Here one was, and the identity fields alone would make a run that finished look like one that never classified.
 			// ForkAudit stays nil, which means "not audited".
-			return result, fmt.Errorf("shuttle: audit forks for session %q: %w", result.SessionID, err)
+			removeStrandOnce()
+			run.runner.reportSessionEnd(end)
+			return result, err
 		}
 		result.ForkAudit = &audit
 	}
@@ -138,6 +147,12 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		} else {
 			strandRemoved = true
 		}
+	}
+	// A provider may write a session's whole cost only as its process exits,
+	// and the run directory can name the account whose folder holds the transcript.
+	removeStrandOnce()
+	run.runner.reportSessionEnd(end)
+	if cleaned {
 		if err := removeRunDir(run.runDir); err != nil {
 			logger.Warn("shuttle: cleanup: remove run dir failed (non-fatal)", "runDir", run.runDir, "error", err)
 		}
@@ -148,16 +163,30 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	return result, nil
 }
 
+// auditAuthorizedForks audits the forks of the run's session sessionID, whose record authorizes them.
+func (run *Run) auditAuthorizedForks(sessionID string) (ForkAudit, error) {
+	auditor, ok := run.engine.(ForkAuditor)
+	if !ok {
+		return ForkAudit{}, fmt.Errorf("shuttle: run %s: engine %q cannot audit the forks its ForkSubagents record authorizes", run.runDir, run.engineName)
+	}
+	audit, err := run.auditForks(auditor)
+	if err != nil {
+		return ForkAudit{}, fmt.Errorf("shuttle: audit forks for session %q: %w", sessionID, err)
+	}
+	return audit, nil
+}
+
 // diedCaptureFileName names the run-directory file that holds an ended run's last pane capture.
 const diedCaptureFileName = "died-capture.txt"
 
 // finalizeAndRemoveDiedWindow finalizes the run with outcome, then ends the window of a died run's own-window strand.
 func (run *Run) finalizeAndRemoveDiedWindow(outcome Outcome) (Result, error) {
-	result, err := run.finalize(outcome)
-	if result.Outcome == OutcomeDied {
-		run.removeEndedOwnWindowStrand()
+	removeDiedWindow := func() {
+		if outcome == OutcomeDied {
+			run.removeEndedOwnWindowStrand()
+		}
 	}
-	return result, err
+	return run.finalizeRemovingStrand(outcome, removeDiedWindow)
 }
 
 // removeEndedOwnWindowStrand saves a died or api-error run's last pane capture to died-capture.txt in the run directory;

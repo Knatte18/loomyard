@@ -360,14 +360,17 @@ func (run *Run) endOnAPIError(outcome Outcome, warning string) (Result, bool, er
 	if outcome == OutcomeAPIError {
 		logger.Warn(warning, "strandGUID", run.record().StrandGUID, "apiErrors", run.apiErrors.errors, "error", text)
 	}
-	result, err := run.finalize(outcome)
+	result, err := run.finalizeRemovingStrand(outcome, func() {
+		if outcome == OutcomeAPIError {
+			run.removeEndedOwnWindowStrand()
+		}
+	})
 	if result.Outcome == OutcomeAPIError {
 		result.APIError = text
 		// A rejected model is no stall, since no re-run changes the model.
 		if !run.apiErrors.rejected {
 			result.DeathCause = SessionCauseAPIError
 		}
-		run.removeEndedOwnWindowStrand()
 	}
 	return result, true, err
 }

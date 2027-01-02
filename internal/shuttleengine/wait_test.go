@@ -1337,13 +1337,21 @@ func TestRun_Finalize_ReportsUsageAndTimes(t *testing.T) {
 				engine = usage
 			}
 			fx := newFixture(t, reed, engine, withConfig(fastConfig))
+			runDir := t.TempDir()
 			var sessionEnds []SessionEnd
-			fx.Runner.SetSessionEnd(func(end SessionEnd) { sessionEnds = append(sessionEnds, end) })
+			fx.Runner.SetSessionEnd(func(end SessionEnd) {
+				sessionEnds = append(sessionEnds, end)
+				if removed := len(reed.RemoveStrandCalls) == 1; removed != (tt.outcome == OutcomeDone) {
+					t.Errorf("strand removed before the session end = %v; want it only for a done run", removed)
+				}
+				if _, err := os.Stat(runDir); err != nil {
+					t.Errorf("the run directory at the session end: %v; want it still there", err)
+				}
+			})
 			sessionID := "session-1"
 			if tt.noSession {
 				sessionID = ""
 			}
-			runDir := t.TempDir()
 			run := fx.newRun(Spec{Timeout: time.Minute, Role: "implementer", ModelChoice: ModelChoice{Model: "opus"}},
 				withRunDir(runDir),
 				withRunState(RunState{StrandGUID: "strand-1", SessionID: sessionID, InTent: true, CreatedAt: started.Format(time.RFC3339)}),

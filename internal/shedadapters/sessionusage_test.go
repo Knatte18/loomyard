@@ -109,6 +109,11 @@ func TestRecordSessionUsage(t *testing.T) {
 	}
 	// sess-counted's own record ends at 08:00, so it counts old and not the later second.
 	old := at(7*time.Hour+59*time.Minute, keyed("k3", assistantMessage("m1", 1000, 0, 1000, 1000)))
+	storing := func(usd float64, read shuttleengine.SessionRead) shuttleengine.SessionRead {
+		read.Main.StoredCostUSD = &usd
+		return read
+	}
+	// The stored costs sum to 3352: 3342 for the three messages, 4 that sess-counted's own record holds, and 6 more.
 	severalIDs := fakeTranscripts{
 		located: []shuttleengine.LocatedSession{
 			{TranscriptRef: shuttleengine.TranscriptRef{ID: "sess-0.jsonl"}},
@@ -116,9 +121,9 @@ func TestRecordSessionUsage(t *testing.T) {
 			{TranscriptRef: shuttleengine.TranscriptRef{ID: "sess-counted.jsonl"}},
 		},
 		sessions: map[string]shuttleengine.SessionRead{
-			"sess-0.jsonl":       {Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{first}}},
-			"sess-1.jsonl":       {Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{first, old}}},
-			"sess-counted.jsonl": {Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{old, at(8*time.Hour+30*time.Minute, second)}}},
+			"sess-0.jsonl":       storing(115, shuttleengine.SessionRead{Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{first}}}),
+			"sess-1.jsonl":       storing(1, shuttleengine.SessionRead{Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{first, old}}}),
+			"sess-counted.jsonl": storing(3236, shuttleengine.SessionRead{Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{old, at(8*time.Hour+30*time.Minute, second)}}}),
 		},
 	}
 	endUnderSeveralIDs := end
@@ -152,7 +157,15 @@ func TestRecordSessionUsage(t *testing.T) {
 		},
 	}
 
+	compacted := forked
+	compacted.CostUSD, compacted.CompactionCostUSD = floatPtr(230), floatPtr(5)
+	compacted.Models = []shedrun.ModelUsage{
+		{Model: "m1", InputTokens: 11, CacheReadTokens: 110, OutputTokens: 6, CostUSD: floatPtr(132)},
+		forked.Models[1],
+	}
+
 	joined := priced
+	joined.CostUSD, joined.CompactionCostUSD = floatPtr(348), floatPtr(6)
 	joined.EarlierSessionIDs = []string{"sess-0", "sess-counted", "sess-without-transcript"}
 	leftUnknown := base
 	leftUnknown.EarlierSessionIDs = []string{"sess-counted"}
@@ -172,7 +185,9 @@ func TestRecordSessionUsage(t *testing.T) {
 	}{
 		{name: "OneModelPricedPerMessage", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: mainOnly}, Pricer: prices}, end: end, want: priced},
 		{name: "ForksPricedAtTheirOwnModelsAndListedApartByRole", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: withFork}, Pricer: prices}, end: end, want: forked},
-		{name: "SeveralSessionIDsCountEachUnrecordedMessageOnce", reads: shuttleengine.RecordReads{Transcripts: severalIDs, Pricer: prices}, end: endUnderSeveralIDs, recordedIDs: []string{"sess-0"}, want: joined},
+		{name: "AStoredCostAboveTheMessagesIsCompactionOnTheMainModel", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: storing(230, withFork)}, Pricer: prices}, end: end, want: compacted},
+		{name: "AStoredCostBelowTheMessagesIsNotUsed", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: storing(300, mainOnly)}, Pricer: prices}, end: end, want: priced},
+		{name: "SeveralSessionIDsCountEachUnrecordedMessageAndCompactionOnce", reads: shuttleengine.RecordReads{Transcripts: severalIDs, Pricer: prices}, end: endUnderSeveralIDs, recordedIDs: []string{"sess-0"}, want: joined},
 		{name: "NoTranscriptAndARecordedEarlierIDLeavesCountsUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: unlocated}, Pricer: prices}, end: endUnderRecordedID, want: leftUnknown, wantWarn: "cover session ids already recorded"},
 		{name: "UnpricedModelLeavesCostUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: unpriced}, Pricer: prices}, end: end, want: costUnknown},
 		{name: "NoTranscriptReaderTakesShuttleCounts", end: end, want: shuttleReading(base)},
@@ -184,7 +199,7 @@ func TestRecordSessionUsage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := logcapture.Capture(t)
 			dir := filepath.Join(t.TempDir(), lymdirs.LymDirName, lymdirs.UsageDirName)
-			if err := shedrun.WriteSessionUsage(dir, shedrun.SessionUsageRecord{SessionID: "sess-counted", InputTokens: int64Ptr(1000), Ended: "2026-11-05T08:00:00Z"}); err != nil {
+			if err := shedrun.WriteSessionUsage(dir, shedrun.SessionUsageRecord{SessionID: "sess-counted", InputTokens: int64Ptr(1000), CompactionCostUSD: floatPtr(4), Ended: "2026-11-05T08:00:00Z"}); err != nil {
 				t.Fatalf("seed the record of another session id: %v", err)
 			}
 			if tt.recordedIDs != nil {

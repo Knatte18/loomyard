@@ -37,6 +37,8 @@ type modelTally struct {
 // one that id's transcripts hold from before that record's end.
 // Each message is priced at its own model by the pricer in reads.
 // A message whose model has no price, or no pricer at all, leaves the cost unknown.
+// What the provider's own total of the session exceeds the priced messages by is recorded as the compaction cost.
+// It is also part of the cost, and of the cost of the record's model.
 // The record's model is the one most of the main transcript's messages ran on,
 // or most of the forks' messages when the main transcript carries no usage,
 // and its models list is set only when more than one model ran.
@@ -96,22 +98,33 @@ func joinedSessionIDs(dir string, end shuttleengine.SessionEnd) []string {
 	return append(ids, end.EarlierSessionIDs...)
 }
 
-// recordedSessions returns the ids of sessionIDs whose usage record in dir holds counts.
-// Each comes with the time that record says its session ended.
-// The time is zero when the record's end is absent or does not parse.
+// recordedSession is what the usage record of a session id already counts.
+// ended is when that record says its session ended, zero when its end is absent or does not parse.
+// compactionUSD is the compaction cost it holds, zero when it holds none.
+type recordedSession struct {
+	ended         time.Time
+	compactionUSD float64
+}
+
+// recordedSessions returns the sessions of sessionIDs whose usage record in dir holds counts, by id.
 // A record that does not read is logged at Warn and taken to hold counts, with a zero end.
-func recordedSessions(dir string, sessionIDs []string) map[string]time.Time {
-	recorded := map[string]time.Time{}
+func recordedSessions(dir string, sessionIDs []string) map[string]recordedSession {
+	recorded := map[string]recordedSession{}
 	for _, id := range sessionIDs {
 		record, found, err := shedrun.ReadSessionUsage(dir, id)
 		if err != nil {
 			logger.Warn("shedadapters: read the usage record of an earlier session id failed; taking its messages as counted", "sessionID", id, "error", err)
-			recorded[id] = time.Time{}
+			recorded[id] = recordedSession{}
 			continue
 		}
 		if found && record.InputTokens != nil {
+			var session recordedSession
 			// A failed parse gives the zero time.
-			recorded[id], _ = time.Parse(time.RFC3339, record.Ended)
+			session.ended, _ = time.Parse(time.RFC3339, record.Ended)
+			if record.CompactionCostUSD != nil {
+				session.compactionUSD = *record.CompactionCostUSD
+			}
+			recorded[id] = session
 		}
 	}
 	return recorded
@@ -278,45 +291,81 @@ func locatedUnder(located []shuttleengine.LocatedSession, sessionIDs []string) [
 	return sessions
 }
 
+// uncountedSession is the transcripts of a session without what earlier usage records count of it.
+// compactionUSD is the session's compaction cost that no record holds, nil when it is zero or unknown.
+type uncountedSession struct {
+	read          shuttleengine.SessionRead
+	compactionUSD *float64
+}
+
 // readUncountedSession returns the transcripts of every id of the session that end describes, joined.
 // A message that the record of an id of recorded already counts carries no usage.
 // It reports false when the engine reads no transcripts or no id of the session is located.
 // A located transcript that cannot be read gives false too.
-func readUncountedSession(end shuttleengine.SessionEnd, reads shuttleengine.RecordReads, recorded map[string]time.Time) (shuttleengine.SessionRead, bool) {
+func readUncountedSession(end shuttleengine.SessionEnd, reads shuttleengine.RecordReads, recorded map[string]recordedSession) (uncountedSession, bool) {
 	if reads.Transcripts == nil {
-		return shuttleengine.SessionRead{}, false
+		return uncountedSession{}, false
 	}
 	located, err := reads.Transcripts.LocateSessions(end.Worktree)
 	if err != nil {
 		logger.Warn("shedadapters: locate the session transcripts failed", "sessionID", end.SessionID, "worktree", end.Worktree, "error", err)
-		return shuttleengine.SessionRead{}, false
+		return uncountedSession{}, false
 	}
 	var sessionReads []shuttleengine.SessionRead
 	counted := map[string]bool{}
+	recordedCompactionUSD := 0.0
 	for _, id := range append(slices.Clone(end.EarlierSessionIDs), end.SessionID) {
 		for _, session := range locatedUnder(located, []string{id}) {
 			sessionRead, err := reads.Transcripts.ReadSession(session)
 			if err != nil {
 				logger.Warn("shedadapters: read the session transcripts failed", "sessionID", end.SessionID, "transcript", session.ID, "error", err)
-				return shuttleengine.SessionRead{}, false
+				return uncountedSession{}, false
 			}
 			sessionReads = append(sessionReads, sessionRead)
-			if ended, ok := recorded[id]; ok {
-				addCountedKeys(counted, sessionRead, ended)
+			if earlier, ok := recorded[id]; ok {
+				addCountedKeys(counted, sessionRead, earlier.ended)
+				recordedCompactionUSD += earlier.compactionUSD
 			}
 		}
 	}
 	if len(sessionReads) == 0 {
 		logger.Warn("shedadapters: no transcript found for the session", "sessionID", end.SessionID, "worktree", end.Worktree)
-		return shuttleengine.SessionRead{}, false
+		return uncountedSession{}, false
 	}
 	read := shuttleengine.JoinSessionReads(sessionReads)
+	compactionUSD := compactionCost(read, reads.Pricer, recordedCompactionUSD)
 	read.Main.Entries = shuttleengine.WithoutUsageOf(read.Main.Entries, counted)
 	read.Forks = slices.Clone(read.Forks)
 	for i := range read.Forks {
 		read.Forks[i].Entries = shuttleengine.WithoutUsageOf(read.Forks[i].Entries, counted)
 	}
-	return read, true
+	return uncountedSession{read: read, compactionUSD: compactionUSD}, true
+}
+
+// leastCompactionUSD is the smallest difference between two sums of message costs that is no rounding error.
+const leastCompactionUSD = 1e-6
+
+// compactionCost returns what the stored cost of read exceeds the cost of its messages and recordedUSD by.
+// recordedUSD is the compaction cost that usage records already hold of the session.
+// It returns nil when read holds no stored cost, a message has no known price, or nothing is left over.
+func compactionCost(read shuttleengine.SessionRead, pricer shuttleengine.MessagePricer, recordedUSD float64) *float64 {
+	if read.Main.StoredCostUSD == nil {
+		return nil
+	}
+	left := *read.Main.StoredCostUSD - recordedUSD
+	for _, transcript := range append([]shuttleengine.TranscriptRead{read.Main}, read.Forks...) {
+		tallies, _ := tallyTranscript(transcript, pricer)
+		total, _ := sumTallies(tallies)
+		if total.CostUSD == nil {
+			return nil
+		}
+		left -= *total.CostUSD
+	}
+	// The stored cost falls short of the messages when the session's process was once killed before it stored its cost.
+	if left < leastCompactionUSD {
+		return nil
+	}
+	return &left
 }
 
 // addCountedKeys adds to counted the key of each message of read that a usage record ending at ended counts.
@@ -337,16 +386,22 @@ func addCountedKeys(counted map[string]bool, read shuttleengine.SessionRead, end
 
 // fillFromTranscripts sets record's counts, cost, model, models list and forks list from the session's transcripts.
 // A message that the record of an id of recorded already counts is left out.
+// The compaction cost is left out when the session's own transcript has no message left with usage.
 // It reports false, leaving record untouched, when the transcripts cannot be had or no message is left with usage.
-func fillFromTranscripts(record *shedrun.SessionUsageRecord, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads, recorded map[string]time.Time) bool {
-	read, ok := readUncountedSession(end, reads, recorded)
+func fillFromTranscripts(record *shedrun.SessionUsageRecord, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads, recorded map[string]recordedSession) bool {
+	uncounted, ok := readUncountedSession(end, reads, recorded)
 	if !ok {
 		return false
 	}
+	read := uncounted.read
 
 	sessionTallies, messages := tallyTranscript(read.Main, reads.Pricer)
 	// Taken before the forks' messages join the count.
 	model, mainHasUsage := dominantModel(messages)
+	if mainHasUsage && uncounted.compactionUSD != nil {
+		sessionTallies[model].costUSD += *uncounted.compactionUSD
+		record.CompactionCostUSD = uncounted.compactionUSD
+	}
 	var forks []shedrun.ForkUsage
 	for _, fork := range read.Forks {
 		forkTallies, forkMessages := tallyTranscript(fork, reads.Pricer)

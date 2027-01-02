@@ -146,6 +146,11 @@
 // The package reads from transcripts a session's context and token usage, activity, API errors, usage limit,
 // turn progress and interrupts, and prices a message from its model.
 // A session's usage reading also gives the Claude Code version its transcript last names, and since when it names it.
+// The request that writes a compaction's summary is no message of the transcript, used or not.
+// Only the session's `cost-state` line counts it, in a total that covers the forks and subagents too.
+// Claude Code writes that line as the process exits.
+// The transcript of a live session, or of one killed outright, therefore lacks the cost since its last exit.
+// A resumed session's next line carries the total on, and a `/clear` starts a new id with a total of its own.
 // A session that goes on under a new id gets a new transcript.
 // Claude Code copies earlier turns into it with their message and tool call ids, but not those a compaction dropped,
 // and it copies the subagents directory in some versions only.

@@ -325,11 +325,12 @@ func readTranscript(ref shuttleengine.TranscriptRef, transcriptKey string, skipI
 	}
 	return readTranscriptResult{
 		read: shuttleengine.TranscriptRead{
-			ID:      ref.ID,
-			Name:    parsed.name,
-			Started: parsed.started,
-			Repeats: parsed.repeats,
-			Entries: parsed.entries,
+			ID:            ref.ID,
+			Name:          parsed.name,
+			Started:       parsed.started,
+			StoredCostUSD: parsed.storedCostUSD,
+			Repeats:       parsed.repeats,
+			Entries:       parsed.entries,
 		},
 		countedIDs: parsed.countedIDs,
 	}, nil

@@ -196,7 +196,7 @@ func (r *Runner) StopStrand(guid string) error {
 
 // StopFinishedStrand stops the strand guid names of a run that no Wait finalizes.
 // A record still reading running whose output files all exist reads done,
-// and its session is reported once to the session-end hook.
+// and its session is reported once to the session-end hook, after the strand is gone.
 // Any other record, and a guid with none, is stopped as an unfinished run.
 func (r *Runner) StopFinishedStrand(guid string) error {
 	if r.toldErr != nil {
@@ -204,20 +204,23 @@ func (r *Runner) StopFinishedStrand(guid string) error {
 	}
 	// A guid whose run is not found has no record to finish.
 	if _, runDir, err := FindRun(r.cfg, r.anchorPath, guid); err == nil {
-		if err := r.recordFinish(runDir, guid); err != nil {
+		reportEnd, err := r.recordFinish(runDir, guid)
+		if err != nil {
 			return err
 		}
+		defer reportEnd()
 	}
 	return r.StopStrand(guid)
 }
 
 // recordFinish moves the record at runDir of the strand guid names from running to done.
-// It does so only when the run's output files all exist, and it then reports the run's session as ended.
+// It does so only when the run's output files all exist.
 // Any other record is left as it is.
-func (r *Runner) recordFinish(runDir, guid string) error {
+// With no error, reportEnd reports the session of a run it recorded done, and does nothing for any other.
+func (r *Runner) recordFinish(runDir, guid string) (reportEnd func(), err error) {
 	var finished RunState
 	recorded := false
-	err := updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
+	err = updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
 		if !found || rs.Outcome != runOutcomeRunning || !allOutputFilesExist(rs.OutputFiles) {
 			return rs, errLeaveRunRecord
 		}
@@ -226,12 +229,12 @@ func (r *Runner) recordFinish(runDir, guid string) error {
 		return rs, nil
 	})
 	if err != nil {
-		return fmt.Errorf("shuttle: stop strand %s: record the finished run in %s: %w", guid, runDir, err)
+		return nil, fmt.Errorf("shuttle: stop strand %s: record the finished run in %s: %w", guid, runDir, err)
 	}
-	if recorded {
-		r.reportRecordedSession(finished, OutcomeDone)
+	if !recorded {
+		return func() {}, nil
 	}
-	return nil
+	return r.prepareSessionReport(finished, OutcomeDone), nil
 }
 
 // RecordInterruptedStop records the run of the strand guid names as stopped and interrupted, and leaves the strand alone.
@@ -251,17 +254,25 @@ func (r *Runner) RecordInterruptedStop(guid string) error {
 	if err != nil {
 		return fmt.Errorf("shuttle: record the stop of strand %s: %w", guid, err)
 	}
-	return r.recordStop(runDir, guid, true)
+	reportEnd, err := r.recordStop(runDir, guid, true)
+	if err != nil {
+		return err
+	}
+	reportEnd()
+	return nil
 }
 
 // stopRecorded writes the stop into the record at runDir, then removes the strand guid names.
+// It reports the stopped run's session once the removal is over, since a provider may write its whole cost at exit.
 // It removes the strand only when it is removable: live, held for a relaunch, or an own-window strand with a dead pane.
 // A failed read or write of the record returns its error with the strand untouched.
 // reason says why the strand goes, for the record of its removal.
 func (r *Runner) stopRecorded(runDir, guid string, interrupted bool, reason string) error {
-	if err := r.recordStop(runDir, guid, interrupted); err != nil {
+	reportEnd, err := r.recordStop(runDir, guid, interrupted)
+	if err != nil {
 		return err
 	}
+	defer reportEnd()
 	return removeStrandIfPresent(r.reed, guid, reason)
 }
 
@@ -270,10 +281,11 @@ func (r *Runner) stopRecorded(runDir, guid string, interrupted bool, reason stri
 // A record already terminal keeps its outcome, and one still reading running whose output files all exist keeps running.
 // interrupted marks the stopped record as one whose session ended unfinished, which a later start of its role resumes.
 // Whatever the record reads, it also removes what a refused start in a tent left for the run.
-func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
+// With no error, reportEnd reports the session of a run it recorded stopped, and does nothing for any other.
+func (r *Runner) recordStop(runDir, guid string, interrupted bool) (reportEnd func(), err error) {
 	var held, stopped RunState
 	recorded := false
-	err := updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
+	err = updateRunState(runDir, func(rs RunState, found bool) (RunState, error) {
 		held = rs
 		if !found || isTerminalOutcome(rs.Outcome) || stopOutcome(runOutcomeRunning, rs.OutputFiles) != runOutcomeStopped {
 			return rs, errLeaveRunRecord
@@ -284,43 +296,47 @@ func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
 		return rs, nil
 	})
 	if err != nil {
-		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", guid, runDir, err)
+		return nil, fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", guid, runDir, err)
 	}
 	r.removeStoppedStartFiles(held, runDir)
-	if recorded {
-		r.reportRecordedSession(stopped, Outcome(runOutcomeStopped))
+	if !recorded {
+		return func() {}, nil
 	}
-	return nil
+	return r.prepareSessionReport(stopped, Outcome(runOutcomeStopped)), nil
 }
 
-// reportRecordedSession reports the session of the run record rs, ended with outcome, to the session-end hook.
-// The usage is what the record's engine reads for every session id the run has had.
+// prepareSessionReport returns the function that reports the session of the run record rs to the session-end hook.
+// The session ended with outcome, and its ids are read before the call returns.
+// The usage, read when the function is called, is what the record's engine reads for every session id the run has had.
 // It is the unknown reading when the set no longer holds the engine, or the engine has no UsageReader.
-func (r *Runner) reportRecordedSession(rs RunState, outcome Outcome) {
+func (r *Runner) prepareSessionReport(rs RunState, outcome Outcome) (report func()) {
 	engine, engineName, err := r.engineFor(rs)
-	sessionID, usage := rs.SessionID, SessionUsage{}
-	var earlier []string
+	sessionID := rs.SessionID
+	var ids, earlier []string
 	if err != nil {
 		engineName = rs.Engine
 	} else {
 		sessions := readRunSessions(engine, rs)
-		sessionID, earlier = sessions.current(), sessions.earlier()
-		if reader, ok := engine.(UsageReader); ok {
-			usage = reader.SessionUsage(sessions.ids, r.paneCwd)
-		}
+		sessionID, ids, earlier = sessions.current(), sessions.ids, sessions.earlier()
 	}
-	r.reportSessionEnd(SessionEnd{
-		SessionID:         sessionID,
-		EarlierSessionIDs: earlier,
-		Engine:            engineName,
-		Role:              rs.Role,
-		Model:             rs.Model,
-		Worktree:          r.paneCwd,
-		StartedAt:         rs.sessionStart(),
-		EndedAt:           r.clock.Now(),
-		Outcome:           outcome,
-		Usage:             usage,
-	})
+	return func() {
+		usage := SessionUsage{}
+		if reader, ok := engine.(UsageReader); ok && err == nil {
+			usage = reader.SessionUsage(ids, r.paneCwd)
+		}
+		r.reportSessionEnd(SessionEnd{
+			SessionID:         sessionID,
+			EarlierSessionIDs: earlier,
+			Engine:            engineName,
+			Role:              rs.Role,
+			Model:             rs.Model,
+			Worktree:          r.paneCwd,
+			StartedAt:         rs.sessionStart(),
+			EndedAt:           r.clock.Now(),
+			Outcome:           outcome,
+			Usage:             usage,
+		})
+	}
 }
 
 // strandRemovable reports whether a stop removes strand:
