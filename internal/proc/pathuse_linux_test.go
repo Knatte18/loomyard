@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -35,7 +36,12 @@ func TestPathsInUse_FindsThePathsALiveProcessUses(t *testing.T) {
 	}
 	// The copy is run under the name of the program, which a multi-call binary picks its applet by.
 	copied := filepath.Join(executable, "sleep")
-	if err := os.WriteFile(copied, program, 0o755); err != nil {
+	// No process forks while the copy is open for writing:
+	// a child forked then holds the write until it execs, and a start of the copy fails with "text file busy".
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(copied, program, 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 	held, err := os.Create(filepath.Join(openFile, "held"))

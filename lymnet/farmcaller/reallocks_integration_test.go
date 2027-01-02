@@ -103,6 +103,7 @@ func servePackages(t *testing.T) *httptest.Server {
 	return server
 }
 
+//lym:watch lymnet/farmcaller/*.go lymnet/farmlang/*.go lymnet/farmwire/*.go lymnet/testkit/netkit/*.go
 func TestTheSourcesOfARealProjectAreSentOrKeepTheRunHere(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()

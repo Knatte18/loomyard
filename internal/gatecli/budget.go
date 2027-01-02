@@ -52,6 +52,7 @@ type budgetPolicy struct {
 	// exempt maps each package with a budget of its own to that budget.
 	exempt map[string]int
 	// droppable is set for a finalize call over the whole tree, which notices an exempt package within the default.
+	// Such a call gives no notice for a package it skipped a watched test of.
 	droppable bool
 }
 
@@ -300,12 +301,18 @@ func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetR
 // The result then fails on a finding, as a budget-only result when nothing else failed it.
 // Each finding's line joins its causes and log.
 // A guard run, which times only the tests it names, gives no notice that an exemption can go.
+// Nor does any run for a package it skipped a watched test of.
 func (e *execution) checkTimes(run tierRun, result tierResult, first measurement, touched map[string]bool, rerun *measurement) tierResult {
 	policy := e.budget
 	policy.droppable = policy.droppable && !run.guardStep
-	findings, notices := judgeBudget(policy, first, touched, rerun)
+	findings, judged := judgeBudget(policy, first, touched, rerun)
+	var notices []gateslot.BudgetNotice
 	label := runLabel(run)
-	for _, notice := range notices {
+	for _, notice := range judged {
+		if notice.Kind == gateslot.BudgetNoticeDroppable && run.skipsWatchedIn(notice.Package) {
+			continue
+		}
+		notices = append(notices, notice)
 		line := e.budget.noticeLine(label, notice)
 		result.log = append(result.log, line+"\n"...)
 		printLine(e.request.stderr, line)

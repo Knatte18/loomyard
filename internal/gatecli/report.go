@@ -54,7 +54,7 @@ A run recorded after its call was cancelled has no row.
 transfer_seconds leaves out the send of a budget re-run.
 cpu_seconds sums the record's package_costs, so it leaves out builds, vet and packages that print no cost line.
 slowest_tests gives per tier the slowest top-level tests of the newest whole-tree run that measured each package, one of scope all that reuses no earlier pass.
-droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec.
+droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec with no //lym:watch test skipped.
 package_costs gives each package's baseline per tier inside a hub, its stated rises, newest cost and newest memory peak.
 Inside a hub, fixers tallies the gate fixers of each reported slug, and fixer_findings lists what that tally cannot read.
 --since also drops the fixers spawned before its day.
@@ -343,7 +343,7 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		if !record.PeaksPartial {
 			for _, peak := range record.PackagePeaks {
 				key := costKey{pkg: peak.Package, tier: record.Tier}
-				if kept, seen := peaks[key]; !seen || record.Start.After(kept.Measured) {
+				if kept, seen := peaks[key]; !peak.Partial && (!seen || record.Start.After(kept.Measured)) {
 					peaks[key] = latestPeak{PeakMB: peak.PeakMB, Host: host, Measured: record.Start}
 				}
 			}

@@ -26,6 +26,8 @@ const (
 	npmLockSourcesFile = "testdata/npmlock/sources.txt"
 )
 
+//lym:watch lymnet/farmcaller/*.go lymnet/farmcaller/testdata/npmlock/* lymnet/farmcaller/testdata/npmlock/*/*
+//lym:watch lymnet/farmcaller/testdata/npmlock/*/*/*/*
 func TestNPMLockContract(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()

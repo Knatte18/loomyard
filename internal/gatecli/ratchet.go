@@ -555,13 +555,10 @@ func costCountNamed(name string) costCount {
 
 // addMeasurement adds costs, what result's run of run measured on host, to the call's measurements.
 // Only a run of the whole package counts, since a partial one costs less than the package does.
-// So a package with a skip for what the host lacks is left out.
-// A run that skipped watched tests beside the held ones adds nothing.
+// So a package with a skip for what the host lacks, or one the run skipped a watched test of, is left out.
 func (e *execution) addMeasurement(run tierRun, result tierResult, host costHost, costs map[string]testcost.Cost) {
-	if len(run.skip) > len(run.held) {
-		return
-	}
 	whole := maps.Clone(costs)
+	maps.DeleteFunc(whole, func(pkg string, _ testcost.Cost) bool { return run.skipsWatchedIn(pkg) })
 	for _, skip := range result.toolSkips {
 		delete(whole, skip.pkg)
 	}

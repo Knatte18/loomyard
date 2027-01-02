@@ -35,6 +35,7 @@ func cargoWorkspace() map[string]string {
 	}
 }
 
+//lym:watch internal/rustimpact/*.go internal/impactset/*.go internal/langtable/*
 func TestDeriveDiff_ReadsTheWorkspaceFromCargo(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

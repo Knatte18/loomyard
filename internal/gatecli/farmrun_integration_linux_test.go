@@ -210,21 +210,22 @@ func (r *farmRig) stateHomeEntry() string {
 	return standalonestate.StateHomeEnv + "=" + r.stateHome
 }
 
-// newShortHub copies a hub into a short temp directory that is removed with the test.
-func newShortHub(t *testing.T) *hubforge.Hub {
+// newShortHub copies a hub with the pairs named by slug into a short temp directory that is removed with the test.
+func newShortHub(t *testing.T, pairs ...string) *hubforge.Hub {
 	t.Helper()
-	h := hubforge.CopyHub(hubforge.WithShortTempDir(t), hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyHub(hubforge.WithShortTempDir(t), hubforge.Shape{Anchor: ".", Pairs: pairs})
 	testmain.KillPushersOnCleanup(t, h.Path)
 	return h
 }
 
 // newFarmRig builds the binaries and a hub whose prime holds a fixture Go module
 // and whose gate config declares tier0 over ./pkg.
-func newFarmRig(t *testing.T) *farmRig {
+// The hub holds the pairs named by slug.
+func newFarmRig(t *testing.T, pairs ...string) *farmRig {
 	t.Helper()
 	holdHeavyTree(t, farmTreeUnits)
 	farm := lymbin.InstallFarm(t, lymbin.Build(t))
-	h := newShortHub(t)
+	h := newShortHub(t, pairs...)
 	testRoot := newFarmTestRoot(t)
 	machine, err := machinename.Name()
 	if err != nil {
@@ -1317,7 +1318,7 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	rig := newFarmRig(t)
+	rig := newFarmRig(t, hubforge.TemplatePairSlug)
 	// The runs of these flows pass on the farm only with the Go the listener sends it.
 	rig.ownToolchains = true
 	// Every tier the flows run is declared before the listener starts:
@@ -1326,12 +1327,75 @@ func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
 	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
 	rig.declareTier(t, "tier7", `command: "go test -json {targets}", all_targets: ./wt`)
+	rig.declareTier(t, "tier9", `command: "go test -count=1 -json {targets} {args}", all_targets: ./watched`)
+	setGateKey(t, rig.hub, configengine.LayerDefault, "gates."+gateslot.FinalizeGateKey, "{tiers: [9], scope: all}")
 	rig.declareFarmDataTier(t)
 	rig.startFarm(t)
 
 	t.Run("MatchesLocalAndSeesTheWorktree", func(t *testing.T) { matchLocalAndSeeTheWorktree(t, rig) })
 	t.Run("GetsTheModulesItLacks", func(t *testing.T) { getTheModulesItLacks(t, rig) })
 	t.Run("GetsTheDataDirectoryItLists", func(t *testing.T) { getTheDataDirectoryItLists(t, rig) })
+	// This flow commits in the prime, so it runs last.
+	t.Run("ALandingStartsNothingHereForAWatchedTestItSkips", func(t *testing.T) { landASkippedWatchedTest(t, rig) })
+}
+
+// landASkippedWatchedTest runs tier9 in the hub's pair over a watched test that skips on the farm and passes here,
+// so the farm is expected to skip it.
+// It then checks that a landing whose change leaves the test alone starts nothing for it on this machine.
+func landASkippedWatchedTest(t *testing.T, rig *farmRig) {
+	t.Helper()
+	// A hub honors `//lym:watch` only when it lists Go.
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{go: {}}")
+	rig.write(t, "go.mod", farmFixtureModule)
+	rig.write(t, "watched/w_test.go", fmt.Sprintf(`package watched
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestBeside(t *testing.T) {}
+
+//lym:watch *.sql
+func TestWatched(t *testing.T) {
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(dir, %q) {
+		t.Skip("uv is not on PATH")
+	}
+}
+`, rig.testRoot))
+	gitkit.Git(t, rig.prime, "add", "go.mod", "watched/w_test.go")
+	gitkit.Git(t, rig.prime, "commit", "-m", "watched fixture", "--", "go.mod", "watched/w_test.go")
+	gitkit.Git(t, rig.prime, "push", "--quiet", "origin", "HEAD")
+	// The pair is a copy of the rig whose calls run in the pair's worktree, which has the prime's branch as its parent.
+	pair := *rig
+	pair.prime = rig.hub.PairCodeWorktree(hubforge.TemplatePairSlug)
+	gitkit.Git(t, pair.prime, "merge", "--no-edit", strings.TrimSpace(gitkit.Git(t, rig.prime, "rev-parse", "HEAD")))
+	lastRecord := func() gateslot.RunRecord {
+		records := pair.records(t)
+		return records[len(records)-1]
+	}
+
+	pair.awaitIdleFarm(t)
+	first := pair.mustGate(t, 0, "--tier", "9", "--all")
+	if record := lastRecord(); record.Host != rig.machine || record.SkippedRerun == nil {
+		t.Fatalf("tier9 record = %+v; want a run on %s whose skipped test ran here; the gate call printed:\n%s", record, rig.machine, first)
+	}
+
+	pair.write(t, "note.txt", "a change no pattern matches\n")
+	pair.awaitIdleFarm(t)
+	landing := pair.mustGate(t, 0, "--gate", gateslot.FinalizeGateKey)
+
+	if record := lastRecord(); record.GateKey != gateslot.FinalizeGateKey || record.Host != rig.machine || record.SkippedRerun != nil {
+		t.Errorf("landing record = %+v; want a run on %s with no local run of a skipped test", record, rig.machine)
+	}
+	if want := "tier9 skips TestWatched"; !strings.Contains(landing, want) || strings.Contains(landing, "beside the farm run") {
+		t.Errorf("landing printed:\n%s\nwant %q and no run beside the farm's", landing, want)
+	}
 }
 
 // writeBlockingFixture writes the package cut, whose one test blocks for an hour when it runs on the farm.

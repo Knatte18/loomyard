@@ -19,7 +19,7 @@ var watchLine = argumentMarker(watchMarker, "it scopes")
 // WatchMalformed is a `//lym:watch` line that names no pattern, or a pattern `path.Match` rejects.
 const WatchMalformed GuardScanKind = "watch-malformed"
 
-// WatchedTest is a test marked `//lym:watch`: the file patterns whose change makes a narrowed gate run it.
+// WatchedTest is a test marked `//lym:watch`, with the file patterns whose change concerns it.
 type WatchedTest struct {
 	// Name is the top-level test function's name.
 	Name string

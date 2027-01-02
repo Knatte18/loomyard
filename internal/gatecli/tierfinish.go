@@ -142,10 +142,11 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.Launches = counted.launches
 	recordPeaks(&record, run, request.root, end.peaks, counted)
 	record.PeaksPartial = holdsPartialPeaks(run, request)
-	// The filter is judged on the call's own words, since the gate's own skip of held tests leaves a run whole.
-	// Neither a skip of watched tests nor a test skipped for what the host lacks does.
-	if !run.guardStep && len(run.skip) <= len(run.held) {
+	// The filter is judged on the call's own words, since the gate's own skip of held tests leaves a package whole.
+	// Neither a skip of a watched test nor a test skipped for what the host lacks does.
+	if !run.guardStep {
 		whole := maps.Clone(counted.packageTimes)
+		maps.DeleteFunc(whole, func(pkg string, _ packageTime) bool { return run.skipsWatchedIn(pkg) })
 		for _, skip := range counted.toolSkips {
 			delete(whole, skip.pkg)
 		}

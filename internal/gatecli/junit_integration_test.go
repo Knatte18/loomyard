@@ -83,6 +83,10 @@ var vitestRecordings = []struct {
 	{"vitest-unhandled-skipped.xml", []string{"src/passing.test.ts", "src/skipped.test.ts"}},
 }
 
+//lym:watch internal/gatecli/junit*.go internal/gatecli/counter*.go internal/gatecli/rig_test.go internal/langtable/*
+//lym:watch internal/gatecli/testdata/junit/* internal/gatecli/testdata/pythonwheels/*
+//lym:watch internal/gatecli/testdata/pytestsuite/* internal/gatecli/testdata/pytestsuite/*/*
+//lym:watch internal/gatecli/testdata/pytestsuite/*/*/*
 func TestPytestJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -210,6 +214,10 @@ func requirePytest(t *testing.T) (python, version string) {
 	return python, strings.TrimSpace(version)
 }
 
+//lym:watch internal/gatecli/junit*.go internal/gatecli/counter*.go internal/gatecli/rig_test.go internal/langtable/*
+//lym:watch internal/gatecli/nocode.go internal/gatecli/closing.go internal/gatecli/testdata/junit/*
+//lym:watch internal/gatecli/testdata/vitestsuite/* internal/gatecli/testdata/vitestsuite/*/*
+//lym:watch internal/gatecli/testdata/vitestsuite/*/*/*
 func TestNodeRunnersJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -319,6 +327,10 @@ func TestNodeRunnersJUnitContract(t *testing.T) {
 	}
 }
 
+//lym:watch internal/gatecli/junit*.go internal/gatecli/counter*.go internal/gatecli/rig_test.go internal/langtable/*
+//lym:watch internal/gatecli/nextest*.go internal/gatecli/onetest.go internal/gatecli/rustscope.go internal/rustimpact/*.go
+//lym:watch internal/gatecli/nocode.go internal/gatecli/closing.go internal/gatecli/failurereport.go
+//lym:watch internal/gatecli/target*.go internal/gatecli/tiercommands.go internal/gatecli/tierrun*.go
 func TestNextestJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

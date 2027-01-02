@@ -276,6 +276,8 @@ func checkPythonBuildFollowsTheLock(t *testing.T, build string, env []string, ru
 }
 
 //lym:only finalize
+//lym:watch internal/gatecli/farm*.go internal/gatecli/junit*.go internal/gatecli/counter*.go internal/langtable/*
+//lym:watch internal/gatecli/testdata/pythonwheels/* lymnet/farm*/*.go docs/languages/python-hub.md
 func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

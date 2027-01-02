@@ -74,6 +74,7 @@ func builtProjects() (present []builtProject, missing []string) {
 	return present, missing
 }
 
+//lym:watch internal/hubmove/*.go internal/langtable/*
 func TestMove_NamesEachBuildFolderThatWorksOnlyInTheOldPlace(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

@@ -88,6 +88,12 @@ func recordPeaks(record *gateslot.RunRecord, run tierRun, root string, commands 
 			tally.miss(notRead, nil)
 		}
 	}
+	// A run that cannot tell which packages hold its skipped tests marks none.
+	for pkg := range tally.held {
+		if run.skipPackages != nil && run.skipsWatchedIn(pkg) {
+			tally.partial[pkg] = true
+		}
+	}
 	record.PackagePeaks, record.MissingPeaks = tally.lists()
 }
 
@@ -124,12 +130,14 @@ func farmPeaks(run tierRun, request testRequest, result farmwire.RunResult, buil
 type peakTally struct {
 	// held is the highest peak of each package, in MB.
 	held map[string]int64
+	// partial holds the packages of held whose peak may fall short of what the whole package holds.
+	partial map[string]bool
 	// missing holds the packages of each reason; a reason that names none stands for every package with no peak.
 	missing map[string][]string
 }
 
 func newPeakTally() *peakTally {
-	return &peakTally{held: map[string]int64{}, missing: map[string][]string{}}
+	return &peakTally{held: map[string]int64{}, partial: map[string]bool{}, missing: map[string][]string{}}
 }
 
 // hold adds a peak of pkg, in MB; an empty name and a peak of 0 add nothing.
@@ -153,7 +161,7 @@ func (t *peakTally) miss(reason string, packages []string) {
 func (t *peakTally) lists() ([]gateslot.PackagePeak, []gateslot.MissingPeaks) {
 	var peaks []gateslot.PackagePeak
 	for _, pkg := range slices.Sorted(maps.Keys(t.held)) {
-		peaks = append(peaks, gateslot.PackagePeak{Package: pkg, PeakMB: t.held[pkg]})
+		peaks = append(peaks, gateslot.PackagePeak{Package: pkg, PeakMB: t.held[pkg], Partial: t.partial[pkg]})
 	}
 	var missing []gateslot.MissingPeaks
 	for _, reason := range slices.Sorted(maps.Keys(t.missing)) {
@@ -174,6 +182,7 @@ func mergedPeaks(results []tierResult) ([]gateslot.PackagePeak, []gateslot.Missi
 	for _, result := range results {
 		for _, peak := range result.record.PackagePeaks {
 			tally.hold(peak.Package, peak.PeakMB)
+			tally.partial[peak.Package] = tally.partial[peak.Package] || peak.Partial
 		}
 		for _, missing := range result.record.MissingPeaks {
 			tally.miss(missing.Reason, missing.Packages)

@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+//lym:watch internal/proc/*.go
 func TestRunMemoryCapped_EndsAChildOverTheCapByTheHostsMeans(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -51,6 +52,7 @@ func TestRunMemoryCapped_EndsAChildOverTheCapByTheHostsMeans(t *testing.T) {
 	}
 }
 
+//lym:watch internal/proc/*.go
 func TestRunMemoryCapped_AKillAtTheCapEndsWhatTheChildLeftInItsScope(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -75,6 +77,7 @@ func TestRunMemoryCapped_AKillAtTheCapEndsWhatTheChildLeftInItsScope(t *testing.
 	requireProcessGone(t, pid)
 }
 
+//lym:watch internal/proc/*.go
 func TestRunMemoryCapped_AHardKillOfTheCallerEndsTheScope(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -109,6 +112,7 @@ func TestRunMemoryCapped_AHardKillOfTheCallerEndsTheScope(t *testing.T) {
 	requireProcessGone(t, pid)
 }
 
+//lym:watch internal/proc/*.go
 func TestRunMemoryCapped_AKillOfAChildLeavesTheCommandRunningAndEndsItsScope(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -139,6 +143,7 @@ func TestRunMemoryCapped_AKillOfAChildLeavesTheCommandRunningAndEndsItsScope(t *
 	requireProcessGone(t, pid)
 }
 
+//lym:watch internal/proc/*.go
 func TestRunScopedVia_TheScopeHoldsALowCPUWeightAndItsMemoryLimit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -232,6 +237,7 @@ func cgroupOf(t *testing.T, path string) string {
 	return ""
 }
 
+//lym:watch internal/proc/*.go
 func TestRunScopedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -280,6 +286,7 @@ func TestRunScopedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(t *tes
 	}
 }
 
+//lym:watch internal/proc/*.go
 func TestRunScopedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -302,6 +309,7 @@ func TestRunScopedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 }
 
 //testtiming:keep pins that the scope is removed once a capped run with no kill returns, which no covering test checks
+//lym:watch internal/proc/*.go
 func TestRunMemoryCapped_TheHolderEndsOnceACappedRunWithNoKillReturns(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -335,6 +343,7 @@ func TestRunMemoryCapped_TheHolderEndsOnceACappedRunWithNoKillReturns(t *testing
 	}
 }
 
+//lym:watch internal/proc/*.go
 func TestRunMemoryCapped_TheHolderIsNeverAChildOfTheCommand(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -407,6 +416,7 @@ func TestRunMemoryCapped_AScopeNotHeldToTheCapIsAnErrorAndNeverRunsTheCommand(t 
 }
 
 //testtiming:keep pins the ErrMemoryCap refusal of a scope held to the cap whose PATH has no setsid, a shell branch coverage cannot see
+//lym:watch internal/proc/*.go
 func TestRunMemoryCapped_AScopeWithoutSetsidIsAnErrorAndNeverRunsTheCommand(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

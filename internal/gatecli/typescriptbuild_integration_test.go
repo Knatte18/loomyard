@@ -39,6 +39,7 @@ func typescriptPresetBuild(t *testing.T) string {
 	return ""
 }
 
+//lym:watch internal/langtable/* internal/gatecli/rig_test.go
 func TestTypeScriptPresetBuildTypeChecksWhatTheRootConfigReaches(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

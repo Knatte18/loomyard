@@ -56,6 +56,8 @@ func emptyWheel(t *testing.T, name, version string) string {
 	return packed.String()
 }
 
+//lym:watch internal/gatecli/farmlacks.go internal/gatecli/farmattempt.go internal/langtable/*
+//lym:watch internal/gatecli/dotnetfixture_integration_test.go internal/gatecli/restoreerror.go
 func TestFarmLacksNamesWhatARealOfflineInstallMisses(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

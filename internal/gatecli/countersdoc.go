@@ -86,7 +86,8 @@
 // The record carries each failed test with its first line as `failures`, and `launches` for a `go-json` run.
 // A `go-json` run also keeps `slowest_tests`: the slowest top-level tests of each package it ran whole and passed.
 // Packages with a test skipped for a missing program or host capability are left out.
-// A guard step and a run that skips watched tests keep none;
+// So are those the run skipped a watched test of, and all of them when a narrowed run skipped one.
+// A guard step keeps none;
 // nor does a run whose words after `--` filter the tests or change their cost.
 // The skip of held `//lym:only` tests does not stop the record.
 //
@@ -95,6 +96,8 @@
 // and a .NET project by its project file when one command tests that project alone.
 // `missing_peaks` says why a package has none, or why the whole run has none:
 // other runners do not tell which of their processes run which package.
+// A peak of a package a landing skipped a watched test of is marked `partial`.
+// The report leaves such a value out, and the split of a later run, described below, still reads it.
 // The report shows the newest value beside each package's cost.
 // A record of a guard step, or of a call whose words pick tests or change their cost, carries `peaks_partial`,
 // and the report leaves its values out.

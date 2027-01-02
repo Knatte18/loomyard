@@ -113,6 +113,9 @@ func (r *pythonTierRuns) run(_ context.Context, out io.Writer, request testReque
 	return r.exit
 }
 
+//lym:watch internal/gatecli/redfirst*.go internal/testreach/*.go internal/pythonimpact/*.go internal/langtable/*
+//lym:watch internal/gatecli/junit*.go internal/gatecli/counter*.go internal/gatecli/nocode.go internal/gatecli/rig_test.go
+//lym:watch internal/importimpact/*.go internal/impactset/testsupport.go
 func TestGateRedFirst_PytestKeepsANewHelperThatServesTestsAlone(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

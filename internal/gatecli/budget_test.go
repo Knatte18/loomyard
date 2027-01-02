@@ -178,7 +178,9 @@ func TestBudgetJudgment(t *testing.T) {
 		// seeds are the measurements the cost baseline record holds before the run.
 		seeds []costSeed
 		// toolSkips are the tier run's skips for a missing program.
-		toolSkips        []toolSkip
+		toolSkips []toolSkip
+		// watchSkipIn is the package the tier run skipped a watched test of, empty for a run that skipped none.
+		watchSkipIn      string
 		wantPackageCosts []gateslot.PackageCost
 		wantCostFindings []gateslot.CostOverrun
 		wantCostNotices  []gateslot.CostOverrun
@@ -360,6 +362,10 @@ func TestBudgetJudgment(t *testing.T) {
 			name: "an exempt package within the default in a finalize call over the whole tree can drop its exemption", gate: gateslot.FinalizeGateKey,
 			first:       []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
 			wantNotices: []gateslot.BudgetNotice{{Package: exempt, Kind: gateslot.BudgetNoticeDroppable, Seconds: 0.5, Host: "neve", BudgetSec: 600, Exempt: true}},
+		},
+		{
+			name: "a finalize call that skipped a watched test of an exempt package notices no droppable exemption of it", gate: gateslot.FinalizeGateKey, watchSkipIn: exempt,
+			first: []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
 		},
 		{
 			name: "a narrowed finalize call notices no droppable exemption", gate: gateslot.FinalizeGateKey, diff: true,
@@ -545,6 +551,18 @@ func TestBudgetJudgment(t *testing.T) {
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
 			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 30}, CPUSeconds: map[string]float64{"neve": 4, "septim": 6}},
 		},
+		{
+			name: "a finalize run that skipped a watched test moves no baseline of its package",
+			gate: gateslot.FinalizeGateKey, first: costed(pkgA, 20, 3), seeds: seedsA, watchSkipIn: pkgA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
+			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 30}, CPUSeconds: map[string]float64{"neve": 4, "septim": 6}},
+		},
+		{
+			name: "a finalize run that skipped a watched test of another package moves the baseline of this one",
+			gate: gateslot.FinalizeGateKey, first: costed(pkgA, 20, 3), seeds: seedsA, watchSkipIn: pkgB,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
+			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 20}, CPUSeconds: map[string]float64{"neve": 3, "septim": 6}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -579,6 +597,10 @@ func TestBudgetJudgment(t *testing.T) {
 			}
 			if tt.testsTouched {
 				e.touchedTests = touched
+			}
+			run := run
+			if tt.watchSkipIn != "" {
+				run.skip, run.skipPackages = []string{"TestWatched"}, []string{tt.watchSkipIn}
 			}
 			var rerunTargets []string
 			rerunner := func(narrowed tierRun) (tierResult, string) {

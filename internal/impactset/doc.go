@@ -84,7 +84,7 @@
 // A pattern holding a `/` matches a worktree-relative path, and any other matches a path's base name.
 // Targets.Unwatched names, per package inside the set, the watched tests the diff leaves alone.
 // Guards leaves those tests out.
-// A whole run still runs them.
+// A whole run has no such set, so its caller reads FindWatchedTests and UnwatchedTests when it is to skip them.
 //
 // A top-level test marked `//lym:only <key>...` runs only at the gate keys the marker names.
 // FindOnlyTests and ModuleOnlyTests find such tests with their tier and keys; the caller decides what a key runs.

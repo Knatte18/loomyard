@@ -613,9 +613,10 @@ func TestPlanTierRuns(t *testing.T) {
 			wantStderr: "gate test: tier0 skips TestA, TestB, since no changed file matches their //lym:watch patterns",
 		},
 		{
-			name:  "a whole share with skip names gets no -skip",
-			scope: scope{form: scopeComputed, whole: true, skip: []string{"TestA"}},
-			want:  []string{"tier0 computed dir=. ./..."},
+			name:       "a whole share with skip names gets -skip too",
+			scope:      scope{form: scopeAll, whole: true, skip: []string{"TestA"}},
+			want:       []string{"tier0 all dir=. ./... args=-skip ^(TestA)$ skip=TestA"},
+			wantStderr: "gate test: tier0 skips TestA, since no changed file matches their //lym:watch patterns",
 		},
 		{
 			name:       "a held test joins a narrowed share's watch skip, and the recorded args keep the watch skip alone",

@@ -217,6 +217,8 @@ type fallbackCase struct {
 	junit bool
 	// expected holds the tests an earlier passing run of the tier on the farm skipped.
 	expected []gateslot.SkippedTest
+	// skip names the watched tests the run itself skips.
+	skip []string
 	// expectedAge is how much more than a minute ago that earlier run was recorded.
 	expectedAge time.Duration
 	// besideFarm says the first local attempt starts while the farm attempt runs, which ends only after that start.
@@ -386,6 +388,11 @@ func fallbackCases() []fallbackCase {
 			wantLine: "runs on this machine, beside the farm run, the tests the farm machine", wantLocal: 1, wantRecords: []string{"passed"},
 			wantLocalRuns: []invocationArgs{selectsNeedsUV}, wantCounts: tierCounts{discovered: 2, passed: 2},
 			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "an expected test the run itself skips starts nothing here", takesArgs: true, expected: needsUVSkipped, skip: []string{"TestNeedsUV"},
+			farm: &endedLease{output: strings.Join(passedIn("0.5"), "\n") + "\n"}, piece: failsUVHere, wantPlacements: []wantPlacement{farmed},
+			wantRecords: []string{"passed"}, wantCounts: tierCounts{discovered: 1, passed: 1},
 		},
 		{
 			name: "a skipped subtest no earlier run skipped runs alone here after the farm run", takesArgs: true, expected: needsUVSkipped, besideFarm: true,
@@ -951,6 +958,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		number:      6,
 		tier:        gateslot.Tier{Command: command, AllTargets: "./pkg", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, SharedBuild: tt.build != nil},
 		invocations: []invocation{{targets: []string{"./pkg"}}},
+		skip:        tt.skip,
 	}
 	if tt.junit {
 		run.tier.Counter, run.tier.Results = counterJUnit, resultsJUnit

@@ -144,7 +144,8 @@ func (e *execution) besideFarm(run tierRun, machine string) *besideRun {
 func (e *execution) runExpectedSkips(run tierRun, machine string, expected []toolSkip) (tierResult, bool) {
 	modules := runModules(run, e.request.root)
 	expected = slices.DeleteFunc(expected, func(skip toolSkip) bool {
-		return !runsPackage(run, e.request.root, modules, skip.pkg)
+		top, _, _ := strings.Cut(skip.test, "/")
+		return slices.Contains(run.skip, top) || !runsPackage(run, e.request.root, modules, skip.pkg)
 	})
 	narrowed, ok := skippedTestsRun(run, e.request.root, expected)
 	if !ok {

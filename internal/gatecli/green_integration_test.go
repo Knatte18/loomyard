@@ -123,6 +123,8 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 		// ranOnAncestor marks the ancestor's entry as passed by a run on its tree.
 		// When unset, an earlier carry wrote the entry.
 		ranOnAncestor bool
+		// args are the run's args, and ancestorArgs those the ancestor's entry ran with.
+		args, ancestorArgs []string
 		// changed is the file the newest commit after the ancestor adds.
 		// Rows that change the same file stand together.
 		// A source file comes last, since no later row can be inert.
@@ -135,6 +137,10 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 		{name: "Finalize_CarriesEveryInvocationOfAWholeRunOverTwoProjects", tier: twoProjects,
 			invocations:   []invocation{{dir: ".", targets: []string{"A.csproj"}}, {dir: ".", targets: []string{"B.csproj"}}},
 			exactTreeOnly: true, ranOnAncestor: true, changed: "notes.md", wantCarried: true},
+		{name: "AWatchSkip_CarriesAnEntryThatRanEveryTest", tier: tier, invocations: noTargets, args: watchSkipArgs([]string{"TestA"}), changed: "notes.md", wantCarried: true},
+		{name: "AWatchSkip_RunsOverAnEntryThatSkippedAnotherTest", tier: tier, invocations: noTargets,
+			args: watchSkipArgs([]string{"TestA"}), ancestorArgs: watchSkipArgs([]string{"TestA", "TestB"}), changed: "notes.md"},
+		{name: "NoSkip_RunsOverAnEntryThatSkippedATest", tier: tier, invocations: noTargets, ancestorArgs: watchSkipArgs([]string{"TestA"}), changed: "notes.md"},
 		{name: "Finalize_RunsOverASourceFile", tier: tier, invocations: noTargets, exactTreeOnly: true, ranOnAncestor: true, changed: "main.go"},
 	}
 	root := t.TempDir()
@@ -156,10 +162,10 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 				}
 				committed = tt.changed
 			}
-			entry := greenEntry{Fingerprint: gateslot.TierFingerprint(tt.tier, gateslot.BuildStep{}, cfg.InertPaths), Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
+			entry := greenEntry{Fingerprint: gateslot.TierFingerprint(tt.tier, gateslot.BuildStep{}, cfg.InertPaths), Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Args: tt.ancestorArgs, Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
 			green := &greenRun{root: root, tree: tree, commit: commit, record: greenRecord{Entries: []greenEntry{entry}}, cfg: cfg, exactTreeOnly: tt.exactTreeOnly}
 
-			plan := green.subtract(context.Background(), tierRun{number: 1, tier: tt.tier, invocations: tt.invocations}, nil)
+			plan := green.subtract(context.Background(), tierRun{number: 1, tier: tt.tier, invocations: tt.invocations, args: tt.args}, nil)
 			if carried := len(plan.invocations) == 0; carried != tt.wantCarried {
 				t.Errorf("subtract() carried the tier = %t; want %t (plan %+v)", carried, tt.wantCarried, plan)
 			}

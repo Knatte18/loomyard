@@ -24,6 +24,7 @@ import (
 // journalReadUnderLoad bounds the test's read of the kernel journal.
 const journalReadUnderLoad = time.Minute
 
+//lym:watch internal/proc/*.go
 func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -108,6 +109,7 @@ func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *te
 	}
 }
 
+//lym:watch internal/proc/*.go
 func TestCapProcessMemory_AnEndedProcessIsACapError(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

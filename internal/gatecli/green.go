@@ -47,7 +47,7 @@ const hubGreenTreesKept = 50
 
 // greenWholeCommitsKept is how many of a tier fingerprint's newest whole-green commits a write keeps.
 // The current tree's entries are kept in addition.
-// Only whole entries with empty args count, as only they can serve as a diff base.
+// Only the whole entries a call on a later tree may stand on count.
 const greenWholeCommitsKept = 20
 
 // greenCommandBudget bounds the targets a carried-over remainder renders into one command, in bytes.
@@ -92,6 +92,12 @@ func (e greenEntry) reusedRuns() []string {
 		return []string{""}
 	}
 	return e.Runs
+}
+
+// servesLaterTrees reports whether a call on a later tree may stand on e.
+// Such an entry is whole, and its run had no args beside a skip of watched tests.
+func (e greenEntry) servesLaterTrees() bool {
+	return e.Whole && (len(e.Args) == 0 || isWatchSkip(e.Args))
 }
 
 // packagesOf returns the sorted union of the packages the entries passed.
@@ -140,7 +146,8 @@ func readGreen(path string) greenRecord {
 // recordGreen adds entry, stamped now, to the green record at path under the record's lock.
 // A same-key whole entry replaces the key's entries and a same-key package entry joins the key's packages and runs;
 // a package entry run on the tree is kept beside a same-key whole entry that no run on the tree passed.
-// A write drops the entries of other trees, except the whole entries with empty args of the newest commits.
+// A write drops the entries of other trees, except the whole entries of the newest commits.
+// Of those it keeps the ones with empty args or the watch skip alone.
 // Each fingerprint keeps at most greenWholeCommitsKept of those commits.
 // A malformed file is replaced by a record holding entry alone.
 func recordGreen(path string, entry greenEntry, now time.Time) error {
@@ -236,7 +243,7 @@ func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 	perFingerprint := map[string]int{}
 	for _, held := range newest {
 		key := wholeCommit{held.Fingerprint, held.Commit}
-		if !held.Whole || len(held.Args) > 0 || kept[key] || perFingerprint[held.Fingerprint] >= greenWholeCommitsKept {
+		if !held.servesLaterTrees() || kept[key] || perFingerprint[held.Fingerprint] >= greenWholeCommitsKept {
 			continue
 		}
 		kept[key] = true
@@ -244,7 +251,7 @@ func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 	}
 	pruned := entries[:0]
 	for _, held := range entries {
-		if held.Tree == entry.Tree || (held.Whole && len(held.Args) == 0 && kept[wholeCommit{held.Fingerprint, held.Commit}]) {
+		if held.Tree == entry.Tree || (held.servesLaterTrees() && kept[wholeCommit{held.Fingerprint, held.Commit}]) {
 			pruned = append(pruned, held)
 		}
 	}
@@ -273,20 +280,20 @@ func (r greenRecord) covered(fingerprint, tree, moduleDir string, args, heldTest
 	return nil, parts
 }
 
-// newestWholeAncestor returns the newest whole-green entry for the tier of fingerprint in moduleDir.
+// newestWholeAncestor returns the newest whole-green entry for the tier of fingerprint in moduleDir, under args.
 // Its commit must be an ancestor of HEAD; the boolean reports whether there is one.
 // isAncestor reports whether its first commit is an ancestor of its second, which may be "HEAD".
 // Newest is by history: a commit that another accepted commit descends from loses to it.
 // Only commits unrelated by history compare by write time.
-// Only an entry that ran with empty args counts:
+// args are empty or the watch skip alone, and only an entry that ran with empty args or those same args counts:
 // a whole pass under `-- -run X` covers less than the tier, and a package entry covers only part of it.
 // Nor does an entry that held back a test heldTests does not hold back, which the request runs.
 // With ranOnTreeOnly, only an entry that a run passed on its tree counts.
-func (r greenRecord) newestWholeAncestor(fingerprint, moduleDir string, heldTests []string, ranOnTreeOnly bool, isAncestor func(commit, of string) bool) (greenEntry, bool) {
+func (r greenRecord) newestWholeAncestor(fingerprint, moduleDir string, args, heldTests []string, ranOnTreeOnly bool, isAncestor func(commit, of string) bool) (greenEntry, bool) {
 	var newest greenEntry
 	found := false
 	for _, held := range r.Entries {
-		if !held.Whole || held.Fingerprint != fingerprint || held.ModuleDir != moduleDir || len(held.Args) > 0 || !heldWithin(held.Held, heldTests) {
+		if !held.Whole || held.Fingerprint != fingerprint || held.ModuleDir != moduleDir || !argsMatch(held.Args, args) || !heldWithin(held.Held, heldTests) {
 			continue
 		}
 		if ranOnTreeOnly && !held.RanOnTree {
@@ -324,7 +331,7 @@ func isGuardRunFilter(args []string) bool {
 	return len(args) == 2 && args[0] == "-run" && strings.HasPrefix(args[1], "^(") && strings.HasSuffix(args[1], ")$")
 }
 
-// isWatchSkip reports whether args are exactly the -skip filter a narrowed tier gets over its unwatched tests.
+// isWatchSkip reports whether args are exactly the -skip filter a tier gets over its unwatched tests.
 // A pass with empty args ran those tests too, so it covers such a run.
 func isWatchSkip(args []string) bool {
 	return len(args) == 2 && args[0] == "-skip" && strings.HasPrefix(args[1], "^(") && strings.HasSuffix(args[1], ")$")
@@ -421,7 +428,7 @@ func (g *greenRun) wholeBase(tier gateslot.Tier, heldTests []string, isAncestor 
 	covering := greenRecord{Entries: slices.DeleteFunc(slices.Clone(g.record.Entries), func(held greenEntry) bool {
 		return slices.ContainsFunc(nested, func(key string) bool { return !wholeAt(held.Commit, key) })
 	})}
-	return covering.newestWholeAncestor(fingerprint, moduleKey(g.root, tier.Dir), heldTests, false, isAncestor)
+	return covering.newestWholeAncestor(fingerprint, moduleKey(g.root, tier.Dir), nil, heldTests, false, isAncestor)
 }
 
 // fingerprint returns the fingerprint a pass of tier is recorded and looked up under.
@@ -623,18 +630,20 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 // carriesOverInert returns the ancestor's entry that carries the invocation inv of run over an inert-only diff.
 // The boolean reports whether there is one.
 // An entry that carries inv carries every invocation of run in inv's module.
-// The record must hold a whole entry under the same fingerprint, empty args and module key from an ancestor.
+// The record must hold a whole entry under the same fingerprint and module key from an ancestor.
+// That entry ran with empty args, or with the same watch skip as run.
 // That ancestor's diff to the working tree must be inert.
 // Only a tier's own run qualifies whose invocations in the module together run every target of a whole run there:
-// not the guard or vet step, not a run with args, not a partial invocation.
+// not the guard or vet step, not a run with args beside the watch skip, not a partial invocation.
 // A hub with no gate.inert_paths carries nothing this way.
 // A call of Finalize's gate key never takes an entry a carry wrote.
 // It takes only an ancestor's entry that a run passed on the ancestor's tree.
 // So the gate that lands a change stands on a run whose tree differs from its own by inert files alone.
 func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
 	_, covered := g.allTargetsOf(run.tier, key)
+	args := run.greenArgs()
 	if !gatecore.CarriesOverInert(gatecore.InertCarryFacts{
-		InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(run.greenArgs()) > 0,
+		InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(args) > 0 && !isWatchSkip(args),
 		GuardStep: run.guardStep, VetStep: run.vetStep, Partial: inv.partial,
 		HoldsTargets: gateslot.HoldsTargets(run.tier.Command), InTierModule: covered,
 		RanAllTargets: g.ranAllTargets(run.tier, run.invocations, key),
@@ -645,7 +654,7 @@ func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invoca
 		held, err := gitrepo.New(g.root).IsAncestor(commit, of)
 		return err == nil && held
 	}
-	base, found := g.record.newestWholeAncestor(fingerprint, key, run.held, g.exactTreeOnly, isAncestor)
+	base, found := g.record.newestWholeAncestor(fingerprint, key, args, run.held, g.exactTreeOnly, isAncestor)
 	if !found || !allInertSince(ctx, g.cfg, g.root, base.Commit) {
 		return greenEntry{}, false
 	}
@@ -661,7 +670,7 @@ func (g *greenRun) recordInertCarried(run tierRun, plan greenPlan, now time.Time
 	fingerprint := g.fingerprint(run.tier)
 	for _, carried := range plan.inertCarried {
 		g.sameTests = append(g.sameTests, carried.tree)
-		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: carried.key, Held: run.held, Whole: true, Runs: carried.runs}
+		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: carried.key, Args: run.greenArgs(), Held: run.held, Whole: true, Runs: carried.runs}
 		if err := recordGreen(g.path, entry, now); err != nil {
 			logger.Warn("gate test: could not write the green record", "tier", tierName(run.number), "cause", err)
 		}

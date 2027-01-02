@@ -72,7 +72,7 @@ func OpenGreen(facts OpenFacts) GreenOpening {
 type InertCarryFacts struct {
 	// InertConfigured is set when the hub sets gate.inert_paths.
 	InertConfigured bool
-	// HasArgs is set when the run carries args that the green record keys on.
+	// HasArgs is set when the run carries args that the green record keys on, other than a skip of watched tests alone.
 	HasArgs bool
 	// GuardStep is set for the guard step of a tier.
 	GuardStep bool

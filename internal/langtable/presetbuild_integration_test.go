@@ -42,6 +42,7 @@ func typescriptInstallStep(t *testing.T) string {
 	return ""
 }
 
+//lym:watch internal/langtable/*
 func TestTypeScriptPresetInstallsAgainOnlyWhenAManifestChanged(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

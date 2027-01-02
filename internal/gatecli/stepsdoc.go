@@ -159,7 +159,10 @@
 // and skips none without one.
 // A listed tier's run gets `-skip '^(<names>)$'` after the words from `--`, and the guard step leaves such a test out.
 // A call whose words after `--` carry a filter flag, and a tier whose command holds no `{args}`, get no skip.
-// A whole scope and explicit targets skip nothing.
+// A call of the `finalize` key skips such a test in the tiers it runs whole too, over the diff from that merge base.
+// For a landing batch that is the diff of the whole batch.
+// It skips none without a base, or when a Go module's packages cannot be listed.
+// Every other whole scope and explicit targets skip nothing.
 // `-skip` matches by name in every package of the run.
 // So the run skips no name that a test it has to run shares in another package, and the watched test then runs too.
 //

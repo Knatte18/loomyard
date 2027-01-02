@@ -191,7 +191,8 @@ type RunRecord struct {
 	PackageCosts []PackageCost `json:"package_costs,omitempty"`
 	// SlowestTests lists, sorted by package, the slowest top-level tests of each package the run ran whole and passed.
 	// A package with a test skipped for a missing program or host capability is left out.
-	// It is empty for a guard step and for a run that skips watched tests.
+	// So is one the run skipped a `//lym:watch` test of.
+	// It is empty for a guard step and for a narrowed run that skips such a test.
 	// So is it for a run whose words after `--` filter the tests or change their cost.
 	// A run that skips held `//lym:only` tests keeps it.
 	// It is absent from a record written before the field existed.
@@ -257,6 +258,8 @@ type PackagePeak struct {
 	Package string `json:"package"`
 	// PeakMB is in MB, rounded up.
 	PeakMB int64 `json:"peak_mb"`
+	// Partial is set when the run skipped a `//lym:watch` test of the package, so the whole package may hold more.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // MissingPeaks is why packages of a tier run have no peak.

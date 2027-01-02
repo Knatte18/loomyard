@@ -63,7 +63,9 @@
 // Else an invocation of a Go tier writes the packages it ran.
 // A diff base needs a whole entry at one commit for the tier's module and for every nested one.
 // Each write keeps the current tree's entries and each fingerprint's 20 newest whole-green commits;
-// only a whole entry with empty args outlives its tree and can serve as a base.
+// only a whole entry with empty args or the watch skip alone outlives its tree.
+// One with empty args can serve as a diff base.
+// Over inert history it carries any watch skip, and one with a watch skip carries that same skip alone.
 // The record only saves time, so a failure around it is logged and decides nothing: every tier runs.
 //
 // Bound: a carried tier trusts a pass over the same tree, tier declaration and args on any worktree of the hub,

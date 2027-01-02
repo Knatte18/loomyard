@@ -190,7 +190,7 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 // A scope that names its guard tiers takes no seam test.
 // A watched guard test is one that a `//lym:watch` marker covers.
 // When a narrower scope read its changes, it drops each watched guard test those changes leave alone.
-// A whole scope keeps them all.
+// A whole scope keeps them all, bar those sc.unwatched names, which no scope keeps.
 // ctx bounds the listing of the module's packages.
 func scanGuards(ctx context.Context, sc scope, root string) (scope, error) {
 	moduleDir := resolveRunDir(root, sc.guardDir)
@@ -219,6 +219,10 @@ func scanGuards(ctx context.Context, sc scope, root string) (scope, error) {
 		return scope{}, errors.New(guardScanRefusal(moduleDir, err))
 	}
 	dropUnconcernedWatched(leftOut, watched, changed, sc.changesRead && !sc.whole)
+	for dir, tests := range leftOut {
+		names := sc.unwatched[path.Join(moduleKey(root, sc.guardDir), dir)]
+		leftOut[dir] = slices.DeleteFunc(tests, func(test gatecore.GuardTest) bool { return slices.Contains(names, test.Name) })
+	}
 	sc.guards = gatecore.GuardsByTier(leftOut)
 	return sc, nil
 }

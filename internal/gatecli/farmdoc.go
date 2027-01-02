@@ -218,6 +218,7 @@
 // A skipped test with neither on this machine fails the run, so none passes unrun.
 // Tests the farm is expected to skip run here alongside the farm attempt:
 // those the farm machine skipped in its newest passing run of their package within the last day.
+// A test the run itself skips is not among them.
 // An upkeep call with no `--host` runs neither: its pass stands on the farm, with the skips named.
 // A test that both machines ran fails the tier if it failed on either.
 // A line names each test moved this way.

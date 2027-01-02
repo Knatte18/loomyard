@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+//lym:watch internal/sourceformat/*.go internal/langtable/*
 func TestFormat_LeavesRustFilesAsCargoFmtDoes(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

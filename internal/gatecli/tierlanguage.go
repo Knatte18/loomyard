@@ -260,7 +260,7 @@ func languageClosingLines(cfg gateslot.Config, request testRequest, planned, rea
 // withoutGoExtras returns share as a tier whose row takes no Go extras runs it.
 // It names no watched test and no nested Go module.
 func withoutGoExtras(share scope) scope {
-	share.skip, share.nested = nil, nil
+	share.skip, share.skipPackages, share.nested = nil, nil, nil
 	return share
 }
 

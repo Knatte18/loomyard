@@ -30,6 +30,9 @@ func folderCall(t *testing.T, scoper, root string) *execution {
 }
 
 // Not parallel: the Python subtest changes the process's environment, which only a test with no parallel parent may.
+//
+//lym:watch internal/gatecli/farmlanguage.go internal/gatecli/farmroute.go internal/langtable/*
+//lym:watch lymnet/farmcaller/*.go lymnet/farmlang/*.go
 func TestAFarmRunIsJudgedByTheToolchainItsFolderPins(t *testing.T) {
 	tiergate.Require(t, 1)
 

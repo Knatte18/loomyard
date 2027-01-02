@@ -25,6 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+//lym:watch internal/proc/*.go internal/gaterun/*.go internal/gatecli/tiercommands.go internal/gatecli/tierrun.go
+//lym:watch internal/gatecli/tierfinish.go internal/gatecli/tierresult.go
 func TestRunTierMemoryCapThatCannotBeSetRefusesWithItsWayForward(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -50,6 +52,8 @@ func TestRunTierMemoryCapThatCannotBeSetRefusesWithItsWayForward(t *testing.T) {
 	}
 }
 
+//lym:watch internal/proc/*.go internal/gaterun/*.go internal/gatecli/tiercommands.go internal/gatecli/tierrun.go
+//lym:watch internal/gatecli/build.go internal/gatecli/farmrun_integration_linux_test.go
 func TestUncappedTierAndBuildShellsRunInALowCPUWeightScopeThatKeepsTheSessionsCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -99,6 +103,9 @@ func TestUncappedTierAndBuildShellsRunInALowCPUWeightScopeThatKeepsTheSessionsCa
 	}
 }
 
+//lym:watch internal/proc/*.go internal/gaterun/*.go internal/gatecli/tiercommands.go internal/gatecli/tierrun.go
+//lym:watch internal/gatecli/build.go internal/gatecli/tierfinish.go internal/gatecli/tierresult.go
+//lym:watch internal/gatecli/farmrun_integration_linux_test.go internal/reedengine/config.go
 func TestAKillAtTheCarriedSessionCapFailsTheShellAndIsReported(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -145,6 +152,8 @@ func TestAKillAtTheCarriedSessionCapFailsTheShellAndIsReported(t *testing.T) {
 	}
 }
 
+//lym:watch internal/proc/*.go internal/gaterun/*.go internal/gatecli/tiercommands.go internal/gatecli/tierrun.go
+//lym:watch internal/gatecli/build.go internal/gatecli/farmrun_integration_linux_test.go
 func TestAShellWhoseScopeCannotStartIsRefusedOnlyUnderACarriedCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -235,6 +244,8 @@ func cgroupFileLines(t *testing.T, path string) []string {
 	return lines
 }
 
+//lym:watch internal/proc/*.go internal/gaterun/*.go internal/gatecli/tiercommands.go internal/gatecli/tierrun.go
+//lym:watch internal/gatecli/tierfinish.go internal/gatecli/tierresult.go
 func TestRunTierMemoryCapKillsARunawayCommandAndNamesTheCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

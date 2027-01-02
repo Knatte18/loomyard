@@ -90,6 +90,8 @@ type tierRun struct {
 	noCode bool
 	// skip names the `//lym:watch` and held tests whose `-skip` filter args carries, so their absence leaves no tier empty.
 	skip []string
+	// skipPackages are the import paths of the packages that hold the watched tests of skip; nil leaves them untold.
+	skipPackages []string
 	// held names the `//lym:only` tests of skip that the call's key holds back, sorted; empty when none is skipped so.
 	// A green entry of the run records them apart from its args.
 	held []string
@@ -169,7 +171,7 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // It leaves out a tier the listed tiers already ran whole.
 // It leaves out a tier Go's extras do not act on too, naming its guard tests on request.stderr.
 // A marked scope is refused there, since it would run none of the tests marked for such a tier.
-// A narrowed tier whose share names watched tests to skip gets `-skip '^(<names>)$'` after the call's own words.
+// A tier whose share names watched tests to skip gets `-skip '^(<names>)$'` after the call's own words.
 // The skip also names every test request.held holds, under every scope form.
 // It gets none when those words carry a filter flag or the command holds no {args}.
 // A tier Go's extras do not act on gets none either.
@@ -305,14 +307,11 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		if tier.SharedBuild {
 			run.build = cfg.BuildOf(tier)
 		}
-		var watched []string
-		if !share.whole {
-			watched = share.skip
-		}
+		watched := share.skip
 		// A caller's own filter decides what runs, so neither skip goes into it.
 		if names := unionSorted(watched, held); len(names) > 0 && len(invocations) > 0 && strings.Contains(tier.Command, "{args}") && !slices.ContainsFunc(request.args, isFilterFlag) {
 			run.args = append(slices.Clone(request.args), watchSkipArgs(names)...)
-			run.skip = names
+			run.skip, run.skipPackages = names, share.skipPackages
 			if len(watched) > 0 {
 				printLine(request.stderr, fmt.Sprintf("gate test: %s skips %s, since no changed file matches their //lym:watch patterns", tierName(number), strings.Join(watched, ", ")))
 			}

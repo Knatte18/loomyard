@@ -39,6 +39,7 @@
 // A test file is one the test-file patterns of the hub's language table name,
 // and a fixture file is one under a fixture directory the table names for Go packages.
 // A `finalize` call over the whole tree notices an exempt package measured within the default, whose exemption can go.
+// It gives no such notice for a package it skipped a watched test of.
 // Bound: one budget re-run per tier run.
 // The budget is an upper bound in wall seconds on every machine, for a test that hangs;
 // the cost ratchet below holds a package to what it cost.
@@ -145,7 +146,7 @@
 // A package with a test skipped for what the host lacks is left out.
 // A package whose tests always skip so on a host gets no baseline from it,
 // and a raise of it drops a baseline that no landing on that host sets again.
-// A run that skipped watched tests keeps nothing.
+// So is one a whole run skipped a watched test of, and a narrowed run that skipped one keeps nothing.
 // `lym gate baseline raise <package>... --reason <why>` lets a change past its baseline land:
 // it records the rise for the worktree's task.
 // It refuses a folder's path unless the baseline record holds it or it is the import path of a package with Go files.

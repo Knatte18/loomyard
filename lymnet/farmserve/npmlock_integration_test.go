@@ -129,6 +129,9 @@ func makeReadOnly(t *testing.T, dir string) {
 	}))
 }
 
+//lym:watch lymnet/farmserve/language*.go lymnet/farmserve/node.go lymnet/farmserve/dependencies*.go
+//lym:watch lymnet/farmserve/unpack.go lymnet/farmserve/runner.go lymnet/farmserve/rig_test.go
+//lym:watch lymnet/farmlang/*.go lymnet/testkit/netkit/*.go
 func TestNPMLockInstallsOfflineFromTheRunsOwnCache(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()

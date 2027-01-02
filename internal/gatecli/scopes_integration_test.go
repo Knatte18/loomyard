@@ -37,6 +37,9 @@ import (
 // scopesGuardInvocation is the guard step's call over the one guard test of the seed module.
 var scopesGuardInvocation = []string{"./guardpkg", "-run", "^(TestGuard)$"}
 
+// scopesLandingArgs is a landing's whole call over a change that leaves the watched test of the seed module alone.
+var scopesLandingArgs = []string{"./...", "-skip", "^(TestWatched)$"}
+
 // scopesCircleTestsArgs is the dotnet call over the test class that names the seed project's Circle.
 var scopesCircleTestsArgs = []string{"cs/Lib.Tests/Lib.Tests.csproj", "--filter", "FullyQualifiedName~Lib.Tests.CircleTests"}
 
@@ -294,7 +297,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 	f.step(t, "a --gate call skips a //lym:only test its marker does not name and says so, and a marked key runs only its marked tests, each under its file's tier and slots", func(t *testing.T) {
 		f.writeHeldTests(t)
 		finalize := f.gate(t, f.pair, nil, "--gate", "finalize")
-		f.wantArgs(t, finalize, []string{"./...", "-skip", "^(TestHeld)$"})
+		f.wantArgs(t, finalize, []string{"./...", "-skip", "^(TestHeld|TestWatched)$"})
 		if want := `tier0 skips TestHeld, since their //lym:only markers do not name --gate "finalize"`; !strings.Contains(finalize.stdout.String(), want) {
 			t.Errorf("stdout = %q; want the held line %q", finalize.stdout.String(), want)
 		}
@@ -317,10 +320,33 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			"nested/n_test.go": "package nested\n\nimport \"testing\"\n\nfunc TestHeldTierOne(t *testing.T) {}\n",
 		})
 		shared := f.gate(t, f.pair, nil, "--gate", "finalize")
-		f.wantArgs(t, shared, []string{"./..."}, []string{"./..."})
+		f.wantArgs(t, shared, scopesLandingArgs, scopesLandingArgs)
 		if want := `--gate "finalize" holds back no test named TestHeld or TestHeldTierOne`; !strings.Contains(shared.stdout.String(), want) {
 			t.Errorf("stdout = %q; want the line %q for a name another package's test shares", shared.stdout.String(), want)
 		}
+	})
+
+	f.step(t, "a landing skips a //lym:watch test its change leaves alone, carries that pass over inert commits, and runs the test once a watched file changes", func(t *testing.T) {
+		f.writeInert(t, "go", func(cfg map[string]any) {
+			whole := map[string]any{"tiers": []int{0}, "scope": "all"}
+			cfg["gates"] = map[string]any{"finalize": whole, "adopt": whole}
+		})
+		f.commitChange(t, "other/other.go", "package other\n\nvar Changed = true\n")
+		landing := f.real(t, "--gate", "finalize")
+		f.wantArgs(t, landing, scopesLandingArgs)
+		if want := "tier0 skips TestWatched, since no changed file matches their //lym:watch patterns"; !strings.Contains(landing.stdout.String(), want) {
+			t.Errorf("stdout = %q; want the line %q", landing.stdout.String(), want)
+		}
+		// Only a pass that ran on its own tree carries a landing, so the second commit stands on the first call's entry too.
+		for _, note := range []string{"one inert commit\n", "another inert commit\n"} {
+			f.commitChange(t, "docs/note.md", note)
+			f.wantCarried(t, f.real(t, "--gate", "finalize"))
+		}
+		f.wantArgs(t, f.real(t, "--gate", "adopt"), []string{"./..."})
+
+		f.removeGreen(t)
+		f.edit(t, "watched/w_linux.go", "package watched\n")
+		f.wantArgs(t, f.real(t, "--gate", "finalize"), []string{"./..."})
 	})
 
 	f.step(t, "--card with an unknown id, or in a worktree with no plan, is refused before any slot", func(t *testing.T) {
@@ -633,12 +659,12 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
 		})
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
-		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."}, scopesCircleTestsArgs)
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), scopesLandingArgs, scopesCircleTestsArgs)
 
 		// The pass above is on this tree, so the next call needs a record of its own to run.
 		f.removeGreen(t)
 		based := f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", f.mergeBase)
-		f.wantArgs(t, based, []string{"./..."}, scopesCircleTestsArgs)
+		f.wantArgs(t, based, scopesLandingArgs, scopesCircleTestsArgs)
 
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { }\n")
 		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
@@ -652,11 +678,13 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			tier1["diff_only"] = true
 			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
 		})
-		f.commitOnPrime(t, "guardpkg/g1_test.go", "//go:build tier1\n\npackage guardpkg\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardOne(t *testing.T) {}\n", "seed a tier1 guard test")
+		// The guard step leaves out TestWatchedGuard, since no change below touches a file it watches.
+		f.commitOnPrime(t, "guardpkg/g1_test.go", "//go:build tier1\n\npackage guardpkg\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardOne(t *testing.T) {}\n\n"+
+			"//lym:guard\n//lym:watch *_linux.go\nfunc TestWatchedGuard(t *testing.T) {}\n", "seed two tier1 guard tests")
 		tier1Guard := []string{"./guardpkg", "-run", "^(TestGuardOne)$"}
 		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
 		g := f.gate(t, f.pair, nil, "--gate", "finalize")
-		f.wantArgs(t, g, []string{"./..."}, []string{"./lib", "./user"}, tier1Guard)
+		f.wantArgs(t, g, []string{"./...", "-skip", "^(TestWatched|TestWatchedGuard)$"}, []string{"./lib", "./user"}, tier1Guard)
 		f.wantDerivation(t, g, f.mergeBase, "tier1")
 		if run, _ := runRecordOf(t, g.stdout.String(), 1); run.ScopeForm != "base" {
 			t.Errorf("tier1 run record scope form = %q; want base", run.ScopeForm)
