@@ -142,6 +142,7 @@ func (l *treeListing) glyphs() (quarry.GlyphsAnswer, error) {
 // siblingMembers returns the members declared beside g's member, each spelled as a glyph's member half, sorted.
 // They are the members of g's owner, or the unit's members with no owner when g has none.
 // A C# owner stands for the types of its name at every arity.
+// A C# or Rust member of g's name that g's owner declares for an interface or a trait is listed too.
 // A Go external test unit's members may also sit in its package's directory, so that directory is listed too.
 // tree lists the worktree of repo.
 func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]string, error) {
@@ -165,10 +166,21 @@ func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]stri
 			symbols = append(symbols, answer.Symbols...)
 		}
 	}
+	var declared []quarry.Symbol
+	types := make(map[string]bool)
+	for _, s := range symbols {
+		if s.Glyph.Lang != g.Lang || s.Glyph.Unit != g.Unit || s.Glyph.Name == "" {
+			continue
+		}
+		declared = append(declared, s)
+		if s.Kind == quarry.KindType {
+			types[s.ID] = true
+		}
+	}
 	sameOwner := codeOf(g.Lang).sameOwner
 	var names []string
-	for _, s := range symbols {
-		if s.Glyph.Lang != g.Lang || s.Glyph.Unit != g.Unit || !sameOwner(g.Owner, s.Glyph.Owner) || s.Glyph.Name == "" {
+	for _, s := range declared {
+		if !sameOwner(g.Owner, s.Glyph.Owner) && !implementsMissing(g, s.Glyph, types) {
 			continue
 		}
 		_, member, _ := strings.Cut(s.ID, "#")
@@ -176,6 +188,19 @@ func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]stri
 	}
 	slices.Sort(names)
 	return slices.Compact(names), nil
+}
+
+// implementsMissing reports whether declared is the member missing names, declared for an interface or a trait.
+// Both are members of one unit, and types holds the ids of its types, which tell a nested type from an interface.
+func implementsMissing(missing, declared glyph.Glyph, types map[string]bool) bool {
+	code := codeOf(missing.Lang)
+	depth := len(missing.Owner)
+	if !code.ownersNameInterfaces || depth == 0 || len(declared.Owner) <= depth || !code.sameOwner(missing.Owner, declared.Owner[:depth]) {
+		return false
+	}
+	bare := func(name string) string { return strings.TrimSuffix(name, typeParameters(name)) }
+	next := glyph.Glyph{Lang: declared.Lang, Unit: declared.Unit, Owner: declared.Owner[:depth], Name: declared.Owner[depth]}
+	return bare(missing.Name) == bare(declared.Name) && !types[next.String()]
 }
 
 // Resolve opens a quarry.Repo rooted at worktreeRoot and resolves every entry of targets,

@@ -70,13 +70,13 @@ func TestGlyphChain_PlanGate(t *testing.T) {
 				})
 			}
 
-			if row.rename != nil {
+			if row.rename != "" {
 				t.Run("rename", func(t *testing.T) {
 					t.Parallel()
-					dir, plan := writeLanguagePlan(t, "go", []string{renameCard(row.glyph, row.rename.draft)}, renameMechanic)
+					dir, plan := writeLanguagePlan(t, "go", []string{renameCard(row.glyph, row.rename)}, renameMechanic)
 					assertPlanGate(t, plan, copyGlyphChainFixture(t), nil)
-					if got := readCardFile(t, dir, 1, "card1"); !strings.Contains(got, row.rename.canonical) {
-						t.Errorf("card 1 lacks the canonical handle %q: %s", row.rename.canonical, got)
+					if got := readCardFile(t, dir, 1, "card1"); !strings.Contains(got, "`"+row.rename+"`") {
+						t.Errorf("card 1 lacks the canonical handle %q: %s", row.rename, got)
 					}
 				})
 			}
@@ -165,6 +165,12 @@ func TestGlyphChain_CSharp(t *testing.T) {
 	formerlySpelled := map[string]string{"shop/Box.cs": "namespace Shop;\n\npublic class Box\n{\n    public void Take(Single<int> value) { }\n" +
 		"    static Box IAdd<Box>.operator +(Box a, Box b) => a;\n    public void operator -=(int x) { }\n" +
 		"    void IAdd<Box>.operator +=(Box other) { }\n}\n"}
+	orderService := map[string]string{
+		"shop/IPriced.cs": "namespace Shop;\n\npublic interface IPriced\n{\n    int Price { get; }\n}\n",
+		"shop/OrderService.cs": "namespace Shop;\n\npublic class OrderService\n{\n    public void PlaceOrder(int count) { }\n\n" +
+			"    public class Line : IPriced\n    {\n        int IPriced.Price { get { return 0; } }\n    }\n}\n",
+	}
+	orderTypePair := [2]string{"Shop#OrderService", "plan:Shop#PurchaseService"}
 	tests := []struct {
 		name string
 		// language is the plan's language, csharp when empty.
@@ -464,6 +470,82 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			planFindings: notARenameKeys,
 			dispatch:     notARenameKeys,
 			details:      []string{"shapes#Func", "give the new side a new name"},
+		},
+		{
+			name:         "a go Rename that changes the unit and the name is refused",
+			language:     "go",
+			cards:        []string{renameCard("shapes#Func", "plan:dirname#Moved")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"plan:shapes#Moved", "delete the old symbol and create the new one"},
+		},
+		{
+			name:     "a go Rename of a type and its method puts the method under the new type name",
+			language: "go",
+			cards: []string{renamesCard(
+				[2]string{"shapes#Struct", "plan:shapes#Record"},
+				[2]string{"shapes#Struct.PointerMethod", "plan:shapes#Record.Bump"},
+			)},
+			sections:  []plankit.Section{renameMechanic},
+			canonical: "`plan:shapes#Record.Bump`",
+		},
+		{
+			name:      "a Rename of a type and its method puts the method under the new type name",
+			cards:     []string{renamesCard(orderTypePair, [2]string{"Shop#OrderService.PlaceOrder(int)", "plan:Shop#PurchaseService.PlacePurchase"})},
+			sections:  []plankit.Section{renameMechanic},
+			files:     orderService,
+			canonical: "`plan:Shop#PurchaseService.PlacePurchase(int)`",
+		},
+		{
+			name: "a method renames under the new name of a type a built card renames",
+			cards: []string{
+				renamesCard(orderTypePair),
+				renameCard("Shop#OrderService.PlaceOrder(int)", "plan:Shop#PurchaseService.PlacePurchase(int)"),
+			},
+			sections:  []plankit.Section{renameMechanic},
+			files:     orderService,
+			completed: 1,
+		},
+		{
+			name: "a method keeps the old type name when only a later card renames the type",
+			cards: []string{
+				renameCard("Shop#OrderService.PlaceOrder(int)", "plan:Shop#OrderService.PlacePurchase(int)"),
+				renamesCard(orderTypePair),
+			},
+			sections:  []plankit.Section{renameMechanic},
+			files:     orderService,
+			canonical: "`plan:Shop#OrderService.PlacePurchase(int)`",
+		},
+		{
+			name:         "a method left under the old name of a type its own card renames is refused",
+			cards:        []string{renamesCard(orderTypePair, [2]string{"Shop#OrderService.PlaceOrder(int)", "plan:Shop#OrderService.PlacePurchase(int)"})},
+			sections:     []plankit.Section{renameMechanic},
+			files:        orderService,
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"plan:Shop#PurchaseService.PlacePurchase(int)"},
+		},
+		{
+			name: "a member of a nested type and an explicit member follow the types and the interface the card renames",
+			cards: []string{renamesCard(
+				[2]string{"Shop#OrderService.Line.IPriced.Price", "plan:Shop#PurchaseService.Entry.ICosted.Cost"},
+				orderTypePair,
+				[2]string{"Shop#OrderService.Line", "plan:Shop#PurchaseService.Entry"},
+				[2]string{"Shop#IPriced", "plan:Shop#ICosted"},
+			)},
+			sections:  []plankit.Section{renameMechanic},
+			files:     orderService,
+			canonical: "`plan:Shop#PurchaseService.Entry.ICosted.Cost`",
+		},
+		{
+			name:         "a Rename to an owner no pair renames is refused",
+			cards:        []string{renameCard("Shop#OrderService.PlaceOrder(int)", "plan:Shop#Till.PlacePurchase(int)")},
+			sections:     []plankit.Section{renameMechanic},
+			files:        orderService,
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"plan:Shop#OrderService.PlacePurchase(int)", "add a pair that renames the owner"},
 		},
 		{
 			name:  "an Edit of a member that two projects declare names their files as the way forward",

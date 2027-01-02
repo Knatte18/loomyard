@@ -1,5 +1,5 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
-// naming owners, renaming, re-signing, carried Rename handles, rejected Create handle bodies and interface methods.
+// naming owners, renaming, re-signing, rejected Create handle bodies and interface methods.
 // It holds unit containment, unread declarations, owner matching, comments and the check of a moved declaration too,
 // and the rules for ambiguous candidates, multipart answers, the owners of members and former spellings.
 
@@ -13,7 +13,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
@@ -28,9 +27,9 @@ type alphabetCode struct {
 	// renameDeclaration derives the declaration of a Rename pair's new side newHandle on card.
 	// sym is the declaration of the pair's old side oldRef.
 	renameDeclaration func(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool)
-	// carriedHandles takes an old side rewritten as old says.
-	// It returns the substitutions that keep the new-side handles of its Rename pairs on cards in step with it.
-	carriedHandles func(cards []planparser.Card, old glyphRewrite) map[string]string
+	// foreignOwnersFrom returns where in sym's owner chain the types that another unit may declare begin.
+	// It is nil when a member's own unit declares all its owners.
+	foreignOwnersFrom func(sym quarry.Symbol) int
 	// interfaceMethod reports whether s is an interface method, whose own spec no head can re-sign.
 	interfaceMethod func(s quarry.Symbol) bool
 	// resignAccepted reports whether res, quarry's name for a re-sign head, names the member target re-signs.
@@ -62,6 +61,11 @@ type alphabetCode struct {
 	// renamesParts reports whether the parts of a multipart answer are one symbol,
 	// so a Rename pair's declaration can be derived from its first part.
 	renamesParts bool
+	// ownersNameInterfaces reports whether a member's owner chain also names the interface or trait it is declared for.
+	ownersNameInterfaces bool
+	// typesHoldMembers reports whether a type's own text holds its members, so a changed member changes the type's body.
+	// It stays unset where a type also holds parts that have no glyph and are easily changed alone, such as struct fields.
+	typesHoldMembers bool
 	// memberOwners is the rule for which owners give a member a glyph.
 	// It is nil when a member has a glyph whatever its owner is.
 	memberOwners *memberOwnerRule
@@ -78,7 +82,6 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:         "Go",
 		declarationOwner:    noDeclarationOwner,
 		renameDeclaration:   goRenameDeclaration,
-		carriedHandles:      noCarriedHandles,
 		interfaceMethod:     goInterfaceMethod,
 		resignAccepted:      resignNamesTarget,
 		resignWay:           goResignWay,
@@ -94,7 +97,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:        "C#",
 		declarationOwner:   csharpOwner,
 		renameDeclaration:  csharpRenameDeclaration,
-		carriedHandles:     carriedHandleSubs,
+		foreignOwnersFrom:  csharpForeignOwners,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     csharpResignAccepted,
 		resignWay:          csharpResignWay,
@@ -105,14 +108,16 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		formerSpellings:    csharpFormerSpellings,
 		classifyCandidates: csharpBranches.classify,
 		renamesParts:       true,
-		checkMove:          noMoveCheck,
+		typesHoldMembers:   true,
+		checkMove:          csharpCheckMove,
 		skipComments:       skipSpaceAndComments,
+
+		ownersNameInterfaces: true,
 	},
 	glyph.Python: {
 		displayName:        "Python",
 		declarationOwner:   dottedOwner,
 		renameDeclaration:  headRenameDeclaration,
-		carriedHandles:     noCarriedHandles,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          pythonResignWay,
@@ -122,6 +127,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		sameOwner:          slices.Equal[[]string],
 		classifyCandidates: pythonBranches.classify,
 		renamesParts:       true,
+		typesHoldMembers:   true,
 		checkMove:          pythonCheckMove,
 		skipComments:       skipPythonSpaceAndComments,
 	},
@@ -129,7 +135,6 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:        "TypeScript",
 		declarationOwner:   dottedOwner,
 		renameDeclaration:  typeScriptRenameDeclaration,
-		carriedHandles:     noCarriedHandles,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          typeScriptResignWay,
@@ -139,6 +144,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		sameOwner:          slices.Equal[[]string],
 		classifyCandidates: unconstrainedCandidates,
 		renamesParts:       true,
+		typesHoldMembers:   true,
 		memberOwners:       typeScriptMemberOwners,
 		checkMove:          typeScriptCheckMove,
 		skipComments:       skipSpaceAndComments,
@@ -147,7 +153,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:        "Rust",
 		declarationOwner:   dottedOwner,
 		renameDeclaration:  rustRenameDeclaration,
-		carriedHandles:     noCarriedHandles,
+		foreignOwnersFrom:  rustForeignOwners,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          rustResignWay,
@@ -158,6 +164,8 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		classifyCandidates: rustCfgCandidates,
 		checkMove:          noMoveCheck,
 		skipComments:       skipRustSpaceAndComments,
+
+		ownersNameInterfaces: true,
 	},
 }
 
@@ -188,11 +196,6 @@ func goInterfaceMethod(s quarry.Symbol) bool {
 	// The method's own name may open with "func",
 	// so the keyword is told apart by the receiver's parenthesis after it.
 	return s.Kind == quarry.KindMethod && !strings.HasPrefix(s.Signature, "func (") && !strings.HasPrefix(s.Signature, "func(")
-}
-
-// noCarriedHandles returns no substitution: the alphabet's rewritten old side leaves a Rename's new side as it is.
-func noCarriedHandles([]planparser.Card, glyphRewrite) map[string]string {
-	return nil
 }
 
 // noInterfaceMethod reports false: the alphabet's methods all carry a declaration a head can re-sign.

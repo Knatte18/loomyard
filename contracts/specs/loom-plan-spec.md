@@ -311,6 +311,9 @@ Once bound, the bullet collapses to the plain `` - `<glyph>` `` form.
 
 A symbol `Rename` pair's `New` side is a handle whose declaration is derived from the resolved `Old` side,
 so it needs no head.
+It keeps the `Old` side's unit and owner (`rename-not-a-rename`).
+A member whose owner is renamed on the same card stands under the owner's new name:
+`shop#Cart` -> `plan:shop#Basket` beside `shop#Cart.Add` -> `plan:shop#Basket.Put`.
 The `Old` side must resolve against the tree before any card runs.
 A plan therefore cannot rename a symbol it creates:
 give the `Create` target its final name (`rename-old-unresolved`).

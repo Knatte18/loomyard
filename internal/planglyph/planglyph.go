@@ -300,7 +300,7 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 		return nil, err
 	}
 
-	handleFindings, rewrote, err := CanonicalizeHandles(pending, worktreeRoot, results)
+	handleFindings, rewrote, err := CanonicalizeHandles(pending, worktreeRoot, results, cardsByID(plan, done).Cards...)
 	if err != nil {
 		// Do NOT wrap this in ErrQuarryUnavailable: it is a failure to parse or write the plan,
 		// such as a read-only _lym/plan or a card file deleted mid-run,

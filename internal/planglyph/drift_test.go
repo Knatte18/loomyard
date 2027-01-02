@@ -100,9 +100,18 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		detailContains []string
 		// unchangedCard, when set, is the card whose file must stay byte-identical.
 		unchangedCard int
+		// card1Holds is what card 1's file must hold afterwards.
+		card1Holds string
 		// noAmendment requires that no amendments file exists afterwards.
 		noAmendment bool
 	}{
+		{
+			name:       "the handle of a pending rename follows its old side to a renamed type",
+			files:      map[string]string{"sub/a.go": "package sub\n\ntype Gauge struct{}\n\nfunc (Gauge) Count() {}\n"},
+			cards:      []string{"**Rename:**\n- `sub#Counter.Count` -> `plan:sub#Counter.Tally`\n\n**Intent:** one\n\n## Rename mechanic\n"},
+			delta:      quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{From: quarry.Symbol{ID: "sub#Counter.Count"}, To: quarry.Symbol{ID: "sub#Gauge.Count"}}}},
+			card1Holds: "`sub#Gauge.Count` -> `plan:sub#Gauge.Tally`",
+		},
 		// Gate one must read the full plan's declared Rename pairs, not the pending view:
 		// recording a batch leaves its own card out of the pending view,
 		// so that card's declared rename would be repaired as exact-tier drift,
@@ -277,6 +286,9 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 				if got := readCardFile(t, dir, tc.unchangedCard, fmt.Sprintf("card%d", tc.unchangedCard)); got != before {
 					t.Errorf("card %d was rewritten:\nbefore: %q\nafter:  %q", tc.unchangedCard, before, got)
 				}
+			}
+			if got := readCardFile(t, dir, 1, "card1"); !strings.Contains(got, tc.card1Holds) {
+				t.Errorf("card 1 = %q; want it to hold %q", got, tc.card1Holds)
 			}
 			if _, statErr := os.Stat(filepath.Join(dir, planparser.AmendmentsFileName)); tc.noAmendment && !os.IsNotExist(statErr) {
 				t.Errorf("amendments file exists (stat err = %v); want none — no repair happened", statErr)

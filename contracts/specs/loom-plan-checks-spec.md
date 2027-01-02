@@ -125,6 +125,7 @@ and leaves the refs of the other languages alone.
   on an earlier card its finding names the creating card.
   A missing member of a unit that exists says no card creates it and lists the members declared beside it.
   For a member of a C# type, those are the members of the types of that name at every arity.
+  A C# or Rust member of the same name that the type declares for an interface or a trait is listed too.
   A member declared once per mutually exclusive build-constraint set or branch resolves as one member:
   Go files no build environment selects together, clauses of one Python `if` or `try` that exclude each other,
   branches of one C# `#if`, or Rust items that each carry a `cfg` attribute.
@@ -189,9 +190,11 @@ and leaves the refs of the other languages alone.
   One the snapshot plan creates with no declaration head, as a glyph `Create` target or a `Rename` `New` side, stays unresolved:
   a card renames it only after that dependency merges.
 - `rename-not-a-rename` *(planglyph)* — a symbol pair that changes something other than the name:
-  its `New` side stands for the `Old` symbol itself, as when only the unit differs,
+  its `New` side stands for the `Old` symbol itself, or in another unit or under another owner,
   or, in C#, has other type parameters, its owner's included, or writes another parameter list.
-  Way forward: change the name alone, or delete the old symbol and create the new one.
+  An owner is no other one when a pair of the plan renames the old owner to it.
+  When that pair is on the same card, a `New` side still under the old owner is refused too.
+  Way forward: change the name alone, add a pair that renames the owner, or delete the old symbol and create the new one.
 - `rename-mechanic-missing` — a `Rename` group, but no `## Rename mechanic` section.
 - `rename-leaves-test` — for Go code, a pair renames `unit#Name` or the method `unit#T.M` and leaves its test:
   a card lists a test named after it under `Edit` in the same unit, and no pair renames that test.

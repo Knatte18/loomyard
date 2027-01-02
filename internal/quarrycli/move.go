@@ -53,7 +53,8 @@ lym quarry resolve reports. A glyph for a grouped member, a name of a multi-name
 declaration, a parameter in a type's header or a declaration whose lines hold
 other code is refused: use path:start-end. So is
 a Python declaration that does not fit the destination at its indentation, or
-that is all its block holds.
+that is all its block holds, and an enum member with no comma after it, or going
+after one that has none.
 
 destination is a repository-relative path, where the block goes after the last
 line and which is created when missing, or path:line, where the block goes before

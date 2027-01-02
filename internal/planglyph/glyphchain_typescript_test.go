@@ -149,22 +149,32 @@ func TestGlyphChain_TypeScript(t *testing.T) {
 			},
 			{
 				name:      "a method renames to the canonical handle in its class and passes its done-check once renamed",
-				cards:     []string{renameCard(cartFile+"#Cart.add", "plan:"+cartFile+"#put")},
+				cards:     []string{renameCard(cartFile+"#Cart.add", "plan:"+cartFile+"#Cart.put")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:" + cartFile + "#Cart.put",
 				build:     []codeEdit{replaceText(cartFile, "add(item: string): void {", "put(item: string): void {")},
 			},
 			{
 				name:      "a method whose name ends in $ renames",
-				cards:     []string{renameCard(cartFile+"#Cart.items$", "plan:"+cartFile+"#entries$")},
+				cards:     []string{renameCard(cartFile+"#Cart.items$", "plan:"+cartFile+"#Cart.entries$")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:" + cartFile + "#Cart.entries$",
 			},
 			{
 				name:      "a decorated method whose decorator holds its name renames the method",
-				cards:     []string{renameCard(cartFile+"#Cart.clear", "plan:"+cartFile+"#empty")},
+				cards:     []string{renameCard(cartFile+"#Cart.clear", "plan:"+cartFile+"#Cart.empty")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:" + cartFile + "#Cart.empty",
+			},
+			{
+				name:      "a class and its method rename together and pass their done-checks once renamed",
+				cards:     []string{renamesCard([2]string{cartFile + "#Cart", "plan:" + cartFile + "#Basket"}, [2]string{cartFile + "#Cart.add", "plan:" + cartFile + "#Basket.put"})},
+				sections:  []plankit.Section{renameMechanic},
+				canonical: "plan:" + cartFile + "#Basket.put",
+				build: []codeEdit{
+					replaceText(cartFile, "export class Cart {", "export class Basket {"),
+					replaceText(cartFile, "add(item: string): void {", "put(item: string): void {"),
+				},
 			},
 			{
 				name:       "a file function still declared is delete-not-done",

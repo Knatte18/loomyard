@@ -98,16 +98,26 @@ func TestGlyphChain_Rust(t *testing.T) {
 			},
 			{
 				name:      "a method renames to the canonical handle on its type and passes its done-check once renamed",
-				cards:     []string{renameCard(rustCartFile+"#Cart.add", "plan:"+rustCartFile+"#put")},
+				cards:     []string{renameCard(rustCartFile+"#Cart.add", "plan:"+rustCartFile+"#Cart.put")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:" + rustCartFile + "#Cart.put",
 				build:     []codeEdit{replaceText(rustCartFile, "pub fn add(&mut self, item: &str) {", "pub fn put(&mut self, item: &str) {")},
 			},
 			{
 				name:      "a method whose attribute holds its name renames the method",
-				cards:     []string{renameCard(rustCartFile+"#Cart.clear", "plan:"+rustCartFile+"#empty")},
+				cards:     []string{renameCard(rustCartFile+"#Cart.clear", "plan:"+rustCartFile+"#Cart.empty")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:" + rustCartFile + "#Cart.empty",
+			},
+			{
+				name: "a method in another file than its type renames under the type's new name",
+				cards: []string{renamesCard(
+					[2]string{rustCartFile + "#Cart", "plan:" + rustCartFile + "#Basket"},
+					[2]string{"src/shop/extra.rs#Cart.drain", "plan:src/shop/extra.rs#Basket.empty_out"},
+				)},
+				sections:  []plankit.Section{renameMechanic},
+				files:     map[string]string{"src/shop/extra.rs": "use super::cart::Cart;\n\nimpl Cart {\n    pub fn drain(&mut self) {}\n}\n"},
+				canonical: "plan:src/shop/extra.rs#Basket.empty_out",
 			},
 			{
 				name:      "a macro renames to the canonical handle and passes its done-check once renamed",
