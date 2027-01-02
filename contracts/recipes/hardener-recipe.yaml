@@ -162,7 +162,8 @@ producers:
             with no such file, creating one is not required.
             Update the module's package doc in the same commit as the fix,
             and `PATTERN.md` too, where the repository has one, when invariants move.
-            An entry only `PATTERN.local.md` holds takes no commit, so give its new text in your report.
+            An entry only `PATTERN.local.md` holds takes no commit, so report its change:
+            the whole new rule line, or for its background the old text word for word and the new.
             Edit the repository's overview doc only where the fix makes it wrong:
             what a module does goes in its package doc and never in the overview.
         fix-scope: source
