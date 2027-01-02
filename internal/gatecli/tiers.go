@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
@@ -90,8 +91,8 @@ type tierRun struct {
 	noCode bool
 	// skip names the `//lym:watch` and held tests whose `-skip` filter args carries, so their absence leaves no tier empty.
 	skip []string
-	// skipPackages are the import paths of the packages that hold the watched tests of skip; nil leaves them untold.
-	skipPackages []string
+	// skipIn maps the import path of each package that holds watched tests of skip to those tests; nil leaves them untold.
+	skipIn map[string][]impactset.WatchedTest
 	// held names the `//lym:only` tests of skip that the call's key holds back, sorted; empty when none is skipped so.
 	// A green entry of the run records them apart from its args.
 	held []string
@@ -311,7 +312,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		// A caller's own filter decides what runs, so neither skip goes into it.
 		if names := unionSorted(watched, held); len(names) > 0 && len(invocations) > 0 && strings.Contains(tier.Command, "{args}") && !slices.ContainsFunc(request.args, isFilterFlag) {
 			run.args = append(slices.Clone(request.args), watchSkipArgs(names)...)
-			run.skip, run.skipPackages = names, share.skipPackages
+			run.skip, run.skipIn = names, share.skipIn
 			if len(watched) > 0 {
 				printLine(request.stderr, fmt.Sprintf("gate test: %s skips %s, since no changed file matches their //lym:watch patterns", tierName(number), strings.Join(watched, ", ")))
 			}

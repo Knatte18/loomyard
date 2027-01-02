@@ -25,6 +25,8 @@ type WatchedTest struct {
 	Name string
 	// File is the worktree-relative, slash-separated path of the test file declaring the test.
 	File string
+	// Tier is the tier of File, or 0 when the file names none.
+	Tier int
 	// Patterns are the marker's `path.Match` patterns, in comment order.
 	// A pattern holding a `/` matches a worktree-relative path, and any other matches a path's base name.
 	Patterns []string
@@ -40,6 +42,7 @@ func FindWatchedTests(worktree string, dirs []string) (map[string][]WatchedTest,
 
 // watchedTests returns the tests of the file marked `//lym:watch`, in file order.
 func (f testFile) watchedTests() ([]WatchedTest, error) {
+	tier := FileTier(f.syntax)
 	var tests []WatchedTest
 	err := f.eachMarkedTest(watchLine, func(test string, placed []placedMarker) error {
 		var patterns []string
@@ -50,7 +53,7 @@ func (f testFile) watchedTests() ([]WatchedTest, error) {
 			}
 			patterns = append(patterns, line.arguments...)
 		}
-		tests = append(tests, WatchedTest{Name: test, File: f.rel, Patterns: patterns})
+		tests = append(tests, WatchedTest{Name: test, File: f.rel, Tier: tier, Patterns: patterns})
 		return nil
 	})
 	return tests, err

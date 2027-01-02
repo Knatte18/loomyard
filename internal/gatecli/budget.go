@@ -52,7 +52,7 @@ type budgetPolicy struct {
 	// exempt maps each package with a budget of its own to that budget.
 	exempt map[string]int
 	// droppable is set for a finalize call over the whole tree, which notices an exempt package within the default.
-	// Such a call gives no notice for a package it skipped a watched test of.
+	// Such a call gives no notice for a package it skipped a watched test of that its tier would have run.
 	droppable bool
 }
 
@@ -305,7 +305,7 @@ func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetR
 // The result then fails on a finding, as a budget-only result when nothing else failed it.
 // Each finding's line joins its causes and log.
 // A guard run, which times only the tests it names, gives no notice that an exemption can go.
-// Nor does any run for a package it skipped a watched test of.
+// Nor does any run for a package it skipped a watched test of that its tier would have run.
 func (e *execution) checkTimes(run tierRun, result tierResult, first measurement, touched map[string]bool, rerun *measurement) tierResult {
 	policy := e.budget
 	policy.droppable = policy.droppable && !run.guardStep
