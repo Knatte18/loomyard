@@ -130,6 +130,7 @@ type BackgroundEditFacts struct {
 
 // BackgroundEditRefusal returns why the edit of f may not be declared, empty when it may.
 // The entry must be held and not committed, and the old text must stand exactly once in its background.
+// A new text that keeps the old one must not already read as made there.
 // Made in order with the declared edits, the edit must read as made at the end.
 // So must every declared edit that reads as made without it.
 func BackgroundEditRefusal(f BackgroundEditFacts) string {
@@ -156,6 +157,9 @@ func BackgroundEditRefusal(f BackgroundEditFacts) string {
 	default:
 		return fmt.Sprintf("the background of %s holds the old text %q more than once; "+wayCopy+", with enough of the text around it to name one place", f.ID, f.Edit.Old, slug)
 	}
+	if keepsOldAndReadsAsMade(f.Background, f.Edit) {
+		return fmt.Sprintf("the background of %s already holds the new text of the edit of %q, so the landing would count the edit as made and change nothing; way forward: take more of the text around the place into both the old and the new text, or leave the edit out when the background already reads as you want", f.ID, f.Edit.Old)
+	}
 
 	edits := slices.Clone(f.Declared)
 	if at := slices.IndexFunc(edits, func(e BackgroundTextEdit) bool { return e.Old == f.Edit.Old }); at >= 0 {
@@ -179,11 +183,12 @@ func BackgroundEditRefusal(f BackgroundEditFacts) string {
 }
 
 // unmadeBackgroundEdits makes edits in order on background and returns the old texts of those not left made once.
-// Such an edit did not find its old text exactly once, or the background does not read as holding it at the end.
+// Such an edit did not find its old text exactly once, kept its old text and already read as made at its turn,
+// or the background does not read as holding it at the end.
 func unmadeBackgroundEdits(background string, edits []BackgroundTextEdit) map[string]bool {
 	unmade := map[string]bool{}
 	for _, e := range edits {
-		if strings.Count(background, e.Old) != 1 {
+		if strings.Count(background, e.Old) != 1 || keepsOldAndReadsAsMade(background, e) {
 			unmade[e.Old] = true
 			continue
 		}
@@ -196,6 +201,12 @@ func unmadeBackgroundEdits(background string, edits []BackgroundTextEdit) map[st
 		}
 	}
 	return unmade
+}
+
+// keepsOldAndReadsAsMade reports whether the new text of e holds its old text,
+// and the trimmed background already holds that new text.
+func keepsOldAndReadsAsMade(background string, e BackgroundTextEdit) bool {
+	return strings.Contains(e.New, e.Old) && backgroundReadsAs(background, e)
 }
 
 // backgroundReadsAs reports whether the trimmed background holds the new text of e.

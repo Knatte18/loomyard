@@ -450,6 +450,7 @@
 // or `pattern_old` and `pattern_new` in place of the text when the action is `background`.
 // Such an edit, from a file or the flags, needs a local entry whose background in heddle holds the old text once.
 // It may not depend on the record's other edits of that entry, nor bring its own old text back.
+// A new text that keeps the old one may not already stand in that background.
 // `--by` and `--amends-plan` apply to every entry.
 // All entries land in one write and one commit, or none does.
 // Two entries may not share a title or a PATTERN entry.

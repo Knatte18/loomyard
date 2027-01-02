@@ -57,6 +57,7 @@ counts as made, so a repeated landing changes nothing.
 An entry may have several such bullets, each with its own old text, beside a `changes` bullet but never beside `removes`.
 An entry the task adds has no background to edit.
 Each old text stands in the background as it is before any of the edits, and no edit brings an old text back, its own included, unless that text's own new text keeps it.
+A new text that keeps its old text does not already stand in the background before the edit.
 
 An `adds` or `changes` bullet prescribes the overview line `` - `PATTERN-<id>` — <new entry text> ``.
 The discussion check refuses that line as a `pattern-change-over-cap` finding when its rule text is over the cap.
