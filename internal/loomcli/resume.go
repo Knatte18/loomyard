@@ -221,8 +221,9 @@ func (c *loomCLI) runLockHeld() (bool, error) {
 }
 
 // driverLockHeld reports whether a Go driver holds the run's driver lock, probing it without keeping it.
+// Another caller's passing probe of the lock reads as no driver.
 func (c *loomCLI) driverLockHeld() (bool, error) {
-	return lock.Held(shedrun.DriverLock(c.location, c.runID))
+	return lock.HeldPastProbe(shedrun.DriverLock(c.location, c.runID))
 }
 
 // tryHoldLockAt takes the lock at lockPath when no other holder has it, and returns the release of the taken lock.
