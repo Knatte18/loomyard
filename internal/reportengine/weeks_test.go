@@ -51,23 +51,23 @@ func weekCases() []computeCase {
 		check func(t *testing.T, report Report)
 	}{
 		{
-			name: "the wake mean covers the runs holding every wake source, and a run lacking one is counted lacking",
+			name: "the wake mean covers the runs holding the batten source, over every wake source each holds, and a run lacking a source is counted lacking",
 			setup: func(w *world) {
 				w.fullRun("a", "ta", 100, []shedengine.Status{awaitingAtWrite}, nil, mergeFiles(
 					parentRoundFiles(1, true, 0, "fallback", ""),
 					alignmentAttemptFiles(w.t, "a", "pr-gate", 1, "approve", "approve", "alpha")))
-				w.fullRun("b", "tb", 101, []shedengine.Status{awaitingAtWrite}, nil,
-					alignmentAttemptFiles(w.t, "b", "pr-gate", 1, "approve", "approve", "alpha"))
+				w.fullRun("b", "tb", 101, []shedengine.Status{awaitingAtWrite}, nil, nil)
+				w.fullRun("c", "tc", 102, nil, nil, parentRoundFiles(1, true, 0, "fallback", ""))
 			},
 			check: func(t *testing.T, report Report) {
 				week := weekOf(t, report, "2026-W02")
-				if week.Runs != 2 || week.WakeRuns != 1 || !reflect.DeepEqual(week.WakesPerRun, floatPtr(3)) {
-					t.Errorf("runs, wake runs, mean = %d, %d, %v; want 2, 1, 3", week.Runs, week.WakeRuns, week.WakesPerRun)
+				if week.Runs != 3 || week.WakeRuns != 2 || !reflect.DeepEqual(week.WakesPerRun, floatPtr(2)) {
+					t.Errorf("runs, wake runs, mean = %d, %d, %s; want 3, 2, 2.00", week.Runs, week.WakeRuns, cellFloat(week.WakesPerRun))
 				}
 				wantWakes := map[string]map[string]int{
 					SourceBatten:       {"awaiting at Plan-Write": 2},
-					SourceParentReview: {"fallback": 1},
-					SourceAlignment:    {"approve-superseding": 2},
+					SourceParentReview: {"fallback": 2},
+					SourceAlignment:    {"approve-superseding": 1},
 				}
 				if !reflect.DeepEqual(week.Wakes, wantWakes) {
 					t.Errorf("wakes = %v; want %v", week.Wakes, wantWakes)
@@ -75,8 +75,8 @@ func weekCases() []computeCase {
 				if week.Lacking[SourceParentReview] != 1 || report.Absent[SourceParentReview] != 1 {
 					t.Errorf("parent-review lacking = %d, absent = %d; want 1 and 1", week.Lacking[SourceParentReview], report.Absent[SourceParentReview])
 				}
-				if week.Lacking[SourceLandReadyTasks] != 2 || report.Absent[SourceLandReadyTasks] != 2 {
-					t.Errorf("land-ready-tasks lacking = %d, absent = %d; want 2 and 2", week.Lacking[SourceLandReadyTasks], report.Absent[SourceLandReadyTasks])
+				if week.Lacking[SourceLandReadyTasks] != 3 || report.Absent[SourceLandReadyTasks] != 3 {
+					t.Errorf("land-ready-tasks lacking = %d, absent = %d; want 3 and 3", week.Lacking[SourceLandReadyTasks], report.Absent[SourceLandReadyTasks])
 				}
 			},
 		},
@@ -345,15 +345,16 @@ func TestRenderMarkdown(t *testing.T) {
 	t.Parallel()
 	running, awaiting := shedengine.StateRunning, shedengine.StateAwaiting
 
+	awaitingAtWrite := battenStatusOf(awaiting, "", stateChange(running, awaiting, "Plan-Write", 2))
+
 	w := newWorld(t)
-	w.fullRun("a", "ta", 100,
-		[]shedengine.Status{battenStatusOf(awaiting, "", stateChange(running, awaiting, "Plan-Write", 2))}, nil,
+	w.fullRun("a", "ta", 100, []shedengine.Status{awaitingAtWrite}, nil,
 		mergeFiles(
 			parentRoundFiles(1, true, 0, "fallback", ""),
 			alignmentAttemptFiles(w.t, "a", "pr-gate", 1, "approve", "approve", "alpha"),
 			crashNote("loom-halt.md"),
 			reviewFiles("plan", "round-1-review.md", "round-2-review.md")))
-	w.fullRun("b", "tb", 200, nil, nil, reviewFiles("plan", "round-1-review.md", "round-2-review.md", "round-3-review.md", "round-4-review.md"))
+	w.fullRun("b", "tb", 200, []shedengine.Status{awaitingAtWrite}, nil, reviewFiles("plan", "round-1-review.md", "round-2-review.md", "round-3-review.md", "round-4-review.md"))
 	w.parentCommit("U1", 50, "first landing")
 	w.parentCommit("U1b", 200, "second landing")
 	w.parentCommit("U2", 210, "fix")
@@ -366,13 +367,17 @@ func TestRenderMarkdown(t *testing.T) {
 	}
 	markdown := RenderMarkdown(report)
 
-	for _, week := range report.Weeks {
-		wakes := sectionRows(markdown, HeadingWakes, week.Week)
-		wantWakes := []string{week.Week, fmt.Sprint(week.Runs), fmt.Sprintf("tapestry %d", week.Runs), fmt.Sprint(week.WakeRuns), cellFloat(week.WakesPerRun)}
-		if len(wakes) != 1 || !slices.Equal(wakes[0][:5], wantWakes) {
-			t.Errorf("%s wake rows = %v; want one starting %v", week.Week, wakes, wantWakes)
+	for _, want := range [][]string{
+		{"2026-W02", "1", "tapestry 1", "1", "3.00"},
+		{"2026-W03", "1", "tapestry 1", "1", "1.00"},
+	} {
+		wakes := sectionRows(markdown, HeadingWakes, want[0])
+		if len(wakes) != 1 || !slices.Equal(wakes[0][:5], want) {
+			t.Errorf("%s wake rows = %v; want one starting %v", want[0], wakes, want)
 		}
+	}
 
+	for _, week := range report.Weeks {
 		fresh := sectionRows(markdown, HeadingFreshFixes, week.Week)
 		wantFresh := []string{
 			week.Week, fmt.Sprint(week.Landings[LandingKindFix]), fmt.Sprint(week.Landings[LandingKindFeature]), fmt.Sprint(week.Landings[LandingKindOther]), fmt.Sprint(week.Landings[LandingKindUnmapped]),
