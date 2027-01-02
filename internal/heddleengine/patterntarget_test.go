@@ -227,6 +227,40 @@ func TestApplyPatternChanges(t *testing.T) {
 			foreign: "pattern-x",
 			wantErr: "lym heddle remove pattern-x",
 		},
+		{
+			name:    "BackgroundEditsKeepTheRule",
+			entries: []pattern.LocalEntry{{ID: "PATTERN-a", Topic: "Code", Rule: "Old.", Background: "- One.\n- Two."}},
+			changes: []PatternChange{
+				{ID: "PATTERN-a", OldBackground: "- One.\n", NewBackground: "- First \"one\".\n"},
+				{ID: "PATTERN-a", OldBackground: "- Two.", NewBackground: "- Two.\n- Three.\n"},
+			},
+			committed: true,
+			want:      []pattern.LocalEntry{{ID: "PATTERN-a", Topic: "Code", Rule: "Old.", Background: "- First \"one\".\n- Two.\n- Three."}},
+		},
+		{
+			name:    "BackgroundEditThatOnlyIndentsIsMade",
+			entries: []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- A.\n- B."}},
+			changes: []PatternChange{{ID: "PATTERN-a", OldBackground: "- B.", NewBackground: "  - B."}},
+			want:    []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- A.\n  - B."}},
+		},
+		{
+			name:    "BackgroundEditBesideALineThatAlreadyReadsSoIsMade",
+			entries: []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- B.\n- C.\n- B."}},
+			changes: []PatternChange{{ID: "PATTERN-a", OldBackground: "\n- B.", NewBackground: "\n\n- B."}},
+			want:    []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- B.\n- C.\n\n- B."}},
+		},
+		{
+			name:    "BackgroundEditOfATextNotHeldIsRefused",
+			entries: []pattern.LocalEntry{held},
+			changes: []PatternChange{{ID: "PATTERN-a", OldBackground: "Gone.", NewBackground: "New."}},
+			wantErr: "lym heddle get pattern-a",
+		},
+		{
+			name:    "BackgroundEditOfAnEntryNotHeldIsRefused",
+			entries: []pattern.LocalEntry{held},
+			changes: []PatternChange{{ID: "PATTERN-new", OldBackground: "Why", NewBackground: "New."}},
+			wantErr: "no PATTERN entry PATTERN-new",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

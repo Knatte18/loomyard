@@ -64,6 +64,9 @@ func TestValidate_PatternChanges(t *testing.T) {
 		{"StrayLine", patternChangesSection("some prose"), "not a bullet"},
 		{"IDOutsideCharset", patternChangesSection("- `PATTERN-Foo_bar` — removes"), "not a bullet"},
 		{"RepeatedID", patternChangesSection("- `PATTERN-a` — removes", "- `PATTERN-a` — adds: x"), "second bullet"},
+		{"BackgroundDescribingItsChange", patternChangesSection("- `PATTERN-a` — background: the bullet on locks goes"), "in double quotes"},
+		{"BackgroundOfARemovedEntry", patternChangesSection("- `PATTERN-a` — removes", "- `PATTERN-a` — background: \"x\" → \"y\""), "keep one of the two"},
+		{"RepeatedBackgroundPlace", patternChangesSection("- `PATTERN-a` — background: \"x\" → \"y\"", "- `PATTERN-a` — background: \"x\" → \"z\""), "one place"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -119,6 +122,7 @@ func TestValidate_PatternChangeOverCap(t *testing.T) {
 		{"AppendedAtCap", "- `PATTERN-a` — adds: " + textFor("x", 0) + appended, nil},
 		{"AtCapWithLongNameAndTail", "- `" + longID + "` — adds: " + textFor("x", 0) + tail, nil},
 		{"RemovesNeverMeasured", "- `PATTERN-" + strings.Repeat("a", patternEntryTextCap) + "` — removes", nil},
+		{"BackgroundNeverMeasured", "- `PATTERN-a` — background: \"" + textFor("x", 1) + "\" → \"- One.\\n- Two.\"" + appended, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -432,7 +436,7 @@ func TestCheckRecordSections(t *testing.T) {
 			record: allSectionsContent() + patternChangesSection("- `PATTERN-a` — renames: x"),
 			want: []Finding{{
 				Check:  checkPatternChangeMalformed,
-				Detail: fmt.Sprintf("line %d: `PATTERN-a` has unknown action \"renames\"; want adds, changes or removes", bulletLine),
+				Detail: fmt.Sprintf("line %d: `PATTERN-a` has unknown action \"renames\"; want adds, changes, background or removes", bulletLine),
 			}},
 		},
 	}
@@ -769,8 +773,8 @@ func TestCitations(t *testing.T) {
 		},
 		{
 			"PatternChangesBulletWithSuffixIsSkippedAndWithoutIsRead",
-			"## PATTERN changes\n\n- `PATTERN-a` — adds: rule `x`." + bulletSuffix + "\n- `PATTERN-b` — adds: rule `y`.\n\n## Notes\n\n- `PATTERN-c` — adds: rule `z`." + bulletSuffix + "\n",
-			[]Citation{{"PATTERN-b", 4, false}, {"y", 4, false}, {"PATTERN-c", 8, false}, {"z", 8, false}},
+			"## PATTERN changes\n\n- `PATTERN-a` — adds: rule `x`." + bulletSuffix + "\n- `PATTERN-b` — adds: rule `y`.\n- `PATTERN-d` — background: \"uses `gone`\" → \"uses `made`\"\n\n## Notes\n\n- `PATTERN-c` — adds: rule `z`." + bulletSuffix + "\n",
+			[]Citation{{"PATTERN-b", 4, false}, {"y", 4, false}, {"PATTERN-c", 9, false}, {"z", 9, false}},
 		},
 		{
 			"CarryOverBlockIsSkippedUnclosedRunsToTheEnd",

@@ -128,6 +128,7 @@ Put no design question to your parent before the proposal passes the spec's chec
   A part that changes a module the Sketch's labels missed carries that module's label too.
   `lym board labels` lists the board's module labels.
 - When a live entry of `PATTERN.md` or `PATTERN.local.md` absorbs a PATTERN change the Sketch declares, map the change with the part's `pattern_clusters`, so the part's record declares the live entry; a contract line that folds it in is not enough.
+  An entry whose background the Sketch edits is neither mapped nor mapped onto.
 - Weigh the next-best split too, since the proposal states its cost beside the chosen one.
 - Write each cost line so it says when a cell it rests on reads "too few runs", and never guess a figure for such a cell.
 - A package's size counts every line the part adds or writes anew there:

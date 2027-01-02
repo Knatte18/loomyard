@@ -110,26 +110,6 @@ var errPlanUnparsed = errors.New("the plan does not parse")
 // decisionWayNoRecord is the way forward when a Discussion-Write run has no decision record.
 const decisionWayNoRecord = `way forward: the record exists once Discussion-Write has written it; "lym loom status <slug>" shows whether the run has reached that row, and "lym loom start" begins or resumes the run`
 
-// decisionEntries returns the entries input carries, or the refusal text when they are not a well-formed set.
-// The entries in input.aheadAlign must already be checked, and are returned as they are.
-func decisionEntries(input decisionInput) ([]loomcore.DecisionEntry, string) {
-	if input.aheadAlign != nil {
-		return input.aheadAlign, ""
-	}
-	facts := loomcore.DecisionEntryFacts{
-		Flags: loomcore.DecisionEntry{
-			Title: input.title, Decision: input.decision, Rationale: input.rationale,
-			PatternEntry: input.patternEntry, PatternAction: input.patternAction, PatternText: input.patternText,
-		},
-		From:            input.from,
-		WithdrawsAction: discussionparser.PatternActionWithdraws,
-	}
-	if facts.ReadsFrom() {
-		facts.Data, facts.ReadErr = clihelp.ReadFileOrInput(input.from, input.stdin)
-	}
-	return loomcore.DecisionEntries(facts)
-}
-
 // decisionDeps holds every side effect of a decision call, injected so that tests can supply fakes.
 type decisionDeps struct {
 	// strandName is the calling session's full strand name, empty for a shell reed did not spawn.
@@ -172,6 +152,8 @@ type decisionDeps struct {
 	boardRecordStored func() (bool, error)
 	// append adds the decisions in one write, re-runs the discussion check, and restores the record on a finding or error.
 	append func(ds []discussionparser.AddedDecision) ([]discussionparser.Finding, error)
+	// backgroundEditRefusal returns why an edit of a PATTERN background among ds cannot be made, empty when all can.
+	backgroundEditRefusal func(ds []discussionparser.AddedDecision) (string, error)
 	// commit commits the discussion artifacts, the record included.
 	commit func() error
 	// now is the clock the entry's date comes from.
@@ -755,7 +737,8 @@ func (a *amendmentCall) afterFailedCommit(deps decisionDeps, added []discussionp
 // The bullet follows the record's PATTERN-change shape.
 // Only the run's parent, the operator's own shell, the run's own arbiter or its relay declares a change after Discussion.
 // The form rewrites only the record's bullet for the same entry ID, which its new bullet replaces.
-// Its `withdraws` action strikes that bullet instead.
+// Its `background` action declares an edit of the entry's background, and replaces only an edit of the same place.
+// Its `withdraws` action strikes the entry's bullets instead.
 // The call holds the run's decision lock from its first precondition through its commit and board copy.
 // It never routes the run or touches the support log or the plan.
 func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionInput) int {
@@ -894,13 +877,20 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 			d.WithdrawnPattern = id
 			withdrawn = append(withdrawn, id)
 		case id != "":
-			change := discussionparser.PatternChange{ID: id, Action: action, Text: strings.TrimSpace(entry.PatternText)}
+			change := enteredPatternChange(entry)
 			d.PatternChange = &change
 			patternBullets = append(patternBullets, change.Bullet())
 		}
 		added = append(added, d)
 		titles = append(titles, strings.TrimSpace(entry.Title))
 		headings = append(headings, addedDecisionHeading(d))
+	}
+	refusal, err = deps.backgroundEditRefusal(added)
+	if err != nil {
+		return refuse("read the PATTERN entry whose background changes: %s; %s", err, decisionWayRetry)
+	}
+	if refusal != "" {
+		return refuse("%s", refusal)
 	}
 	for i, d := range added {
 		if !noticeFits(deps, decisionNoticeLine(deps.recordPath, []discussionparser.AddedDecision{d}, true)) {
@@ -1018,16 +1008,6 @@ func dropsUnmatchedRefusal(deps decisionDeps, targets []string) (string, error) 
 		return fmt.Sprintf("--drops-create target %q is no Create target as a card of the run's plan spells it, so it would skip no done-check; the closest is %q on card %s; %s", target, closest.Ref, closest.Card, loomcore.DecisionWayDropsCreateShape), nil
 	}
 	return "", nil
-}
-
-// entriesChangePattern reports whether any entry carries the PATTERN-change form.
-func entriesChangePattern(entries []loomcore.DecisionEntry) bool {
-	for _, entry := range entries {
-		if strings.TrimSpace(entry.PatternEntry) != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // raddleFilingRefusal returns the refusal text for a raddle run whose filing bars a decision call.
@@ -1493,6 +1473,9 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 		entryLabels: entryLabels(target),
 		append: func(ds []discussionparser.AddedDecision) ([]discussionparser.Finding, error) {
 			return discussionparser.AppendDecisions(recordPath, supportLogPath, ds)
+		},
+		backgroundEditRefusal: func(ds []discussionparser.AddedDecision) (string, error) {
+			return backgroundEditRefusal(target, recordPath, ds)
 		},
 		commit: func() error { return commitRunRecord(target, record) },
 		now:    time.Now,

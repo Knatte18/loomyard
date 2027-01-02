@@ -1,5 +1,5 @@
 // decisioncmd.go builds the command tree of the `decision` loom group: each verb's help text, flags and entry call.
-// It also holds the types the flags are read into.
+// It also holds the types the flags are read into, and the read of a call's entries from them.
 
 package loomcli
 
@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/spf13/cobra"
 )
@@ -50,7 +51,7 @@ Example:
 		Use:         "add [<slug>]",
 		Short:       "append decisions to the decision record and commit them",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Can be used to record a call made after the Discussion, so that the run's agents and reviewers hold the work to it.
+		Long: `Can be used to record a call made after the Discussion, so that agents and reviewers hold the run to it.
 
 add appends an entry under an "Added after Discussion" heading, carrying the
 --by label and today's date, to the record's Decisions section, re-runs the
@@ -81,8 +82,9 @@ finding in with "lym loom circling continue --in-scope <id>".
 --amends-plan needs an approved plan.
 Then run "lym loom goto --to Plan-Burler-Review", then resume.
 
-The --pattern-* flags write a "## PATTERN changes" bullet;
---pattern-action withdraws strikes the declared one and takes no text.
+The --pattern-* flags write a "## PATTERN changes" bullet: --pattern-text is
+the whole new rule line, and action background edits the background alone.
+Action withdraws strikes the entry's bullets.
 
 Example:
   lym loom decision add <slug> --by parent --title "T" --decision "D" --rationale "R"`,
@@ -98,8 +100,10 @@ Example:
 	add.Flags().StringVar(&st.input.decision, "decision", "", "what was decided")
 	add.Flags().StringVar(&st.input.rationale, "rationale", "", "why it was decided")
 	add.Flags().StringVar(&st.input.patternEntry, "pattern-entry", "", "the PATTERN entry the decision adds, changes, removes or withdraws, as PATTERN-<id>")
-	add.Flags().StringVar(&st.input.patternAction, "pattern-action", "", "what the decision does to the entry: adds, changes, removes or withdraws")
-	add.Flags().StringVar(&st.input.patternText, "pattern-text", "", "the entry's new text, for adds or changes")
+	add.Flags().StringVar(&st.input.patternAction, "pattern-action", "", "what the decision does to the entry: adds, changes (its rule line), background (one place in a local entry's background), removes or withdraws")
+	add.Flags().StringVar(&st.input.patternText, "pattern-text", "", "the entry's whole new rule line, for adds or changes; it replaces the old line as it stands, so never describe a change in it")
+	add.Flags().StringVar(&st.input.patternOld, "pattern-old", "", "the text to replace in the entry's background, for background: word for word, and found there once")
+	add.Flags().StringVar(&st.input.patternNew, "pattern-new", "", "the text that takes the place of --pattern-old")
 	add.Flags().StringVar(&st.input.from, "from", "", `a JSON file of several decisions to record in one call, or "-" for stdin, in place of the per-entry flags`)
 	add.Flags().StringArrayVar(&st.input.dropsCreate, "drops-create", nil, "a Create target of a plan card the decision drops, as the card spells it; Weaver's done-check then skips it")
 	add.Flags().BoolVar(&st.input.amendsPlan, "amends-plan", false, "the decision amends the approved plan: also record it in the plan amendment record")
@@ -173,7 +177,7 @@ Example:
 }
 
 // decisionInput holds the flag values of one `decision add` call.
-// The three pattern fields are the optional PATTERN-change form and are all empty without it.
+// The pattern fields are the optional PATTERN-change form and are all empty without it.
 // from names the batch file whose entries replace the per-entry fields, and is empty for a one-entry call.
 // A from of "-" stands for stdin.
 // amendsPlan marks a decision that amends the approved plan.
@@ -183,6 +187,7 @@ Example:
 type decisionInput struct {
 	by, title, decision, rationale           string
 	patternEntry, patternAction, patternText string
+	patternOld, patternNew                   string
 	from                                     string
 	stdin                                    io.Reader
 	amendsPlan                               bool
@@ -196,4 +201,26 @@ type decisionInput struct {
 type replaceInput struct {
 	by, from, title, baseSHA256, why string
 	stdin                            io.Reader
+}
+
+// decisionEntries returns the entries input carries, or the refusal text when they are not a well-formed set.
+// The entries in input.aheadAlign must already be checked, and are returned as they are.
+func decisionEntries(input decisionInput) ([]loomcore.DecisionEntry, string) {
+	if input.aheadAlign != nil {
+		return input.aheadAlign, ""
+	}
+	facts := loomcore.DecisionEntryFacts{
+		Flags: loomcore.DecisionEntry{
+			Title: input.title, Decision: input.decision, Rationale: input.rationale,
+			PatternEntry: input.patternEntry, PatternAction: input.patternAction, PatternText: input.patternText,
+			PatternOld: input.patternOld, PatternNew: input.patternNew,
+		},
+		From:             input.from,
+		WithdrawsAction:  discussionparser.PatternActionWithdraws,
+		BackgroundAction: discussionparser.PatternActionBackground,
+	}
+	if facts.ReadsFrom() {
+		facts.Data, facts.ReadErr = clihelp.ReadFileOrInput(input.from, input.stdin)
+	}
+	return loomcore.DecisionEntries(facts)
 }

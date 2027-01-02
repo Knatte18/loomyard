@@ -33,10 +33,13 @@ const patternOrderStep = 10
 
 // PatternChange is one declared change of a PATTERN entry.
 // Rule is the entry's new rule text, unused when Remove drops the entry.
+// A change with OldBackground set only puts NewBackground in its place in the entry's background, and sets neither.
 type PatternChange struct {
-	ID     string
-	Rule   string
-	Remove bool
+	ID            string
+	Rule          string
+	Remove        bool
+	OldBackground string
+	NewBackground string
 }
 
 // patternSlug returns the slug of the store entry that holds the PATTERN entry id.
@@ -244,10 +247,10 @@ func (s *Store) ImportPatternEntries(entries []pattern.LocalEntry) error {
 
 // ApplyPatternChanges applies a task's declared PATTERN changes to the store's PATTERN entries.
 // It reports whether the store changed, so a repeated call reports false.
-// A changed entry keeps its topic and background.
+// An entry whose rule changes keeps its topic and background, and one whose background is edited keeps its rule.
 // An entry the store does not hold belongs to the committed form and is passed over.
 // The exception is a repository with no committed form, as committed says, whose store holds PATTERN entries:
-// there the entry is added after them.
+// there the entry is added after them, and an edit of its background is an error.
 // An entry aimed at no PATTERN target is no PATTERN entry.
 // A change for its slug is passed over where it removes, or where the store would pass any change over.
 func (s *Store) ApplyPatternChanges(changes []PatternChange, committed bool) (changed bool, err error) {
@@ -263,6 +266,13 @@ func (s *Store) ApplyPatternChanges(changes []PatternChange, committed bool) (ch
 		}
 		switch {
 		case !found && (change.Remove || !adds):
+			continue
+		case change.OldBackground != "":
+			edited, err := s.applyBackgroundEdit(change)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || edited
 			continue
 		case change.Remove:
 			if err := s.Remove(slug); err != nil {
@@ -293,6 +303,52 @@ func (s *Store) ApplyPatternChanges(changes []PatternChange, committed bool) (ch
 		changed = true
 	}
 	return changed, nil
+}
+
+// applyBackgroundEdit makes the background edit of change, and reports false when the background already holds it.
+func (s *Store) applyBackgroundEdit(change PatternChange) (edited bool, err error) {
+	local, err := s.patternEntry(change.ID)
+	if err != nil {
+		return false, err
+	}
+	if local.HoldsBackgroundEdit(change.OldBackground, change.NewBackground) {
+		return false, nil
+	}
+	err = s.editPatternBackground(change.ID, change.OldBackground, change.NewBackground)
+	if err != nil && strings.Contains(local.Background, change.NewBackground) {
+		return false, fmt.Errorf("%w; the background holds the new text, so nothing is left to do when this edit was made before", err)
+	}
+	return err == nil, err
+}
+
+// editPatternBackground puts newText in place of oldText in the background of the PATTERN entry id.
+// Neither text may be blank.
+// The store is unchanged on an error.
+func (s *Store) editPatternBackground(id, oldText, newText string) error {
+	local, err := s.patternEntry(id)
+	if err != nil {
+		return err
+	}
+	edited, err := local.WithBackgroundEdit(oldText, newText)
+	if err != nil {
+		return err
+	}
+	text := edited.Text()
+	return s.Set(patternSlug(id), Patch{Text: &text})
+}
+
+// patternEntry returns the store's PATTERN entry id.
+func (s Store) patternEntry(id string) (pattern.LocalEntry, error) {
+	slug := patternSlug(id)
+	held, found := s.Get(slug)
+	if !found || !slices.Contains(held.Targets, PatternFileTarget) {
+		return pattern.LocalEntry{}, fmt.Errorf("heddle holds no PATTERN entry %s; way forward: name an entry %s holds", id, PatternLocalFile)
+	}
+	local, err := pattern.ParseLocalEntry(held.Text)
+	if err != nil {
+		return pattern.LocalEntry{}, fmt.Errorf("entry %q: %w", slug, err)
+	}
+	return local, nil
 }
 
 // lastPatternOrder returns the highest render order of the store's PATTERN entries.

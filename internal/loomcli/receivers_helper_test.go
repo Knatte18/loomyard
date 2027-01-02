@@ -22,12 +22,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
@@ -418,6 +420,8 @@ func (f *raddleVerbFixture) run(verb func(io.Writer, raddleVerbDeps) int) (int, 
 // decisionFake is a decisionDeps over a temp record.
 // Its append writes the entry at the end of the file, and the test sets its outcomes.
 type decisionFake struct {
+	// location is a worktree of a hub whose heddle store holds the entry PATTERN-x, its background patternBackground.
+	location  *lymcwd.Location
 	path      string
 	status    shedengine.Status
 	found     bool
@@ -606,6 +610,9 @@ const (
 	replaceRun
 )
 
+// patternBackground is the background of the one PATTERN entry a decision fake's hub holds.
+const patternBackground = "- One cache per run.\n- One lock per run."
+
 // newDecisionFake returns a decision fake over a temp record, in each of the given shapes.
 func newDecisionFake(t *testing.T, shapes ...decisionShape) *decisionFake {
 	t.Helper()
@@ -613,7 +620,20 @@ func newDecisionFake(t *testing.T, shapes ...decisionShape) *decisionFake {
 	if err := os.WriteFile(path, []byte(decisionPriorRecord), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
+	var store heddleengine.Store
+	if err := store.ImportPatternEntries([]pattern.LocalEntry{{ID: "PATTERN-x", Rule: "Old rule.", Background: patternBackground}}); err != nil {
+		t.Fatal(err)
+	}
+	boltDir := fabriclayout.BoltDir(location.HubPath)
+	if err := os.MkdirAll(boltDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := heddleengine.Save(boltDir, store); err != nil {
+		t.Fatal(err)
+	}
 	f := &decisionFake{
+		location:      location,
 		path:          path,
 		clock:         time.Date(2026, 3, 3, 23, 30, 0, 0, time.FixedZone("late", -5*3600)),
 		amendmentPath: filepath.Join(t.TempDir(), "amendment.yaml"),
@@ -658,6 +678,9 @@ func (f *decisionFake) deps() decisionDeps {
 		readStatus:     func() (shedengine.Status, bool, error) { return f.status, f.found, f.statusErr },
 		recordPath:     f.path,
 		recordUnderLym: "discussion/decision-record.md",
+		backgroundEditRefusal: func(ds []discussionparser.AddedDecision) (string, error) {
+			return backgroundEditRefusal(f.location, f.path, ds)
+		},
 		append: func(ds []discussionparser.AddedDecision) ([]discussionparser.Finding, error) {
 			f.appends++
 			f.lastBatch = ds

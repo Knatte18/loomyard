@@ -26,7 +26,8 @@ var citationMarks = []string{" (new)", " (removed)"}
 // A span is the text between two backticks on one line; two backticks with nothing between them are no span.
 // It skips the lines inside fenced code blocks.
 // It skips the lines of each `### Added after Discussion` entry.
-// It skips the bullet lines of the `## PATTERN changes` section that end in ` — added after Discussion (author, date)`.
+// It skips the bullet lines of the `## PATTERN changes` section that edit a background,
+// and those that end in ` — added after Discussion (author, date)`.
 // It skips every line of a `<!-- lym:carry-over … -->` block; an unclosed block runs to the end of the record.
 // It skips every line of the `## Rulings` section below its heading.
 // A heading line is read like any other line.
@@ -65,8 +66,11 @@ func Citations(record []byte) []Citation {
 			skip[i] = true
 			continue
 		}
-		if inPatternChanges && strings.HasPrefix(trimmed, "- ") && patternBulletSuffix.MatchString(trimmed) {
-			skip[i] = true
+		if inPatternChanges && strings.HasPrefix(trimmed, "- ") {
+			change, problem := parsePatternBullet(trimmed)
+			// A background bullet quotes the text word for word, a stale name it replaces included.
+			editsBackground := problem == "" && change.Action == PatternActionBackground
+			skip[i] = editsBackground || patternBulletSuffix.MatchString(trimmed)
 		}
 	}
 
