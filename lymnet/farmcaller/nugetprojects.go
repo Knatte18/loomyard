@@ -132,7 +132,8 @@ func builtProjects(root string, commands []RunCommand) ([]string, error) {
 }
 
 // checkProjects returns an error naming a project that commands build and no farm can be sent or can restore.
-// Such is one from outside the worktree at root, and one whose restore took a floating version with no lock file.
+// Such is one from outside the worktree at root.
+// So is one with no lock file whose restore took a version that only a package source tells.
 func checkProjects(root string, commands []RunCommand) error {
 	projects, err := builtProjects(root, commands)
 	if err != nil {
@@ -144,7 +145,7 @@ func checkProjects(root string, commands []RunCommand) error {
 				lockPathInWorktree(root, project))
 		}
 	}
-	return checkFloatingVersions(projects)
+	return checkUnlockedVersions(projects)
 }
 
 // projectsWithReferences returns the paths of the project files in the worktree at root.
@@ -202,17 +203,15 @@ func namedProjects(command RunCommand) ([]string, bool) {
 // A command of a built assembly names none.
 // It reports false for a command whose files its words do not tell.
 func namedBuildFiles(command RunCommand) ([]string, bool) {
-	program := slices.IndexFunc(command.Words, func(word string) bool { return !strings.Contains(word, "=") })
-	if program < 0 || command.Words[program] != dotnetProgram {
+	words := wordsOf(command)
+	program := slices.IndexFunc(words, func(word shellWord) bool { return !strings.Contains(word.text, "=") })
+	if program < 0 || words[program].text != dotnetProgram || holdFurtherCommand(words) {
 		return nil, false
 	}
 	var files []string
 	namesAssembly := false
-	for index, word := range command.Words[program+1:] {
-		if joinsCommands(word) {
-			return nil, false
-		}
-		word = strings.Trim(word, `"'`)
+	for index, argument := range words[program+1:] {
+		word := argument.text
 		// The first word is the verb, which may share its name with a directory.
 		if index == 0 || word == "" || strings.HasPrefix(word, "-") || strings.Contains(word, "=") {
 			continue
@@ -227,13 +226,16 @@ func namedBuildFiles(command RunCommand) ([]string, bool) {
 			namesAssembly = true
 			continue
 		case hasSuffixFold(word, classicSolutionSuffix, xmlSolutionSuffix, solutionFilterSuffix), isProjectFile(word):
+			if !isRegularFile(file) {
+				return nil, false
+			}
 		default:
 			held := buildFilesOf(file)
 			if len(held) == 0 {
 				continue
 			}
 			// The word before may be an option that takes this one as its value.
-			previous := strings.Trim(command.Words[program+index], `"'`)
+			previous := words[program+index].text
 			mayBeValue := strings.HasPrefix(previous, "-") && !strings.ContainsAny(previous, "=:") &&
 				!slices.Contains(valuelessOptions, previous)
 			if mayBeValue || len(held) > 1 {
@@ -250,12 +252,19 @@ func namedBuildFiles(command RunCommand) ([]string, bool) {
 	return held, len(held) == 1
 }
 
-// joinsCommands reports whether word, a word of a shell command, starts or ends another command.
-// A semicolon in a word with a quotation mark is part of an argument.
-func joinsCommands(word string) bool {
-	return slices.Contains([]string{"&&", "||", "|", "&"}, word) ||
-		strings.Contains(word, "`") || strings.Contains(word, "$(") ||
-		strings.Contains(word, ";") && !strings.ContainsAny(word, `"'`)
+// wordsOf returns the words of command as its program gets them, so a quoted name that holds a space is one word.
+func wordsOf(command RunCommand) []shellWord {
+	shellText := len(command.Words) - command.RawWords
+	return withRawWords(shellWords(strings.Join(command.Words[:shellText], " ")), command.Words[shellText:])
+}
+
+// holdFurtherCommand reports whether words, those of a shell line, hold a command besides the first.
+// A command substitution is such a command.
+func holdFurtherCommand(words []shellWord) bool {
+	return slices.ContainsFunc(words[:len(words)-1], func(word shellWord) bool { return word.last }) ||
+		slices.ContainsFunc(words, func(word shellWord) bool {
+			return strings.Contains(word.text, "`") || strings.Contains(word.text, "$(")
+		})
 }
 
 // buildFilesOf returns the solution and project files that lie in the directory dir.

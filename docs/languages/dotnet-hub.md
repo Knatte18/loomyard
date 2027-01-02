@@ -437,6 +437,7 @@ An import of an SDK's file, or of the nearest file above by `GetPathOfFileAbove`
 A lock file counts only when it fits the packages the project references.
 Where the files do not tell, as for a version a property gives or a target framework the lock file lacks,
 the gate restores the project unless its restore result is newer than the files that decide its packages.
+It does the same for a project that names a `PackageDownload`, which no lock file holds.
 Only a run of a .NET tier restores.
 A tier of another language sends the .NET packages of such a project only after such a run in the same call restored it,
 and otherwise goes without any .NET package, with a warning.
@@ -448,9 +449,13 @@ These keep a run on the caller's machine, under `--host farm` too, naming the re
   when the farm does not hold that one;
 - a lock file git ignores, since the farm would not be sent it;
 - a package at a floating version, such as `2.9.*`, in a project with no lock file;
+- a package whose lowest version no feed holds, which a restore warns of with `NU1603`, in a project with no lock file:
+  set `RestorePackagesWithLockFile` to true for the project and commit its lock file;
 - a package that is still missing after a restore that passed:
-  remove the `obj` directory that still names it, and the farm takes the run again;
-- a project with a lock file that targets another framework than its SDK's own, such as `net8.0` on SDK 10,
+  remove the `obj` directory that still names it,
+  or give the project a lock file when no feed holds the package;
+- a project that has a lock file and names a `PackageDownload`,
+  or targets another framework than its SDK's own, such as `net8.0` on SDK 10,
   and whose restore writes its result outside its `obj` directory, as under `UseArtifactsOutput`.
 
 A restore on the farm makes no NuGet vulnerability audit:

@@ -141,11 +141,20 @@ func (s DependencySource) restoreProject(ctx context.Context, project string, be
 	if err := s.runRestore(ctx, project); err != nil {
 		return err
 	}
-	s.Restored.add(project, before[project])
+	// A build file that only MSBuild can tell, or that cannot be decoded, may name a package to download.
+	_, _, doubtful, readErr := readProject(project)
+	hidden := doubtful || readErr != nil
 	// Such a lock file names the packages, wherever the restore wrote its result.
 	// One that only the restore vouches for goes on, so a result beside the project is stamped and stays current.
-	if named, err := lockFileNamesAll(project, sdk, nil); err != nil || named {
-		return err
+	if !hidden {
+		named, err := lockFileNamesAll(project, sdk, nil)
+		if err != nil {
+			return err
+		}
+		if named {
+			s.Restored.add(project, before[project])
+			return nil
+		}
 	}
 	// An assets file left beside the project by an earlier restore does not show where this one wrote.
 	s.Dir = filepath.Dir(project)
@@ -155,20 +164,13 @@ func (s DependencySource) restoreProject(ctx context.Context, project string, be
 	}
 	assetsFile := filepath.Join(s.Dir, objDirName, assetsFileName)
 	if written = filepath.Clean(strings.TrimSpace(written)); written != assetsFile {
-		// The restore has just brought this lock file in step with the project.
-		lockFile, _, err := packlessLock(project, sdk)
-		if err != nil || lockFile != "" {
+		if err := checkResultElsewhere(project, written, sdk, hidden); err != nil {
 			return err
 		}
-		if _, locked := restoredAssets(s.Dir).lockFile(s.Dir, project); locked {
-			return fmt.Errorf("%w: the project %s targets another framework than its SDK's own, and the targeting packs that takes "+
-				"are named only in %s, which is not read; way forward: keep the project's %s directory beside it",
-				ErrOnlyHere, project, written, objDirName)
-		}
-		return fmt.Errorf("%w: `dotnet restore %s` writes %s, not %s; "+
-			"way forward: set RestorePackagesWithLockFile to true for the project and restore, so a %s stands beside it, "+
-			"or keep the project's %s directory beside it", ErrRestoreElsewhere, project, written, assetsFile, packagesLockName, objDirName)
+		s.Restored.add(project, before[project])
+		return nil
 	}
+	s.Restored.add(project, before[project])
 	for _, restored := range append(restoredWith(project), project) {
 		newest, known := before[restored]
 		if !known {
@@ -181,6 +183,40 @@ func (s DependencySource) restoreProject(ctx context.Context, project string, be
 		s.Restored.add(restored, newest)
 	}
 	return nil
+}
+
+// checkResultElsewhere returns nil when the lock file of the project file at project names all its packages.
+// written is the file the restore just wrote its result to, which is not beside the project.
+// hidden tells that a build file of the project may name a package to download without its text showing it.
+// The error matches ErrOnlyHere for a project with a lock file and ErrRestoreElsewhere for one without.
+func checkResultElsewhere(project, written string, sdk sdkFramework, hidden bool) error {
+	dir := filepath.Dir(project)
+	// The restore has just brought this lock file in step with the project.
+	lockFile, _, err := packlessLock(project, sdk)
+	if err != nil {
+		return err
+	}
+	if lockFile != "" && hidden {
+		var assets projectAssets
+		if err := readJSON(written, &assets); err != nil {
+			return fmt.Errorf("farmlisten: read the restore result of %s: %w", project, err)
+		}
+		if assets.namesDownloads() {
+			lockFile = ""
+		}
+	}
+	if lockFile != "" {
+		return nil
+	}
+	if _, locked := restoredAssets(dir).lockFile(dir, project); locked {
+		return fmt.Errorf("%w: the project %s names a %s or targets another framework than its SDK's own, and the packages that takes "+
+			"are named only in %s, which is not read; way forward: keep the project's %s directory beside it",
+			ErrOnlyHere, project, packageDownloadElement, written, objDirName)
+	}
+	return fmt.Errorf("%w: `dotnet restore %s` writes %s, not %s; "+
+		"way forward: set RestorePackagesWithLockFile to true for the project and restore, so a %s stands beside it, "+
+		"or keep the project's %s directory beside it", ErrRestoreElsewhere, project, written,
+		filepath.Join(dir, objDirName, assetsFileName), packagesLockName, objDirName)
 }
 
 // restoredWith returns the other projects that the last restore of the project file at project covered.

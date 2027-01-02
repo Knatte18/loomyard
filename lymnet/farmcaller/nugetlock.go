@@ -78,9 +78,15 @@ func addRestoreResult(locked, unlocked restoredPackages, projectDir, file string
 	return packages.addLock(lockFile)
 }
 
-// checkFloatingVersions returns an error for the first of projects that takes a floating version with no lock file.
+// raisedVersionCode is the code of NuGet's warning that no package source holds the lowest version a range admits.
+// The restore then takes a higher one.
+const raisedVersionCode = "NU1603"
+
+// checkUnlockedVersions returns an error for the first of projects with a version only a package source tells.
+// Such is a floating version, and one taken since no source holds the lowest version asked for.
+// A project with a lock file has none.
 // projects are .NET project files, whose current restore results tell, and the error matches ErrOnlyHere.
-func checkFloatingVersions(projects []string) error {
+func checkUnlockedVersions(projects []string) error {
 	for _, project := range projects {
 		if !hasCurrentResult(project) {
 			continue
@@ -96,8 +102,36 @@ func checkFloatingVersions(projects []string) error {
 				"way forward: write the version out, or set RestorePackagesWithLockFile to true for the project and commit its lock file",
 				ErrOnlyHere, project, strings.Join(floating, ", "))
 		}
+		if raised := assets.raisedPackages(); len(raised) > 0 {
+			return fmt.Errorf("%w: no package source holds the lowest version that the project %s or a package of it asks for of %s (%s), "+
+				"and with no lock file a restore asks a source for that version, which a farm cannot reach; "+
+				"way forward: set RestorePackagesWithLockFile to true for the project and commit its lock file",
+				ErrOnlyHere, project, strings.Join(raised, ", "), raisedVersionCode)
+		}
 	}
 	return nil
+}
+
+// namesDownloads reports whether the restore of a took a package to download for any framework.
+func (a projectAssets) namesDownloads() bool {
+	for _, framework := range a.Project.Frameworks {
+		if len(framework.DownloadDependencies) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// raisedPackages returns the ids of the packages whose lowest version the restore of a found at no source, each once.
+// An entry recorded as an error is left out.
+func (a projectAssets) raisedPackages() []string {
+	raised := map[string]bool{}
+	for _, entry := range a.Logs {
+		if entry.Code == raisedVersionCode && entry.Level != errorLogLevel {
+			raised[entry.LibraryID] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(raised))
 }
 
 // floatingReferences returns the packages the project of a references at a floating version, each once as `<id> <range>`.
@@ -178,7 +212,7 @@ func restoredWithoutError(project string) bool {
 		return false
 	}
 	for _, entry := range result.Logs {
-		if entry.Level == "Error" {
+		if entry.Level == errorLogLevel {
 			return false
 		}
 	}
@@ -186,7 +220,8 @@ func restoredWithoutError(project string) bool {
 }
 
 // lockFileNamesAll reports whether the .NET project file at project has a lock file that names all its packages.
-// Such a lock file needs no pack beside it, and it fits the package references and target frameworks of the project.
+// Such a lock file needs no pack or download beside it.
+// It fits the package references and target frameworks of the project.
 // Where their text does not tell, it fits only when restored holds the project.
 func lockFileNamesAll(project string, sdk sdkFramework, restored *RestoreRecord) (bool, error) {
 	file, lock, err := packlessLock(project, sdk)
@@ -205,13 +240,14 @@ func lockFileNamesAll(project string, sdk sdkFramework, restored *RestoreRecord)
 
 // packlessLock returns the lock file of the .NET project file at project, with its path.
 // The path is empty when the project has none, and when it needs a targeting, host or runtime pack.
-// No lock file names such a pack.
-// A project needs none when its every target is the framework of sdk itself, with no platform and no runtime.
+// So it is when a build file of the project names a package to download.
+// No lock file names such a pack or download.
+// A project needs no pack when its every target is the framework of sdk itself, with no platform and no runtime.
 // With an sdk of no known version it is taken to need none.
 func packlessLock(project string, sdk sdkFramework) (string, packagesLock, error) {
 	dir := filepath.Dir(project)
 	file, held := restoredAssets(dir).lockFile(dir, project)
-	if !held {
+	if !held || namesDownload(project) {
 		return "", packagesLock{}, nil
 	}
 	own, err := sdk()

@@ -248,6 +248,12 @@ func shellWords(line string) []shellWord {
 			if characters[i+1] == '\\' {
 				text.WriteRune(character)
 			}
+		// Outside quotes a backslash keeps white space or punctuation in the word, so no command ends there.
+		// A continued line is joined by a space, so white space parts words after a lone backslash and before an option.
+		case character == '\\' && quote == 0 && i+1 < len(characters) &&
+			(strings.ContainsRune(";&|()'", characters[i+1]) ||
+				unicode.IsSpace(characters[i+1]) && text.Len() > 0 && !strings.HasPrefix(string(characters[i+2:]), "-")):
+			escaped = true
 		case quote != 0 && character == quote:
 			quote = 0
 		case quote != 0:
