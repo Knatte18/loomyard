@@ -341,6 +341,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
   Outcome: open; the savings of the fixer on Haiku and the orch on Sonnet are declined, and the others are not yet acted on.
 - [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — what Code-Review costs per run after the cache and lens cuts, where a fixer session spends, and three next cuts.
   Outcome: open; each check fork writing its own lens-report file instead of the fixer copying it (rank 2) is neither built nor turned down.
+- [model-bench-sonnet-opus-5-6-review](model-bench-sonnet-opus-5-6-review.md) — whether Sonnet 5.6 is good enough as the Code-Review reviewer, on twelve landed changes Opus 5.6 reviewed.
+  Outcome: open; the operator decides whether the reviewer of darn profile `light` moves to Sonnet 5.6, and which reviewer the planned profile `lean` gets.
 - [haiku-judge](tokens/haiku-judge.md) — Haiku as the Bouncer judge, per row.
   Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
 - [session-scope-fix-launch-2026-11-06](tokens/session-scope-fix-launch-2026-11-06/report.md) — the session-scope fix in a real launch.
