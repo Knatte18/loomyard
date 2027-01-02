@@ -2,7 +2,10 @@
 
 package typescriptimpact
 
-import "bytes"
+import (
+	"bytes"
+	"unicode/utf8"
+)
 
 // tokenKind is the kind of one lexed token.
 type tokenKind int
@@ -25,6 +28,9 @@ type token struct {
 	kind tokenKind
 	text string
 }
+
+// separatorBytes is the length in UTF-8 of U+2028 and of U+2029.
+const separatorBytes = 3
 
 // regexKeywords are the keywords after which a `/` opens a regular expression rather than divides.
 var regexKeywords = []string{"return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"}
@@ -59,6 +65,8 @@ func (l *lexer) next() {
 	switch {
 	case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
 		l.pos++
+	case l.atSeparator():
+		l.pos += separatorBytes
 	case c == '/' && l.at(1) == '/':
 		l.skipLine()
 	case c == '/' && l.at(1) == '*':
@@ -78,7 +86,7 @@ func (l *lexer) next() {
 		l.emit(tokenValue, "")
 	case isNameStart(c):
 		start := l.pos
-		for l.pos < len(l.source) && isNamePart(l.source[l.pos]) {
+		for l.pos < len(l.source) && isNamePart(l.source[l.pos]) && !l.atSeparator() {
 			l.pos++
 		}
 		l.emit(tokenName, string(l.source[start:l.pos]))
@@ -122,9 +130,15 @@ func (l *lexer) emit(kind tokenKind, text string) {
 	l.tokens = append(l.tokens, token{kind: kind, text: text})
 }
 
-// skipLine moves the lexer to the newline that ends its line.
+// atSeparator reports whether U+2028 or U+2029, which end a line, stands at the lexer's position.
+func (l *lexer) atSeparator() bool {
+	r, _ := utf8.DecodeRune(l.source[l.pos:])
+	return r == '\u2028' || r == '\u2029'
+}
+
+// skipLine moves the lexer to the LF, CR, U+2028 or U+2029 that ends its line.
 func (l *lexer) skipLine() {
-	if end := bytes.IndexByte(l.source[l.pos:], '\n'); end >= 0 {
+	if end := bytes.IndexAny(l.source[l.pos:], "\n\r\u2028\u2029"); end >= 0 {
 		l.pos += end
 	} else {
 		l.pos = len(l.source)
@@ -132,7 +146,7 @@ func (l *lexer) skipLine() {
 }
 
 // readString reads the string literal that opens with quote at the lexer's position and returns its value.
-// An escaped character stands for itself, which keeps every specifier a path spells.
+// An escaped character stands for itself, which keeps every specifier a path spells, and an escaped line end for nothing.
 func (l *lexer) readString(quote byte) string {
 	var value []byte
 	for l.pos++; l.pos < len(l.source); l.pos++ {
@@ -140,13 +154,10 @@ func (l *lexer) readString(quote byte) string {
 		case quote:
 			l.pos++
 			return string(value)
-		case '\n':
+		case '\n', '\r':
 			return string(value)
 		case '\\':
-			l.pos++
-			if l.pos < len(l.source) {
-				value = append(value, l.source[l.pos])
-			}
+			value = append(value, l.readEscape()...)
 		default:
 			value = append(value, c)
 		}
@@ -154,9 +165,26 @@ func (l *lexer) readString(quote byte) string {
 	return string(value)
 }
 
+// readEscape moves the lexer from a backslash to the last byte of what it escapes, and returns the text that stands for.
+// That is the escaped byte itself, and nothing for a line end, which a CRLF pair is one of.
+func (l *lexer) readEscape() []byte {
+	l.pos++
+	switch {
+	case l.pos >= len(l.source):
+		return nil
+	case l.source[l.pos] == '\r' && l.at(1) == '\n':
+		l.pos++
+		return nil
+	case l.source[l.pos] == '\n' || l.source[l.pos] == '\r':
+		return nil
+	}
+	return l.source[l.pos : l.pos+1]
+}
+
 // readTemplate reads template text from the lexer's position, just past a backtick or a substitution's closing brace.
 // It stops past the closing backtick, emitting a closed token, or past a `${`, emitting that and opening a substitution.
-// A closed token of kind tokenTemplate holds the text read, an escaped character standing for itself.
+// A closed token of kind tokenTemplate holds the text read.
+// An escaped character stands for itself there, and an escaped line end for nothing.
 // With neither before the end of the source, it emits a backtick as punctuation and stays where it started.
 func (l *lexer) readTemplate(closed tokenKind) {
 	start := l.pos
@@ -164,10 +192,7 @@ func (l *lexer) readTemplate(closed tokenKind) {
 	for ; l.pos < len(l.source); l.pos++ {
 		switch c := l.source[l.pos]; c {
 		case '\\':
-			l.pos++
-			if l.pos < len(l.source) {
-				value = append(value, l.source[l.pos])
-			}
+			value = append(value, l.readEscape()...)
 		case '`':
 			l.pos++
 			text := ""
@@ -220,7 +245,7 @@ func (l *lexer) skipRegex() {
 			inClass = true
 		case ']':
 			inClass = false
-		case '\n':
+		case '\n', '\r':
 			return
 		case '/':
 			if !inClass {

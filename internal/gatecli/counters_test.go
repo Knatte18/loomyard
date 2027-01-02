@@ -231,6 +231,7 @@ func TestCounters(t *testing.T) {
 				goEvent("run", "TestX", ""), goEvent("output", "TestX", "    x_test.go:25: vitest is not in npm's local cache\n"), goEvent("skip", "TestX", ""),
 				goEvent("run", "TestY", ""), goEvent("output", "TestY", "    y_test.go:26: npm's local cache cannot resolve the project\n"), goEvent("skip", "TestY", ""),
 				goEvent("run", "TestZ", ""), goEvent("output", "TestZ", "    z_test.go:27: cargo-nextest is not installed\n"), goEvent("skip", "TestZ", ""),
+				goEvent("run", "TestAB", ""), goEvent("output", "TestAB", "    ab_test.go:28: pytest is not in uv's local cache\n"), goEvent("skip", "TestAB", ""),
 			}, "\n") + "\n"},
 			wantOut: "    a_test.go:9: dotnet is not on PATH\n--- SKIP: TestA (0.00s)\n    b_test.go:4: needs tier1\n" +
 				"    c_test.go:2: git is not on PATH, falling back\n    c_test.go:3: needs tier1\n" +
@@ -253,9 +254,10 @@ func TestCounters(t *testing.T) {
 				"    w_test.go:24: this git cannot create a reftable repository\n" +
 				"    x_test.go:25: vitest is not in npm's local cache\n" +
 				"    y_test.go:26: npm's local cache cannot resolve the project\n" +
-				"    z_test.go:27: cargo-nextest is not installed\n",
-			wantCounts:   tierCounts{discovered: 23, skipped: 23},
-			wantTestsRun: map[string]int{"example.com/p": 23},
+				"    z_test.go:27: cargo-nextest is not installed\n" +
+				"    ab_test.go:28: pytest is not in uv's local cache\n",
+			wantCounts:   tierCounts{discovered: 24, skipped: 24},
+			wantTestsRun: map[string]int{"example.com/p": 24},
 			wantToolSkips: []toolSkip{
 				{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"},
 				{pkg: "example.com/p", test: "TestD", reason: "d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override"},
@@ -277,6 +279,7 @@ func TestCounters(t *testing.T) {
 				{pkg: "example.com/p", test: "TestX", reason: "x_test.go:25: vitest is not in npm's local cache"},
 				{pkg: "example.com/p", test: "TestY", reason: "y_test.go:26: npm's local cache cannot resolve the project"},
 				{pkg: "example.com/p", test: "TestZ", reason: "z_test.go:27: cargo-nextest is not installed"},
+				{pkg: "example.com/p", test: "TestAB", reason: "ab_test.go:28: pytest is not in uv's local cache"},
 			},
 		},
 		{

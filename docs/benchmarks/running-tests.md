@@ -58,7 +58,14 @@ lym gate test --tier 6 ./internal/tentengine ./internal/hubmove ./internal/gatec
 
 # One package of a tier, verbose, with per-test seconds.
 lym gate test --tier 0 ./internal/fabricengine -- -v
+
+# One fuzz test of one package, past its stored inputs, by hand.
+lym gate test --tier 0 ./internal/dotnetimpact -- -run '^$' -fuzz '^FuzzParseSource' -fuzztime 5m -parallel 6
 ```
+
+A `Fuzz` test runs its stored inputs in every run of its tier, and makes new ones only under `-fuzz`.
+An input that fails is written under the package's `testdata/fuzz/`.
+Fix the fault, and move the input to the test's `f.Add` calls.
 
 A tier reuses cached test results only when it sets `gate.tiers.<tier>.test_cache: true`; otherwise the gate passes `-count=1`.
 

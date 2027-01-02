@@ -341,7 +341,8 @@ func tokenize(src []byte) []token {
 
 // scanString reads the string literal whose opening quote is at src[start], with the lowercased prefix.
 // It returns the index after the closing quote and the literal's body.
-// A backslash always keeps the character after it inside the literal, as it does in a raw string.
+// A backslash always keeps the character or the line end after it inside the literal, as it does in a raw string.
+// It does not keep a brace of an f-string or t-string from opening a field.
 // The replacement fields of an f-string or t-string are skipped, nested string literals included.
 // A single-quoted literal left open at a line end, and any literal left open at the end of src, end there.
 func scanString(src []byte, start int, prefix string) (int, string) {
@@ -356,6 +357,10 @@ func scanString(src []byte, start int, prefix string) (int, string) {
 	for i := bodyStart; i < len(src); {
 		c := src[i]
 		switch {
+		case c == '\\' && formatted && i+1 < len(src) && src[i+1] == '{':
+			i++
+		case c == '\\' && bytes.HasPrefix(src[i+1:], []byte("\r\n")):
+			i += 3
 		case c == '\\':
 			i += 2
 		case formatted && c == '{' && i+1 < len(src) && src[i+1] == '{':
@@ -377,7 +382,7 @@ func scanString(src []byte, start int, prefix string) (int, string) {
 
 // skipReplacementField skips the f-string replacement field whose code starts at src[i].
 // It returns the index after the `}` that closes the field.
-// Brackets nest, and a string literal in the field's expression is skipped whole.
+// Brackets nest, and a string literal or a comment in the field's expression is skipped whole.
 // The text after a colon outside every bracket is a format, where a quote is a plain character.
 func skipReplacementField(src []byte, i int) int {
 	depth := 0
@@ -386,6 +391,11 @@ func skipReplacementField(src []byte, i int) int {
 		switch {
 		case c == '"' || c == '\'':
 			i, _ = scanString(src, i, fieldStringPrefix(src, i))
+			continue
+		case c == '#':
+			for i < len(src) && !isLineBreak(src[i]) {
+				i++
+			}
 			continue
 		case c == '(' || c == '[' || c == '{':
 			depth++

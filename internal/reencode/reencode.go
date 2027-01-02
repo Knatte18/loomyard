@@ -18,6 +18,8 @@ import (
 // ToUTF8 returns content, a text in the encoding of the IANA-registered name encodingName, as UTF-8.
 // Every character is kept, line endings and a byte order mark included.
 // Content of ASCII bytes alone comes back unchanged from an encoding that extends ASCII.
+// The exception is content in which such bytes spell a character outside ASCII, as in ISO-2022-JP.
+// Content that such an encoding reads as other ASCII text, as HZ-GB-2312 reads `~~`, is refused.
 // From any other encoding it is converted only when that encoding writes ASCII with a NUL byte, as UTF-16 does.
 // Most characters must then differ from NUL and have a high byte that is NUL or a control byte, not tab, LF or CR.
 func ToUTF8(content []byte, encodingName string) ([]byte, error) {
@@ -33,7 +35,8 @@ func ToUTF8(content []byte, encodingName string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode from %s: %w", encodingName, err)
 	}
-	if isASCII(content) && !extendsASCII(source) && !isMostlyControlPadded(source, text) {
+	keepsASCII := extendsASCII(source) && (bytes.Equal(text, content) || !isASCII(text))
+	if isASCII(content) && !keepsASCII && !isMostlyControlPadded(source, text) {
 		return nil, fmt.Errorf("the content is all ASCII, so it reads as UTF-8 already, and converting it again would garble it; "+
 			"edit it as it is, or, if it was never converted from %s, first check that the encoding named is right, "+
 			"for UTF-16 also the byte order (utf-16le or utf-16be), and otherwise save it as UTF-8 in the program that wrote it",

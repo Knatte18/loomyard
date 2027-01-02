@@ -3,6 +3,7 @@
 package planglyph
 
 import (
+	"bytes"
 	"errors"
 	"regexp"
 	"strings"
@@ -61,8 +62,9 @@ func hasLinesToItself(symbol quarry.Symbol, source string, skip func(source stri
 }
 
 // checkEnumMemberMove returns an error when moving an enum member would leave two members with no comma between them.
-// textOrComment matches the literals, comments and directives of the enum's language.
-func checkEnumMemberMove(move DeclarationMove, textOrComment *regexp.Regexp) error {
+// textOrComment returns a text of the enum's language, its length kept.
+// It also returns, for each literal, comment and directive there, offsets that open with its start and end.
+func checkEnumMemberMove(move DeclarationMove, textOrComment func(source []byte) ([]byte, [][]int)) error {
 	rest, _, _ := strings.Cut(string(move.Source[move.Symbol.DeclEnd:]), "\n")
 	if next := skipSpaceAndComments(rest, 0); !strings.HasPrefix(rest[next:], ",") {
 		return errors.New("no comma follows it on its last line, so it would run into the member after its new place; " +
@@ -74,13 +76,20 @@ func checkEnumMemberMove(move DeclarationMove, textOrComment *regexp.Regexp) err
 		lines = lines[:move.At-1]
 	}
 	before := strings.TrimPrefix(strings.Join(lines, ""), linemove.ByteOrderMark)
-	code := textOrComment.ReplaceAllStringFunc(before, func(match string) string {
-		if match = strings.TrimSpace(match); match[0] == '/' || match[0] == '#' {
-			return " "
+	text, matches := textOrComment([]byte(before))
+	var kept strings.Builder
+	end := 0
+	for _, match := range matches {
+		kept.Write(text[end:match[0]])
+		if found := bytes.TrimSpace(text[match[0]:match[1]]); found[0] == '/' || found[0] == '#' {
+			kept.WriteString(" ")
+		} else {
+			kept.WriteString(`""`)
 		}
-		return `""`
-	})
-	code = strings.TrimSpace(code)
+		end = match[1]
+	}
+	kept.Write(text[end:])
+	code := strings.TrimSpace(kept.String())
 	if code != "" && !strings.HasSuffix(code, ",") && !strings.HasSuffix(code, "{") {
 		return errors.New("the code before its new place ends in neither a comma nor an opening brace; " +
 			"add the comma there with an edit first, or move whole lines by path:start-end")
@@ -94,7 +103,7 @@ func csharpCheckMove(move DeclarationMove) error {
 	if move.Symbol.Kind != quarry.KindConst || holdsDepthZeroWord(tokenizeHead(move.Symbol.Signature), "const") {
 		return nil
 	}
-	return checkEnumMemberMove(move, csharpDirectiveOrText)
+	return checkEnumMemberMove(move, csharpDirectivesAndText)
 }
 
 // noMoveCheck returns nil, since moving whole lines breaks no declaration of the alphabet.
@@ -117,13 +126,18 @@ var typeScriptVariableHead = regexp.MustCompile(
 var typeScriptCommentOrText = regexp.MustCompile(`(?m)/\*(?s:.*?)\*/|//.*$` +
 	"|`(?s:\\\\.|[^`\\\\])*`" + `|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`)
 
+// typeScriptCommentsAndText returns source and the offsets of every comment and literal in it.
+func typeScriptCommentsAndText(source []byte) ([]byte, [][]int) {
+	return source, typeScriptCommentOrText.FindAllIndex(source, -1)
+}
+
 // typeScriptCheckMove returns an error when the statement that declares the moved name goes on to declare another.
 // It also returns one when the moved symbol is an enum member whose commas would not fit its new place.
 func typeScriptCheckMove(move DeclarationMove) error {
 	if !typeScriptVariableHead.MatchString(move.Symbol.Signature) {
 		// A const with an owner and no keyword in its head is an enum member.
 		if move.Symbol.Kind == quarry.KindConst && len(move.Symbol.Glyph.Owner) > 0 {
-			return checkEnumMemberMove(move, typeScriptCommentOrText)
+			return checkEnumMemberMove(move, typeScriptCommentsAndText)
 		}
 		return nil
 	}

@@ -13,6 +13,9 @@ import (
 // byteOrderMark is the character some editors open a C# file with, which is no part of its code.
 const byteOrderMark = '\uFEFF'
 
+// lineBreaks are the characters that end a line of C#.
+const lineBreaks = "\n\r\u0085\u2028\u2029"
+
 // token is one identifier or one punctuation character of a C# source file.
 type token struct {
 	// text is the identifier without a verbatim `@` prefix, or the one punctuation character.
@@ -65,8 +68,9 @@ func (l *lexer) code(inHole bool) {
 		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
 			l.pos++
 		case c == '/' && l.peek(1) == '/':
-			l.skipTo("\n")
+			l.skipLine()
 		case c == '/' && l.peek(1) == '*':
+			l.pos += 2
 			l.skipPast("*/")
 		case c == '#' && l.atLineStart():
 			l.directive()
@@ -88,7 +92,7 @@ func (l *lexer) code(inHole bool) {
 		default:
 			r, size := utf8.DecodeRuneInString(l.src[l.pos:])
 			switch {
-			case r == byteOrderMark:
+			case r == byteOrderMark || strings.ContainsRune(lineBreaks, r):
 				l.pos += size
 			case r == '_' || unicode.IsLetter(r):
 				start := l.pos
@@ -109,24 +113,20 @@ func (l *lexer) peek(offset int) byte {
 	return 0
 }
 
-// atLineStart reports whether only blanks precede the scan position on its line.
+// atLineStart reports whether only blanks, or the byte order mark of the source, precede the scan position on its line.
 func (l *lexer) atLineStart() bool {
-	for i := l.pos - 1; i >= 0; i-- {
-		switch l.src[i] {
-		case '\n':
-			return true
-		case ' ', '\t', '\r':
-		default:
-			return false
-		}
+	before := strings.TrimRight(l.src[:l.pos], " \t")
+	if before == "" || before == string(byteOrderMark) {
+		return true
 	}
-	return true
+	last, _ := utf8.DecodeLastRuneInString(before)
+	return strings.ContainsRune(lineBreaks, last)
 }
 
 // directive consumes the preprocessor line whose `#` is at the scan position, and records one of conditional compilation.
 func (l *lexer) directive() {
 	start := l.pos + 1
-	l.skipTo("\n")
+	l.skipLine()
 	line := strings.TrimLeft(l.src[min(start, l.pos):l.pos], " \t")
 	keyword := line[:len(line)-len(strings.TrimLeftFunc(line, unicode.IsLetter))]
 	if kind, ok := directiveKinds[keyword]; ok {
@@ -152,9 +152,9 @@ func (l *lexer) skipWord() {
 	}
 }
 
-// skipTo advances to the next occurrence of marker, or the end of the source.
-func (l *lexer) skipTo(marker string) {
-	if index := strings.Index(l.src[l.pos:], marker); index >= 0 {
+// skipLine advances to the character that ends the line, or the end of the source.
+func (l *lexer) skipLine() {
+	if index := strings.IndexAny(l.src[l.pos:], lineBreaks); index >= 0 {
 		l.pos += index
 		return
 	}
@@ -163,20 +163,33 @@ func (l *lexer) skipTo(marker string) {
 
 // skipPast advances past the next occurrence of marker, or to the end of the source.
 func (l *lexer) skipPast(marker string) {
-	l.skipTo(marker)
-	l.pos = min(l.pos+len(marker), len(l.src))
+	if index := strings.Index(l.src[l.pos:], marker); index >= 0 {
+		l.pos += index + len(marker)
+		return
+	}
+	l.pos = len(l.src)
 }
 
 // skipCharLiteral advances past a character literal, honouring a backslash escape.
+// A literal that never closes ends before the character that ends its line.
 func (l *lexer) skipCharLiteral() {
 	i := l.pos + 1
-	for i < len(l.src) && l.src[i] != '\'' && l.src[i] != '\n' {
-		if l.src[i] == '\\' {
-			i++
+	for i < len(l.src) {
+		r, size := utf8.DecodeRuneInString(l.src[i:])
+		switch {
+		case r == '\'':
+			l.pos = i + 1
+			return
+		case strings.ContainsRune(lineBreaks, r):
+			l.pos = i
+			return
+		case r == '\\' && i+1 < len(l.src) && (l.src[i+1] == '\'' || l.src[i+1] == '\\'):
+			i += 2
+		default:
+			i += size
 		}
-		i++
 	}
-	l.pos = min(i+1, len(l.src))
+	l.pos = len(l.src)
 }
 
 // stringOrOther handles a `"`, `$` or `@` at the scan position.

@@ -167,8 +167,8 @@ var missingToolSkip = regexp.MustCompile(`\bnot (?:found )?(?:on|in) \$?PATH\b|\
 // It may say the host `lists no memory.events` or `lists no cgroup v2 path` for a process.
 // It may say the kernel `does not list a process's children in /proc`, or the host `keeps no dpkg status`.
 // It may say the host's git `is below` a version, or `cannot create a reftable repository`.
-// It may say a package `is not in npm's local cache`, that the cache `cannot resolve` a project,
-// or that `cargo-nextest is not installed`.
+// It may say a package `is not in npm's local cache` or `not in uv's local cache`.
+// It may say that npm's cache `cannot resolve` a project, or that `cargo-nextest is not installed`.
 // It may also say the test was `skipped inside a farm run`, whose sandbox keeps it from judging its code.
 // A reason that holds on every machine, such as a missing account or token, matches none of these.
 // Its test would skip again on another machine.
@@ -178,7 +178,8 @@ var missingCapabilitySkip = regexp.MustCompile(`\bLandlock\b|\buser bus\b|\bno s
 	`\blists no memory\.events\b|\blists no cgroup v2 path\b|` +
 	`\bdoes not list a process's children in /proc\b|\bkeeps no dpkg status\b|` +
 	`\bgit \S+ is below \S+, which\b|\bcannot create a reftable repository\b|` +
-	`\bnot in npm's local cache\b|\bnpm's local cache cannot resolve\b|\bcargo-nextest is not installed\b`)
+	`\bnot in npm's local cache\b|\bnpm's local cache cannot resolve\b|\bcargo-nextest is not installed\b|` +
+	`\bnot in uv's local cache\b`)
 
 // missingProgramPatterns read the missing program's name out of a line saying the PATH lacks it, tried in order.
 // Each one's first group is the name, perhaps quoted.

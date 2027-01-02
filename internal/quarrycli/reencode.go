@@ -62,7 +62,8 @@ The file is left as it was, and the call refused, when
     file converts from UTF-16 only when most of its characters are not NUL and
     have a high byte that is NUL or a control byte other than tab, LF and CR,
     as in English, Russian or Thai text, so mostly Chinese or Devanagari text
-    is refused. No all-ASCII file converts from EBCDIC
+    is refused. No all-ASCII file converts from EBCDIC, and none that the
+    encoding reads as other ASCII text, as hz-gb-2312 reads ~~
   - --from is utf-16, which names no byte order: give utf-16le or utf-16be
   - it lies outside the worktree and its .scratch, or is one git or lym keeps
 

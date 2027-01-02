@@ -96,6 +96,11 @@ func TestReader_Imports(t *testing.T) {
 			want:   []string{"./after"},
 		},
 		{
+			name:   "ImportsAfterLineSeparators",
+			source: "// c\u2028\u2028import './a';\nb\u2029import './d';\n",
+			want:   []string{"./a", "./d"},
+		},
+		{
 			name:   "SpreadRequire",
 			source: "const a = [...require('./x')];\n",
 			want:   []string{"./x"},

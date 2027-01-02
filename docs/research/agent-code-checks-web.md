@@ -7,7 +7,8 @@ by: agent-code-checks-web, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; the fix cap's miss of Rust's inline tests is fixed by `fix-cap-misses-rust-tests`,
-  and the study's choices are not yet acted on.
+  choice 1 is done by the `Fuzz` tests and `TestGateTest_NarrowedRunFailsEveryTestTheWholeRunFails`,
+  and the other choices are not yet acted on.
 ```
 
 This study sets published measurements of code checks beside what lym runs today.
