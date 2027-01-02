@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -184,7 +185,12 @@ func TestRemoteControlOnVerb_QueuesForTheClientsPaneWithoutMarkingIt(t *testing.
 			}
 			script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\ncase \"$*\" in\n*'list-clients -F '*) " + paneRead + " ;;\nesac\n"
 			tmuxPath := filepath.Join(dir, "tmux")
-			if err := os.WriteFile(tmuxPath, []byte(script), 0o755); err != nil {
+			// A child forked while the script is open for writing keeps it open until the child runs its program,
+			// and a script open for writing does not run, so no process forks before the write ends.
+			syscall.ForkLock.RLock()
+			err := os.WriteFile(tmuxPath, []byte(script), 0o755)
+			syscall.ForkLock.RUnlock()
+			if err != nil {
 				t.Fatalf("write the fake tmux: %v", err)
 			}
 			c := newTestCLI(t, &fakeStrands{})
