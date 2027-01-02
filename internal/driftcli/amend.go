@@ -47,10 +47,10 @@ current state of a path the judge guard named, written as its halt names it
 a legitimate change needs no revert; it may be given more than once.
 
 It is admitted at a blocked Darn-Write, Weave, Drift-Verify or Drift-Recheck,
-at a blocked Drift-Expect for --restore alone, and at a blocked Drift-Verify or
-Drift-Recheck alone for --accept; run lym loom resume after it. Only an orch on
-the run's beam chain above the pair, or the operator's own shell, runs it, from
-any worktree of the hub: <slug> names the task.
+at a blocked Drift-Await or Drift-Expect for --restore alone, and at a blocked
+Drift-Verify or Drift-Recheck alone for --accept; run lym loom resume after it.
+Only an orch on the run's beam chain above the pair, or the operator's own
+shell, runs it, from any worktree of the hub: <slug> names the task.
 
 Example:
   lym drift amend my-task --entries amended.yaml

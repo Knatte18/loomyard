@@ -52,6 +52,10 @@
 // `ReadRecords` returns both files as of the newest commit that carries that trailer,
 // and sets `Mismatch` when the files on disk digest differently.
 // `WriteRecords` refuses over a mismatch, and only `RestoreRecords` clears one.
+// A write stages both files under `.lym/drift/` before it touches the durable ones.
+// So a write that stopped before its commit reads as `Interrupted`, not as a mismatch,
+// and the next `WriteRecords` drops it.
+// Without the staged copies, as after a cleaned `.lym`, it reads as a mismatch.
 // `expected.yaml` and `judgement.yaml` lie outside the guard: the expectation is sealed by its own trailer.
 //
 // # Verdict
@@ -194,6 +198,7 @@
 // An `AmendRequest` holds exactly one of `Entries`, `Restore`, `Discard` and `Accept`.
 // `Restore` writes the seal commit's copy back over an edited `expected.yaml`,
 // and restores differing records through `RestoreRecords`.
+// It is the one form admitted at `Drift-Await` and `Drift-Expect`.
 // `Discard` sets the expectation aside, so `CheckSeal` returns the empty expectation.
 // `Accept` takes the current state of the paths that the judge guard named into the open judge session's
 // snapshot, so a legitimate change needs no revert.

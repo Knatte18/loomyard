@@ -184,26 +184,45 @@ func TestAmend(t *testing.T) {
 		}
 	})
 
-	t.Run("restore writes back hand-edited records at Drift-Verify and at a Drift-Expect halt", func(t *testing.T) {
+	t.Run("restore writes back hand-edited or half-written records at a Drift-Verify, Drift-Expect or Drift-Await halt", func(t *testing.T) {
 		t.Parallel()
+		handEdit := func(t *testing.T, f *verifyFixture) {
+			if err := os.WriteFile(f.paths.Scope, []byte(`{"scope":"full"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if !f.records().Mismatch {
+				t.Fatalf("records mismatch = false after a hand edit; want true")
+			}
+		}
+		// stopBetweenTheFiles leaves a write's scope.json beside the committed judged.json.
+		stopBetweenTheFiles := func(t *testing.T, f *verifyFixture) {
+			committed := readFileString(t, f.paths.Judged)
+			err := WriteRecords(killedBeforeCommit(f.deps), func(scope *ScopeRecord, judged *JudgedRecord) error {
+				scope.Diff = DiffCommand
+				judged.Cases = []JudgedCase{{Case: "a.txt"}}
+				return nil
+			})
+			if err == nil {
+				t.Fatal("WriteRecords() with no commit = nil; want the commit's error")
+			}
+			filekit.Write(t, f.paths.Judged, committed)
+		}
 		tests := []struct {
-			name string
-			st   VerbStatus
+			name  string
+			st    VerbStatus
+			spoil func(t *testing.T, f *verifyFixture)
 		}{
-			{"DriftVerify", blocked},
-			{"DriftExpect", statusAt(expectRow, shedengine.StateBlocked, "")},
+			{"DriftVerify", blocked, handEdit},
+			{"DriftExpect", statusAt(expectRow, shedengine.StateBlocked, ""), handEdit},
+			{"DriftAwait", statusAt("Drift-Await", shedengine.StateBlocked, ""), handEdit},
+			{"DriftAwaitAfterAStoppedWrite", statusAt("Drift-Await", shedengine.StateBlocked, ""), stopBetweenTheFiles},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				f := newVerifyFixture(t)
 				f.seedChanged(expectsY)
-				if err := os.WriteFile(f.paths.Scope, []byte(`{"scope":"full"}`), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				if !f.records().Mismatch {
-					t.Fatalf("records mismatch = false after a hand edit; want true")
-				}
+				tt.spoil(t, f)
 
 				if err := Amend(f.deps, tt.st, AmendRequest{By: AmendedByParent, Restore: true}); err != nil {
 					t.Fatalf("Amend() = %v; want nil", err)
@@ -393,7 +412,7 @@ func TestAmend(t *testing.T) {
 		}
 	})
 
-	t.Run("an amendment is admitted at a blocked writer row, Drift-Verify and Drift-Recheck only, and at Drift-Expect for restore alone", func(t *testing.T) {
+	t.Run("an amendment is admitted at a blocked writer row, Drift-Verify and Drift-Recheck only, and at Drift-Await and Drift-Expect for restore alone", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name    string
@@ -406,7 +425,8 @@ func TestAmend(t *testing.T) {
 			{"ABlockedDriftRecheck", statusAt(recheckRow, shedengine.StateBlocked, ""), nil},
 			{"ARunningDriftVerify", statusAt(verifyRow, shedengine.StateRunning, ""), []string{"running", "lym loom status", "halt"}},
 			{"ABlockedFinalize", statusAt("Finalize", shedengine.StateBlocked, ""), []string{"Finalize", "Darn-Write", "Weave", "Drift-Verify", "Drift-Recheck"}},
-			{"ARowBeforeDriftExpect", statusAt("Drift-Await", shedengine.StateBlocked, ""), []string{"Drift-Await", "Darn-Write", "lym loom status"}},
+			{"ABlockedDriftAwaitForDiscard", statusAt("Drift-Await", shedengine.StateBlocked, ""), []string{"Drift-Await", "--restore", "lym loom status"}},
+			{"ARowBeforeDriftAwait", statusAt("Drift-Baseline", shedengine.StateBlocked, ""), []string{"Drift-Baseline", "Darn-Write", "lym loom status"}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

@@ -635,8 +635,8 @@ func keptAsksDir(d Deps) (string, error) {
 // lymWrittenRecords returns the records paths lym writes itself around a judge session.
 // They are the loom records entries and the drift logs.
 // The scope and judged records join them while both match their newest Drift-Records commit.
-// Every lym write of a guarded record lands in a Drift-Records commit,
-// so a guarded record that differs from that commit is no write of lym's.
+// They also join them while they differ from it only by a write that stopped before its commit.
+// Any other difference from that commit is no write of lym's.
 func lymWrittenRecords(d Deps) ([]string, error) {
 	logs, err := worktreeRel(d, d.Paths.LogsDir)
 	if err != nil {

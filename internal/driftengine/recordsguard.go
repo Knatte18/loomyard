@@ -31,10 +31,12 @@ type Records struct {
 	// Committed is true when the copies come from the newest Drift-Records commit;
 	// it is false when no such commit exists and the files are read as they are.
 	Committed bool
-	// Mismatch is true when the files on disk are not the newest Drift-Records commit's:
-	// a hand edit, or a write interrupted before its commit.
+	// Mismatch is true when the files on disk are neither the newest Drift-Records commit's nor a stopped write's.
 	// The copies are then the committed ones.
 	Mismatch bool
+	// Interrupted is true when only a write that stopped before its commit sets the files on disk apart.
+	// The copies are then the committed ones, and Mismatch is false.
+	Interrupted bool
 }
 
 // RecordsDigest returns the sha256 over each file's presence and content, so an absent file differs from an empty one.
@@ -93,8 +95,9 @@ func currentDigest(p Paths) (string, error) {
 }
 
 // ReadRecords reads the two records as the newest commit carrying the Drift-Records trailer holds them.
-// It sets Mismatch when the files on disk differ from that commit's digest.
-// With no such commit it returns the files as they are, with Committed and Mismatch false,
+// It sets Interrupted when the files on disk differ from that commit only by a write that stopped before its commit.
+// It sets Mismatch when they differ in any other way.
+// With no such commit it returns the files as they are, with Committed, Interrupted and Mismatch false,
 // so its records are read unguarded until the first write.
 func ReadRecords(d Deps) (Records, error) {
 	if err := requireSeams("the records guard", seam{"TrailerCommit", d.TrailerCommit != nil}, seam{"FileAt", d.FileAt != nil}); err != nil {
@@ -135,7 +138,15 @@ func ReadRecords(d Deps) (Records, error) {
 		if err != nil {
 			return Records{}, err
 		}
-		records.Mismatch = digest != commit.Value
+		if digest != commit.Value {
+			records.Interrupted, err = holdsStoppedWrite(d.Paths,
+				recordCopy{name: scopeFileName, path: d.Paths.Scope, data: scopeData, found: scopeFound},
+				recordCopy{name: judgedFileName, path: d.Paths.Judged, data: judgedData, found: judgedFound})
+			if err != nil {
+				return Records{}, err
+			}
+			records.Mismatch = !records.Interrupted
+		}
 	}
 	return records, nil
 }
@@ -143,10 +154,9 @@ func ReadRecords(d Deps) (Records, error) {
 // WriteRecords applies change to a copy of the records that `ReadRecords` returns,
 // then writes both files and commits them together.
 // The commit carries the trailer `Drift-Records: <digest of the written files>`, followed by the extra trailers.
-// A difference between the files on disk and the newest Drift-Records commit is never written over,
-// because a write would hide that difference;
-// only restoring the files from that commit clears it.
-// A write interrupted before its commit leaves such a difference.
+// A Mismatch is never written over, because a write would hide that difference;
+// only restoring the files from the newest Drift-Records commit clears it.
+// An earlier write that stopped before its commit is dropped first, so change sees the committed records.
 func WriteRecords(d Deps, change func(scope *ScopeRecord, judged *JudgedRecord) error, extra ...fabriclayout.Trailer) error {
 	if err := requireSeams("the records guard", seam{"CommitWithTrailers", d.CommitWithTrailers != nil}); err != nil {
 		return err
@@ -158,37 +168,45 @@ func WriteRecords(d Deps, change func(scope *ScopeRecord, judged *JudgedRecord) 
 	if records.Mismatch {
 		return fmt.Errorf("drift: the records differ from their newest %s commit, so nothing is written over them; way forward: lym drift amend <slug> --restore", RecordsTrailerKey)
 	}
+	if records.Interrupted {
+		if err := dropStoppedWrite(d); err != nil {
+			return err
+		}
+	}
 	scope, judged := records.Scope, records.Judged
 	if err := change(&scope, &judged); err != nil {
 		return err
 	}
 
-	if err := writeRecord(d.Paths, scopeFileName, d.Paths.Scope, scope); err != nil {
+	if err := clearStage(d.Paths); err != nil {
 		return err
 	}
-	if err := writeRecord(d.Paths, judgedFileName, d.Paths.Judged, judged); err != nil {
+	if err := stageRecord(d.Paths, scopeFileName, d.Paths.Scope, scope); err != nil {
+		return err
+	}
+	if err := stageRecord(d.Paths, judgedFileName, d.Paths.Judged, judged); err != nil {
+		return err
+	}
+	if err := publishRecord(d.Paths, scopeFileName, d.Paths.Scope); err != nil {
+		return err
+	}
+	if err := publishRecord(d.Paths, judgedFileName, d.Paths.Judged); err != nil {
 		return err
 	}
 	digest, err := currentDigest(d.Paths)
 	if err != nil {
 		return err
 	}
-	trailers := append([]fabriclayout.Trailer{{Key: RecordsTrailerKey, Value: digest}}, extra...)
-	if err := d.CommitWithTrailers([]string{durableRel(scopeFileName), durableRel(judgedFileName)}, trailers); err != nil {
-		return fmt.Errorf("drift: commit the records: %w", err)
-	}
-	return nil
-}
-
-// writeRecord writes the record file called name.
-// It keeps the keys of the replaced file that the value's type does not declare.
-func writeRecord[T any](p Paths, name, path string, value T) error {
-	lock, err := recordLock(p, name)
-	if err != nil {
+	if err := commitRecords(d, append([]fabriclayout.Trailer{{Key: RecordsTrailerKey, Value: digest}}, extra...)); err != nil {
 		return err
 	}
-	if err := state.WriteJSON(path, lock, value); err != nil {
-		return fmt.Errorf("drift: write %s: %w", name, err)
+	return clearStage(d.Paths)
+}
+
+// commitRecords commits both record files as they are on disk, with trailers.
+func commitRecords(d Deps, trailers []fabriclayout.Trailer) error {
+	if err := d.CommitWithTrailers([]string{durableRel(scopeFileName), durableRel(judgedFileName)}, trailers); err != nil {
+		return fmt.Errorf("drift: commit the records: %w", err)
 	}
 	return nil
 }

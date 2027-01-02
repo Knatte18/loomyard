@@ -60,6 +60,8 @@ type Paths struct {
 	Listing string
 	// JudgeRequest is the ephemeral request written before each ruling.
 	JudgeRequest string
+	// RecordsStageDir holds the copies of a records write from before it touches the durable files until its commit.
+	RecordsStageDir string
 	// BaselineDir is the directory the capture writes its profile files to.
 	BaselineDir string
 	// BaselineMetaDir is the directory the capture writes its metadata to, such as its provenance; drift never compares it.
@@ -87,6 +89,7 @@ func NewPaths(anchorRoot string) Paths {
 		CompareMarker:   filepath.Join(ephemeral, "compare.lock"),
 		Listing:         filepath.Join(ephemeral, "listing.yaml"),
 		JudgeRequest:    filepath.Join(ephemeral, "judge-request.json"),
+		RecordsStageDir: filepath.Join(ephemeral, "records-stage"),
 		BaselineDir:     baselineDir,
 		BaselineMetaDir: metaDirFor(baselineDir),
 		CurrentDir:      filepath.Join(ephemeral, "current"),
