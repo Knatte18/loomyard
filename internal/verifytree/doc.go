@@ -9,6 +9,9 @@
 // A command naming a key with `gate.gates.<key>.reuse` false is never skipped, nor is one whose config does not load.
 // A site that tells no config compares the command and the tree alone.
 // Otherwise Verify runs the command; only it writes an entry, and only after a pass.
+// A pass writes none when HEAD moved during the run or the worktree is dirty after it.
+// The command may then have read another tree than the one it started on.
+// Bound: an edit made and undone within the run goes unseen.
 // A record in an older format, or a malformed one, reads as no record.
 // Every site of one worktree shares one directory, Dir(anchorRoot).
 //
