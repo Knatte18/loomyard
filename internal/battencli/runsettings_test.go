@@ -91,7 +91,7 @@ func TestPrepareRunSettings(t *testing.T) {
 		{
 			name:     "no profiles file takes the template's default for the recipe",
 			settings: battenshed.RunSettings{Recipe: "darn"},
-			wantDocs: map[string]string{"loom": "code:\n    hard_max_bounces: 2\n    max_bounces: 1\n    reviewer_model: opus[medium]\n"},
+			wantDocs: map[string]string{"loom": "code:\n    hard_max_bounces: 2\n    max_bounces: 1\n    reviewer_model: sonnet[medium]\n"},
 		},
 		{
 			name:     "a sampler task naming the template's light profile writes its loom values and the review on",

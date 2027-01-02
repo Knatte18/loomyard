@@ -11,7 +11,7 @@
 # Each perch's hard cap is its rounds plus one, so `lym loom circling continue` can grant one more round.
 # The Code-Review perch's rounds climb from speed to wide in a darn or sampler block, which sets no other review perch;
 # that perch keeps one round in every tapestry and arras block, where the plan perch gives solid more review than light.
-# Every darn block sets loom.code.reviewer_model to an Opus model-spec:
+# Every darn block sets loom.code.reviewer_model, that of light to a Sonnet model-spec and every other to an Opus one:
 # a darn run's Code-Review perch is its only review,
 # so it judges the entry's work items, decisions and acceptance steps as well as the diff.
 # The darn block of speed sets a Sonnet writer, and those of light, solid and wide leave the writer to the hub's darn.writer.
@@ -54,7 +54,7 @@ light:
   motif:
     motif: {discussion: {max_bounces: 1, hard_max_bounces: 2}}
   darn:
-    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: "opus[medium]"}}
+    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: "sonnet[medium]"}}
   sampler:
     loom: {code: {max_bounces: 1, hard_max_bounces: 2}}
     sampler: {code_review: true}

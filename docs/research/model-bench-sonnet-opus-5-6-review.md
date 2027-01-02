@@ -6,8 +6,8 @@ commit: 0018772e8
 by: sonnet-5-6-review-bench, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the operator decides whether the reviewer of darn profile `light` moves to Sonnet 5.6,
-  and which reviewer the planned darn profile `lean` gets.
+  open; the code reviewer of darn profile `light` is now Sonnet,
+  and the planned darn profile `lean`, whose reviewer the study also weighs, is not yet built.
 ```
 
 Is `claude-sonnet-5-6` good enough as the Code-Review reviewer, and what does it save?

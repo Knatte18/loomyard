@@ -151,11 +151,13 @@ func TestTemplateLadder(t *testing.T) {
 		absent []string
 		// darnModule is the darn block's darn module, nil when the block holds none.
 		darnModule any
+		// darnReviewer is the darn block's code reviewer; no other block sets one.
+		darnReviewer string
 	}{
-		{"speed", 0, 0, 0, 0, []string{"tapestry", "arras"}, map[string]any{"writer": "sonnet[medium]"}},
-		{"light", 1, 1, 1, 1, nil, nil},
-		{"solid", 2, 2, 1, 2, nil, nil},
-		{"wide", 3, 2, 1, 3, []string{"arras"}, nil},
+		{"speed", 0, 0, 0, 0, []string{"tapestry", "arras"}, map[string]any{"writer": "sonnet[medium]"}, "opus[medium]"},
+		{"light", 1, 1, 1, 1, nil, nil, "sonnet[medium]"},
+		{"solid", 2, 2, 1, 2, nil, nil, "opus[medium]"},
+		{"wide", 3, 2, 1, 3, []string{"arras"}, nil, "opus[medium]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {
@@ -236,8 +238,8 @@ func TestTemplateLadder(t *testing.T) {
 					t.Errorf("Settings(%s, %s) code.reviewer_fan = %v; want none, leaving the fan to the hub's config", tt.profile, block, fan)
 				}
 				model, present := code["reviewer_model"]
-				if wantOpus := block == "darn"; present != wantOpus || (present && model != "opus[medium]") {
-					t.Errorf("Settings(%s, %s) code.reviewer_model = %v, present %v; want %q present %v", tt.profile, block, model, present, "opus[medium]", wantOpus)
+				if wantModel := block == "darn"; present != wantModel || (present && model != tt.darnReviewer) {
+					t.Errorf("Settings(%s, %s) code.reviewer_model = %v, present %v; want %q present %v", tt.profile, block, model, present, tt.darnReviewer, wantModel)
 				}
 			}
 		})

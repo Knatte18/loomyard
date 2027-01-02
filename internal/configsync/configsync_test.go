@@ -934,9 +934,9 @@ func TestDecideHubBaseFile_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		lightDarn            = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"opus[medium]\"}}\n"
-		lightDarnSolo        = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: \"\", reviewer_model: \"opus[medium]\"}}\n"
-		lightDarnOperator    = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: standard, reviewer_model: \"opus[medium]\"}}\n"
+		lightDarn            = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"sonnet[medium]\"}}\n"
+		lightDarnSolo        = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: \"\", reviewer_model: \"sonnet[medium]\"}}\n"
+		lightDarnOperator    = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_fan: standard, reviewer_model: \"sonnet[medium]\"}}\n"
 		lightDarnNoModel     = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n"
 		lightDarnOwnModel    = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"sonnet[high]\"}}\n"
 		lightSamplerReview   = "    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n    sampler: {code_review: true}\n"
@@ -1069,7 +1069,7 @@ func TestDecideHubBaseFile_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 			hubFile:      strings.Replace(template, lightDarn, lightDarnOwnModel, 1),
 			baseFile:     withoutReviewerModel,
 			wantAdded:    []string{},
-			wantDiffers:  []string{"light.darn.loom.code.reviewer_model: file \"sonnet[high]\", template \"opus[medium]\""},
+			wantDiffers:  []string{"light.darn.loom.code.reviewer_model: file \"sonnet[high]\", template \"sonnet[medium]\""},
 			wantContains: []string{lightDarnOwnModel},
 		},
 		{
