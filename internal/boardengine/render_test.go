@@ -343,6 +343,8 @@ func TestRender_ParkMark(t *testing.T) {
 		{ID: 3, Handle: "T3", Slug: "free", Title: "Free", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
 		{ID: 4, Handle: "T4", Slug: "drafty", Title: "Drafty", Kind: boardengine.KindTask, Labels: []string{"enhancement"},
 			Status: stringPtr(boardengine.StatusDraft), Parked: "waits for a design"},
+		{ID: 5, Handle: "A1", Slug: "ship", Title: "Ship", Kind: boardengine.KindAction, Script: "deploy",
+			Status: stringPtr(boardengine.StatusDraft), Parked: "waits for a window"},
 	}
 	files, err := boardengine.Render(tasks, "", nil, boardengine.Outputs{Readme: "Home.md", DesignPrefix: "d-"}, renderTime)
 	if err != nil {
@@ -366,6 +368,7 @@ func TestRender_ParkMark(t *testing.T) {
 		{"OwnParkShowsItsReason", "| T2 |", "`parked` **Own**", "**Parked**: waits for a kernel"},
 		{"ProjectParkLinksTheProject", "| T1 |", "`parked` **Member**", "**Parked** by [P1 Group](project-group.md)"},
 		{"ParkedDraftShowsBothTags", "| T4 |", "`draft` `parked` **Drafty**", "**Parked**: waits for a design"},
+		{"ParkedDraftActionShowsBothTags", "| A1 |", "`draft` `parked` **Ship**", "**Parked**: waits for a window"},
 		{"ProjectFactsShowItsOwnPark", "`group` · ", "", "**Parked**: waits for a budget"},
 		{"UnparkedShowsNone", "| T3 |", "**Free**", ""},
 	}

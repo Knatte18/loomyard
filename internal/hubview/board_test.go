@@ -22,8 +22,9 @@ import (
 // boardTestHub returns a hub over a real board in a temp hub directory.
 // The board holds an open project with a nested one that has an approved goal, a held project and a done one.
 // It also holds a running task and a task with a design file and a decision record.
-// The rest are a draft, a parked task, a done task, a note, a released action that a task waits on and a done action,
-// and a recurring note stored under another type label than chore.
+// The rest are a draft, a parked task, a done task and a note.
+// A recurring note is stored under another type label than chore.
+// Its actions are a released one that a task waits on, a done one and a parked draft.
 func boardTestHub(t *testing.T) Hub {
 	t.Helper()
 	hubPath := boardkit.HubWithBoardConfig(t)
@@ -48,6 +49,7 @@ func boardTestHub(t *testing.T) Hub {
 		`{"id":14,"handle":"A2","slug":"shipped","title":"Shipped","kind":"action","labels":[],"script":"deploy","status":"done",`+
 			`"action_commit":"1a2b3c4d5e6f","action_settled":"2029-12-30T10:20:00Z"}`,
 		`{"id":15,"handle":"B2","slug":"upkeep","title":"Upkeep","kind":"note","labels":["bug"],"recur":"weekly","recur_filed":"2026w51"}`,
+		`{"id":16,"handle":"A3","slug":"shiplater","title":"Ship later","kind":"action","labels":[],"script":"deploy","status":"draft","parked":"not yet"}`,
 	)
 	files := map[string]string{
 		"design-ready1.md":   "# Ready body\n\n<script>alert(1)</script>\n",
@@ -145,6 +147,7 @@ func TestBoardPanel(t *testing.T) {
 			`<span class="tag draft">draft</span> Drafty</td>`,
 			`<span class="tag parked">parked</span> Parked task<div class="muted">needs a decision</div></td>`,
 			`<tr class="parked">`,
+			`<span class="tag draft">draft</span> <span class="tag parked">parked</span> Ship later<div class="muted">not yet</div></td>`,
 			"<td>H</td>",
 			`<ul class="brief"><li>A bug.</li></ul>`,
 			"<td>3d</td>",

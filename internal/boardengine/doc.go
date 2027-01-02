@@ -257,6 +257,7 @@
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
 // The open actions stand in a section of README.md of their own, Actions, and in no project's file.
 // A row names the action's script, what it waits for, what waits for it, its status and how its last run ended.
+// Its entry cell leads the title with the same marks as a task's.
 // Neither README.md nor a project's file lists a done entry, a done project included.
 // An open project under a done one stands under the root in README.md.
 // board-data.js and board.html keep the done entries, under a Done section, until a prune removes them.
