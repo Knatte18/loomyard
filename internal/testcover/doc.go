@@ -14,7 +14,8 @@
 // A Toolchain with a MemoryLimit caps the memory of each test and of every process the test starts;
 // the go commands are never capped.
 // A test the cap ends comes back marked MemoryCapped, never as an error:
-// a test the kernel killed, or one whose run failed with the Go runtime's out-of-memory error in its output.
+// a test the kernel killed,
+// or one whose run failed with the Go runtime's error for refused memory or a refused thread in its output.
 //
 // ReadCoverage reads a coverage profile into the block sets a verdict compares:
 // the module-wide set and the measured package's own.

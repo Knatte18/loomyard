@@ -172,6 +172,11 @@ func TestRunAlone(t *testing.T) {
 			want: testcover.RunResult{Name: standInHoards, Action: testcover.ActionFail, MemoryCapped: true},
 		},
 		{
+			// Where the cap counts the stacks of threads, it refuses the stand-in a thread.
+			name: "MemoryCappedWhileItStartsThreads", test: standInStartsThreads, memory: standInMemoryLimit,
+			want: testcover.RunResult{Name: standInStartsThreads, Action: testcover.ActionFail, MemoryCapped: true},
+		},
+		{
 			// The stand-in fails as a test does whose allocation the cap refused.
 			// So the row pins the runtime-error branch on any host.
 			name: "MemoryCappedByTheRuntimesOutOfMemoryLine", test: standInOutOfMemory, memory: standInMemoryLimit,

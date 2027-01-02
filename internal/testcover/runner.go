@@ -97,9 +97,11 @@ func (tc Toolchain) ListTests(importPath, tags string) ([]string, error) {
 
 var testResultLine = regexp.MustCompile(`(?m)^--- (PASS|FAIL|SKIP): (\S+) \(([0-9.]+)s\)$`)
 
-// outOfMemoryLine matches the Go runtime's fatal error for memory the host refused it.
+// memoryRefusedLine matches what the Go runtime prints as it dies of memory the host refused it.
 // A test binary prints it where a memory cap fails the allocation instead of killing the process.
-var outOfMemoryLine = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|cannot allocate memory)`)
+// Memory refused for the stack of a new thread is reported as a thread that could not be created.
+var memoryRefusedLine = regexp.MustCompile(
+	`(?m)^(fatal error: .*(out of memory|cannot allocate memory)|runtime/cgo: pthread_create failed: )`)
 
 // RunAlone runs the top-level test name alone under the test binary bin in dir, writing its profile to profile.
 // The result holds the test's outcome and elapsed time,
@@ -108,7 +110,8 @@ var outOfMemoryLine = regexp.MustCompile(`(?m)^fatal error: .*(out of memory|can
 // A profile of "" runs the test with no coverage profile, as a binary built without coverage needs, and reads none.
 // A failing test is returned as such, never as an error, and so is a test killed at TestTimeout, marked TimedOut.
 // So is a test ended for passing MemoryLimit, marked MemoryCapped:
-// the kernel killed it, or the run failed with the Go runtime's out-of-memory error in its output.
+// the kernel killed it,
+// or the run failed with the Go runtime's error for refused memory or a refused thread in its output.
 func (tc Toolchain) RunAlone(bin, dir, profile, importPath, name string) (RunResult, error) {
 	if profile != "" {
 		if err := os.Remove(profile); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -126,7 +129,7 @@ func (tc Toolchain) RunAlone(bin, dir, profile, importPath, name string) (RunRes
 	cmd.Stdout, cmd.Stderr = out, out
 	logger.Info("testcover: spawning a coverage binary for one test", "binary", bin, "test", name, "memory_limit", tc.MemoryLimit)
 	killed, err := tc.runTestBinary(cmd)
-	capped := tc.MemoryLimit > 0 && err != nil && (killed || outOfMemoryLine.Match(out.buf.Bytes()))
+	capped := tc.MemoryLimit > 0 && err != nil && (killed || memoryRefusedLine.Match(out.buf.Bytes()))
 	logger.Info("testcover: coverage binary ended", "test", name, "error", err, "memory_capped", capped)
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return RunResult{Name: name, Action: ActionFail, TimedOut: true}, nil

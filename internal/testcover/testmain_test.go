@@ -6,6 +6,7 @@ package testcover_test
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,20 +23,25 @@ const standInRecordEnv = "TESTCOVER_STAND_IN_RECORD"
 // The tests the stand-in coverage binary knows, named for the outcome each reports.
 // standInProfileLine is the profile line it writes for a pass.
 const (
-	standInPass        = "TestStandInPass"
-	standInTimed       = "TestStandInTimed"
-	standInSplit       = "TestStandInSplit"
-	standInFail        = "TestStandInFail"
-	standInSkip        = "TestStandInSkip"
-	standInSkipProfile = "TestStandInSkipWithProfile"
-	standInNoProfile   = "TestStandInNoProfile"
-	standInHang        = "TestStandInHangs"
-	standInHoldsPipe   = "TestStandInHoldsPipe"
-	standInSleeps      = "TestStandInSleeps"
-	standInHoards      = "TestStandInHoards"
-	standInOutOfMemory = "TestStandInOutOfMemory"
-	standInProfileLine = "m/p/x.go:3.21,5.2 1 1"
+	standInPass          = "TestStandInPass"
+	standInTimed         = "TestStandInTimed"
+	standInSplit         = "TestStandInSplit"
+	standInFail          = "TestStandInFail"
+	standInSkip          = "TestStandInSkip"
+	standInSkipProfile   = "TestStandInSkipWithProfile"
+	standInNoProfile     = "TestStandInNoProfile"
+	standInHang          = "TestStandInHangs"
+	standInHoldsPipe     = "TestStandInHoldsPipe"
+	standInSleeps        = "TestStandInSleeps"
+	standInStartsThreads = "TestStandInStartsThreads"
+	standInHoards        = "TestStandInHoards"
+	standInOutOfMemory   = "TestStandInOutOfMemory"
+	standInProfileLine   = "m/p/x.go:3.21,5.2 1 1"
 )
+
+// standInThreads is how many threads standInStartsThreads keeps.
+// At the usual 8 MB a stack, they pass the memory limit of the tests where the cap counts stacks.
+const standInThreads = 64
 
 // standInHoardMegabytes is the memory standInHoards keeps before it passes.
 // It stops there, so a memory cap that does not hold fails the test and never the machine.
@@ -68,6 +74,7 @@ func TestMain(m *testing.M) {
 // The test standInHoldsPipe passes and exits, leaving a child that holds the output pipe for standInChildSleep;
 // it records the child's pid in the file standInChildPIDSuffix names.
 // The test standInHoards keeps standInHoardMegabytes megabytes, writing each one, and then passes.
+// The test standInStartsThreads keeps standInThreads threads and then does as standInHoards does.
 // The test standInOutOfMemory prints the Go runtime's out-of-memory line and exits 2 without allocating.
 func runStandIn(record string, args []string) int {
 	if err := os.WriteFile(record, []byte(strings.Join(args, "\n")), 0o644); err != nil {
@@ -148,6 +155,17 @@ func runStandIn(record string, args []string) int {
 		if err := os.WriteFile(record+standInChildPIDSuffix, []byte(strconv.Itoa(child.Process.Pid)), 0o644); err != nil {
 			return 1
 		}
+	case standInStartsThreads:
+		for range standInThreads {
+			started := make(chan struct{})
+			go func() {
+				runtime.LockOSThread()
+				close(started)
+				select {}
+			}()
+			<-started
+		}
+		fallthrough
 	case standInHoards:
 		kept := make([][]byte, 0, standInHoardMegabytes)
 		for range standInHoardMegabytes {
