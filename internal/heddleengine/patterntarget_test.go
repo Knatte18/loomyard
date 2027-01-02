@@ -238,6 +238,12 @@ func TestApplyPatternChanges(t *testing.T) {
 			want:      []pattern.LocalEntry{{ID: "PATTERN-a", Topic: "Code", Rule: "Old.", Background: "- First \"one\".\n- Two.\n- Three."}},
 		},
 		{
+			name:    "BackgroundEditThatOnlyIndentsIsMade",
+			entries: []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- A.\n- B."}},
+			changes: []PatternChange{{ID: "PATTERN-a", OldBackground: "- B.", NewBackground: "  - B."}},
+			want:    []pattern.LocalEntry{{ID: "PATTERN-a", Rule: "Old.", Background: "- A.\n  - B."}},
+		},
+		{
 			name:    "BackgroundEditOfATextNotHeldIsRefused",
 			entries: []pattern.LocalEntry{held},
 			changes: []PatternChange{{ID: "PATTERN-a", OldBackground: "Gone.", NewBackground: "New."}},

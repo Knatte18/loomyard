@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/stencil"
@@ -125,7 +126,12 @@ func (e LocalEntry) WithBackgroundEdit(oldText, newText string) (LocalEntry, err
 // HoldsBackgroundEdit reports whether the background already reads as it does once newText has replaced oldText.
 // It reports false where newText is a part of oldText, since finding newText then shows nothing.
 func (e LocalEntry) HoldsBackgroundEdit(oldText, newText string) bool {
-	if !strings.Contains(e.Background, strings.TrimSpace(newText)) || strings.Contains(oldText, newText) {
+	// An edit trims the background, so the blanks at an end of newText may be gone from that end of it.
+	holdsNew := strings.Contains(e.Background, newText) ||
+		strings.HasSuffix(e.Background, strings.TrimRightFunc(newText, unicode.IsSpace)) ||
+		strings.HasPrefix(e.Background, strings.TrimLeftFunc(newText, unicode.IsSpace)) ||
+		e.Background == strings.TrimSpace(newText)
+	if !holdsNew || strings.Contains(oldText, newText) {
 		return false
 	}
 	return strings.Contains(newText, oldText) || !strings.Contains(e.Background, oldText)
