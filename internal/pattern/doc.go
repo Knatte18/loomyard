@@ -49,7 +49,8 @@
 // a fixer reads it only when a fix goes beyond the lines a failure names.
 // Every directive stencil carries one optional `{{.pattern_changes}}` marker.
 // Directive fills it with the task's declared changes.
-// A listed entry is followed and judged by its listed new text, never by the overview's current text.
+// An entry listed with a new text is followed and judged by it, never by the overview's current text.
+// One listed as `background` keeps its rule and is read with its background edited.
 // Inlining the overview guarantees every agent that acts on the code sees the rules.
 // It also keeps the prompt prefix cache-stable.
 // The background files stay fixed relative `pattern/` and `pattern.local/` pointers in the stencil's own body.
