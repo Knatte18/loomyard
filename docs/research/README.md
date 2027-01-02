@@ -325,6 +325,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 ## tokens — token use, cost and models
 
+- [spend-2026-12-27](tokens/spend-2026-12-27/report.md) — a week of this hub's Claude spend by role, what the large roles read and do not use, what small changes and a second review round pay for, and ten ranked savings.
+  Outcome: open; nothing has yet acted on the study.
 - [spend-2026-12-02](tokens/spend-2026-12-02/report.md) — one week of Claude spend on every hub, by hub, row, role, model, effort and cache, and the five largest savings.
   Outcome: open; the Code-Review fixer on Haiku and the hub orch on Sonnet were neither tried nor turned down.
 - [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — what Code-Review costs per run after the cache and lens cuts, where a fixer session spends, and three next cuts.
