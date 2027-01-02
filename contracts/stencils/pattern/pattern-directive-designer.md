@@ -17,7 +17,7 @@
 {{.pattern_overview}}
 {{.pattern_changes}}
 
-- Read every background file under pattern/ that the entries above link to and that touches a decision you are making. pattern/ lies beside `PATTERN.md`: in your working directory, or at the repository's root when your working directory holds no `PATTERN.md`. A background link that opens with `#` names a heading of `PATTERN.local.md` in your working directory, where that entry's background stands. That file holds every background, so search it for the lines that open with `# PATTERN-` and read only the sections you need.
+- Read every background file under pattern/ or pattern.local/ that the entries above link to and that touches a decision you are making. pattern/ lies beside `PATTERN.md`: in your working directory, or at the repository's root when your working directory holds no `PATTERN.md`. pattern.local/ lies in your working directory.
 - Every decision must comply with these entries, or name the entry it changes and say why.
 - List in the decision record's `## PATTERN changes` every entry your design adds, changes or removes, in the shape `loom-discussion-spec.md` defines, and make no PATTERN edit yourself: the edit lands in a plan card, or, for an entry of `PATTERN.local.md`, is written by the task's landing from that section.
 - Before adding an entry, read the bar it must pass: `{{.stencils_dir}}/pattern/pattern-fragment-entry-bar.md`.

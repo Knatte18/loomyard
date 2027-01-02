@@ -19,10 +19,14 @@
 //
 // # The local form
 //
-// A repository can keep its rules out of git instead: `PATTERN.local.md` at the anchor, rendered and git-excluded.
-// It is one file: an overview of entry lines like the committed one's, then each background under a heading of its ID.
-// An entry's background link names that heading, so it opens with `#`.
-// The file is read at the anchor alone, and only its overview part is inlined.
+// A repository can keep its rules out of git instead, in files rendered at the anchor and git-excluded.
+// `PATTERN.local.md` is an overview of entry lines like the committed one's,
+// and `pattern.local/<the entry's own name>.md` beside it holds an entry's background, which the entry's link names.
+// The overview is read at the anchor alone.
+// An earlier render left each background in `PATTERN.local.md` itself, under a heading of its ID.
+// Until the next render gives such a worktree the files, a read of the overview leaves those backgrounds out.
+// The relative links of a local entry's text resolve from the anchor;
+// its rendered background file holds them as they resolve from there.
 // When both forms are there, both are read, the committed overview first.
 // An ID both hold is read from the committed form, since that text travels, is reviewed and reverts with the code.
 // The growth checks of the overview read the committed form alone, since a branch never holds the local one.
@@ -48,8 +52,8 @@
 // A listed entry is followed and judged by its listed new text, never by the overview's current text.
 // Inlining the overview guarantees every agent that acts on the code sees the rules.
 // It also keeps the prompt prefix cache-stable.
-// The background files stay a fixed relative `pattern/` pointer in the stencil's own body.
-// Sessions run at the anchor, so the pointer resolves beside an overview there.
+// The background files stay fixed relative `pattern/` and `pattern.local/` pointers in the stencil's own body.
+// Sessions run at the anchor, so each pointer resolves beside an overview there.
 // An interpolated absolute path would vary per worktree and defeat equality checks across worktrees.
 //
 // # The bar for a new entry

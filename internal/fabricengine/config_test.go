@@ -20,7 +20,7 @@ func TestWarpExcludePathsAddsTheHubsListToTheShippedOne(t *testing.T) {
 
 	shipped := []string{
 		"CLAUDE.local.md", "AGENTS.override.md", ".heddle", ".claude/settings.local.json",
-		".claude/skills/board-policy/SKILL.md", "PATTERN.local.md",
+		".claude/skills/board-policy/SKILL.md", "PATTERN.local.md", "pattern.local",
 	}
 	tests := []struct {
 		name string

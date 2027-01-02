@@ -208,7 +208,9 @@ func placeTitle(targets []Target) string {
 			sessions = append(sessions, promptReach(target))
 			continue
 		}
-		parts = append(parts, "`"+target.File+"`")
+		for _, rel := range TargetFiles(target.Name) {
+			parts = append(parts, "`"+rel+"`")
+		}
 	}
 	if len(sessions) > 0 {
 		parts = append(parts, "system prompt of "+joinedList(sessions))

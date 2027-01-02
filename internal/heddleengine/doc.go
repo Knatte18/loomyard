@@ -47,7 +47,9 @@
 // A repository entry aimed at the target adds a rule of the hub's own.
 //
 // The pattern-file target holds the repository's PATTERN rules, for a repository that keeps them out of git.
-// It renders into PATTERN.local.md, which is read beside a committed PATTERN.md.
+// It renders an overview into PATTERN.local.md, which is read beside a committed PATTERN.md,
+// and the background of each entry that has one into a file of its own, `pattern.local/PATTERN-<name>.md`.
+// A render writes only the ones whose text changed, and removes the background files no entry has any more.
 // Each of its entries is one PATTERN entry, under the lower-cased ID as its slug and aimed at no other target.
 // Its text is an optional `## <topic>` line, the one-line entry bullet, and the entry's background.
 // ImportPatternEntries stores a committed PATTERN's entries.
@@ -55,7 +57,7 @@
 //
 // Heddle renders files at the Bolt checkout's root, beside heddle.json, one per thing a reader looks for;
 // BoltFiles lists them.
-// AGENT-FILES.md shows what a worktree's CLAUDE.local.md, AGENTS.override.md and PATTERN.local.md receive.
+// AGENT-FILES.md shows what a worktree's CLAUDE.local.md, AGENTS.override.md, PATTERN.local.md and pattern.local receive.
 // SESSION-PROMPTS.md shows what every Claude and Codex session's prompt carries.
 // BOARD-POLICY.md shows the board-policy skill as a worktree receives it, and CLAUDE-SETTINGS.md the Claude settings.
 // ORCH.md shows what an orch session reads at its launch:

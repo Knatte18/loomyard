@@ -83,8 +83,8 @@ const (
 	RoleFixer
 )
 
-// The background pointer "pattern/" stays a fixed literal in the directive stencil files;
-// it is never interpolated from a constant or a path.
+// The background pointers "pattern/" and "pattern.local/" stay fixed literals in the directive stencil files;
+// they are never interpolated from a constant or a path.
 // That keeps fixed-string equality and substring comparisons meaningful in tests.
 //
 // Each Role has its own directive stencil name.

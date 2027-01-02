@@ -59,16 +59,26 @@ func TestRenderLocal(t *testing.T) {
 	t.Parallel()
 	got := RenderLocal([]LocalEntry{
 		{ID: "PATTERN-a", Topic: "Code", Rule: "Rule a.", Background: "# PATTERN-a\n\nWhy a."},
-		{ID: "PATTERN-b", Topic: "Docs", Rule: "Rule b. (test)", Background: "Why b."},
+		{ID: "PATTERN-b", Topic: "Docs", Rule: "Rule b. (test)", Background: "See [a](#pattern-a), [its file](pattern/PATTERN-a.md#top), [c](#pattern-c), [own](#pattern-b) and [below](#below).\n" +
+			"See [`x`](docs/x.md#y \"X\"), [site](https://example.com/y) and `[code](docs/x.md)`.\n" +
+			"See [angle](<docs/x.md>), [colon](docs/a:b.md#c:d) and [ref].\n\n[ref]: docs/x.md\n[^note]: docs/x.md\n[Why]: docs decide.\n\n" +
+			"`` ` `` keeps [y](docs/y.md), then `a wrapped\nspan` and [z](docs/z.md) in `z`.\n- A ` alone.\n- [w](docs/w.md) and `w`.\n\n```\n[fenced](docs/x.md)\n```"},
 		{ID: "PATTERN-c", Topic: "Code", Rule: "Rule c."},
 		{ID: "PATTERN-d", Rule: "Rule d."},
 	})
-	want := "# Local PATTERN entries\n\n" +
-		"- `PATTERN-d` — Rule d.\n\n" +
-		"## Code\n\n- `PATTERN-a` — Rule a. — [background](#pattern-a)\n- `PATTERN-c` — Rule c.\n\n" +
-		"## Docs\n\n- `PATTERN-b` — Rule b. (test) — [background](#pattern-b)\n\n" +
-		"# PATTERN-a\n\nWhy a.\n\n# PATTERN-b\n\nWhy b.\n"
-	if got != want {
+	want := []LocalFile{
+		{Path: "PATTERN.local.md", Text: "# Local PATTERN entries\n\n" +
+			"- `PATTERN-d` — Rule d.\n\n" +
+			"## Code\n\n- `PATTERN-a` — Rule a. — [background](pattern.local/PATTERN-a.md)\n- `PATTERN-c` — Rule c.\n\n" +
+			"## Docs\n\n- `PATTERN-b` — Rule b. (test) — [background](pattern.local/PATTERN-b.md)\n"},
+		{Path: "pattern.local/PATTERN-a.md", Text: "# PATTERN-a\n\nWhy a.\n"},
+		{Path: "pattern.local/PATTERN-b.md", Text: "# PATTERN-b\n\n" +
+			"See [a](PATTERN-a.md), [its file](PATTERN-a.md#top), [c](#pattern-c), [own](#pattern-b) and [below](#below).\n" +
+			"See [`x`](../docs/x.md#y \"X\"), [site](https://example.com/y) and `[code](docs/x.md)`.\n" +
+			"See [angle](<../docs/x.md>), [colon](../docs/a:b.md#c:d) and [ref].\n\n[ref]: ../docs/x.md\n[^note]: docs/x.md\n[Why]: docs decide.\n\n" +
+			"`` ` `` keeps [y](../docs/y.md), then `a wrapped\nspan` and [z](../docs/z.md) in `z`.\n- A ` alone.\n- [w](../docs/w.md) and `w`.\n\n```\n[fenced](docs/x.md)\n```\n"},
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("RenderLocal() = %q; want %q", got, want)
 	}
 }
@@ -152,12 +162,12 @@ func TestCommittedEntries(t *testing.T) {
 			name: "BackgroundFollowsItsLinkAndItsRelativeLinksResolveFromTheAnchor",
 			files: map[string]string{
 				"PATTERN.md":     "- `PATTERN-a` — Rule a. — [background](notes/why-a.md)\n",
-				"notes/why-a.md": "Why a. See [PATTERN-b](PATTERN-b.md#top), [research](../docs/research/x.md \"Research\"), [site](https://example.com/y) and [below](#below).\n",
+				"notes/why-a.md": "Why a. See [PATTERN-b](PATTERN-b.md#top), [research](../docs/research/x.md \"Research\"), [site](https://example.com/y) and [below](#below).\n\n[ref]: ../docs/x.md\n",
 			},
 			want: []LocalEntry{{
 				ID:         "PATTERN-a",
 				Rule:       "Rule a.",
-				Background: "Why a. See [PATTERN-b](#pattern-b), [research](docs/research/x.md \"Research\"), [site](https://example.com/y) and [below](#below).",
+				Background: "Why a. See [PATTERN-b](#pattern-b), [research](docs/research/x.md \"Research\"), [site](https://example.com/y) and [below](#below).\n\n[ref]: docs/x.md",
 			}},
 		},
 	}

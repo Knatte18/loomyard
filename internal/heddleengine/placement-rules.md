@@ -22,7 +22,7 @@ Apply them when you add an instruction, and when you move one that sits in the w
   one spec under `contracts/specs`, printed by its own verb, when the orch, a skill or a heddle file needs them too.
   Every other text of a role that does the job includes or points at it, and no skill body holds the rules.
 - A structural rule of the repository's code: an entry of its committed `PATTERN.md`,
-  or, in a repository that keeps its rules out of git, an entry aimed at `pattern-file`, which renders into `PATTERN.local.md`.
+  or, in a repository that keeps its rules out of git, an entry aimed at `pattern-file`, which renders into `PATTERN.local.md` and `pattern.local/`.
 - How a command is used: its skill, such as `ly:board`, or its `--help`.
 
 An entry that fits only some repositories carries a condition, so it reaches only those:

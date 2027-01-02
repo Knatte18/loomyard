@@ -594,7 +594,7 @@ func TestHeddleCLI(t *testing.T) {
 					map[string]any{"target": "agents-file", "files": []any{"CLAUDE.local.md", "AGENTS.override.md"}},
 					map[string]any{"target": "claude-settings", "files": []any{heddleengine.ClaudeSettingsFile}},
 					map[string]any{"target": "board-policy-skill", "files": []any{heddleengine.BoardPolicySkillFile}},
-					map[string]any{"target": "pattern-file", "files": []any{"PATTERN.local.md"}},
+					map[string]any{"target": "pattern-file", "files": []any{"PATTERN.local.md", "pattern.local"}},
 				}
 				if got := listed.Raw["file_targets"]; !reflect.DeepEqual(got, wantFileTargets) {
 					t.Errorf("list file_targets = %v; want %v", got, wantFileTargets)
@@ -768,11 +768,14 @@ func TestHeddleCLI(t *testing.T) {
 				if got := env.Raw["imported"]; !reflect.DeepEqual(got, []any{"PATTERN-a", "PATTERN-b"}) {
 					t.Errorf("imported = %v; want both entries", got)
 				}
-				if _, err := os.Stat(filepath.Join(cwd, heddleengine.PatternLocalFile)); err != nil {
-					t.Fatalf("stat the rendered file: %v", err)
+				backgroundFile := filepath.Join(cwd, "pattern.local", "PATTERN-a.md")
+				for _, rendered := range []string{filepath.Join(cwd, heddleengine.PatternLocalFile), backgroundFile} {
+					if _, err := os.Stat(rendered); err != nil {
+						t.Fatalf("stat the rendered file: %v", err)
+					}
 				}
-				if status := git(t, cwd, "status", "--porcelain", "--", heddleengine.PatternLocalFile); status != "" {
-					t.Errorf("git status of the rendered file = %q; want it excluded", status)
+				if status := git(t, cwd, "status", "--porcelain", "--", heddleengine.PatternLocalFile, "pattern.local"); status != "" {
+					t.Errorf("git status of the rendered files = %q; want them excluded", status)
 				}
 
 				if err := os.Remove(filepath.Join(cwd, "PATTERN.md")); err != nil {
@@ -788,12 +791,12 @@ func TestHeddleCLI(t *testing.T) {
 				if err != nil || len(warnings) != 0 {
 					t.Fatalf("changeStoreAndRender() = %v, %v; want no warning and no error", warnings, err)
 				}
-				const wantRules = "# Local PATTERN entries\n\n- `PATTERN-c` — Rule c.\n\n## Code\n\n- `PATTERN-a` — Rule a. — [background](#pattern-a)\n- `PATTERN-b` — New rule b.\n"
+				const wantRules = "# Local PATTERN entries\n\n- `PATTERN-c` — Rule c.\n\n## Code\n\n- `PATTERN-a` — Rule a. — [background](pattern.local/PATTERN-a.md)\n- `PATTERN-b` — New rule b.\n"
 				if rules, err := pattern.ReadRules(cwd, cwd); err != nil || string(rules) != wantRules {
 					t.Errorf("ReadRules() with no committed form = %q, %v; want %q", rules, err, wantRules)
 				}
-				if rendered, err := os.ReadFile(filepath.Join(cwd, heddleengine.PatternLocalFile)); err != nil || !strings.HasSuffix(string(rendered), "\n# PATTERN-a\n\nWhy a.\n") {
-					t.Errorf("%s after the change = %q, %v; want the background kept", heddleengine.PatternLocalFile, rendered, err)
+				if rendered, err := os.ReadFile(backgroundFile); err != nil || !strings.HasSuffix(string(rendered), "\n# PATTERN-a\n\nWhy a.\n") {
+					t.Errorf("%s after the change = %q, %v; want the background kept", backgroundFile, rendered, err)
 				}
 				if rec.saves != 2 || len(rec.syncs) != 2 {
 					t.Errorf("saves = %d, syncs = %d; want one of each per write", rec.saves, len(rec.syncs))

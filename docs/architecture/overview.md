@@ -45,7 +45,7 @@ shuttle            runs one agent for any of these, from its prompt to its outpu
 8. **Your project stays clean.** What `lym` writes for itself never ends up in your project's branches.
 
 The rules that keep the code this way are the PATTERN entries, which `heddle` keeps outside this repository.
-Each worktree of the hub gets them in `PATTERN.local.md`, and `lym heddle list` names them.
+Each worktree of the hub gets them in `PATTERN.local.md`, with the background of each in `pattern.local/`, and `lym heddle list` names them.
 
 ## Modules
 

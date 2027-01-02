@@ -24,7 +24,8 @@ func (c *heddleCLI) importPatternCmd() *cobra.Command {
 
 It copies each entry of this worktree's PATTERN.md, with its topic and its file
 under pattern/, into the store, aimed at ` + heddleengine.PatternFileTarget + `. They render into the
-git-excluded ` + heddleengine.PatternLocalFile + ` at every worktree's anchor.
+git-excluded ` + heddleengine.PatternLocalFile + ` and, a file per background, ` + heddleengine.PatternLocalDir + `/
+at every worktree's anchor.
 An entry heddle already holds takes the imported text.
 Prose outside the entry lines is not copied.
 

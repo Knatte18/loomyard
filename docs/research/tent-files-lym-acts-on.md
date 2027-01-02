@@ -130,7 +130,7 @@ where no higher layer sets the key and the variable is unset outside.
 ### Files in the code worktree that reach later sessions
 
 `CLAUDE.md`, `AGENTS.md`, `PATTERN.md` and `pattern/` are the repository's own, written by its authors and by writers.
-lym renders `CLAUDE.local.md`, `AGENTS.override.md`, `PATTERN.local.md`, `.claude/settings.local.json`
+lym renders `CLAUDE.local.md`, `AGENTS.override.md`, `PATTERN.local.md`, `pattern.local/`, `.claude/settings.local.json`
 and `.claude/skills/board-policy/SKILL.md` at each worktree's anchor, and keeps them out of git.
 An agent that changes one of these files steers later agents, and a settings file can also hold hooks that run.
 lym runs none of the files itself,

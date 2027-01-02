@@ -1,4 +1,4 @@
-// local.go holds PATTERN's local form: the rendered, git-excluded file beside a worktree's own files.
+// local.go holds PATTERN's local form: the rendered, git-excluded overview and background files at a worktree's anchor.
 // It holds the form's entry text, its render and read, and the merge with the committed overview.
 
 package pattern
@@ -12,20 +12,31 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/stencil"
 )
 
-// LocalFileName is the file name of PATTERN's local form at a worktree's anchor.
+// LocalFileName is the file name of the local form's overview at a worktree's anchor.
 const LocalFileName = "PATTERN.local.md"
 
+// LocalBackgroundDir is the directory of the local form's background files at a worktree's anchor.
+const LocalBackgroundDir = "pattern.local"
+
 const (
-	// localTitle opens the overview part of the local form.
+	// entryIDPrefix opens every entry ID.
+	entryIDPrefix = "PATTERN-"
+	// backgroundFileSuffix ends the name of an entry's background file, after the entry ID.
+	backgroundFileSuffix = ".md"
+	// localTitle opens the overview of the local form.
 	localTitle = "# Local PATTERN entries"
 	// topicPrefix opens a topic heading of an overview, and the optional topic line of a local entry's text.
 	topicPrefix = "## "
-	// localBackgroundPrefix opens the heading of an entry's background in the local form.
-	// The first line opening with it ends the overview part.
-	localBackgroundPrefix = "# PATTERN-"
+	// inlineBackgroundPrefix opens the heading of a background that stands in the overview's file.
+	// A local form rendered before each background had a file of its own has that shape.
+	// The first line opening with it ends the overview.
+	inlineBackgroundPrefix = "# " + entryIDPrefix
+	// committedBackgroundDir is the directory of the committed form's background files at a worktree's anchor.
+	committedBackgroundDir = "pattern"
 )
 
 // localEntryLineRe matches a well-formed entry line, capturing the entry ID and what follows the separator.
@@ -96,9 +107,21 @@ func (e LocalEntry) WithRule(rule string) LocalEntry {
 	return e
 }
 
-// LocalOverview renders the overview part of the local form from entries in their order.
+// LocalFile is one file of the local form.
+// Path is slash-separated and relative to the anchor.
+type LocalFile struct {
+	Path string
+	Text string
+}
+
+// localBackgroundPath returns the anchor-relative slash path of the background file of the entry named id.
+func localBackgroundPath(id string) string {
+	return path.Join(LocalBackgroundDir, id+backgroundFileSuffix)
+}
+
+// LocalOverview renders the overview of the local form from entries in their order.
 // The entries stand grouped by topic, the topics in the order they first appear and the entries without one first.
-// The link of an entry with a background names the heading of that background in the same file.
+// The link of an entry with a background names that background's own file.
 func LocalOverview(entries []LocalEntry) string {
 	topics := []string{""}
 	lines := map[string][]string{}
@@ -108,7 +131,7 @@ func LocalOverview(entries []LocalEntry) string {
 		}
 		line := "- `" + entry.ID + "` — " + entry.Rule
 		if entry.Background != "" {
-			line += " — [background](#" + strings.ToLower(entry.ID) + ")"
+			line += " — [background](" + localBackgroundPath(entry.ID) + ")"
 		}
 		lines[entry.Topic] = append(lines[entry.Topic], line)
 	}
@@ -125,24 +148,170 @@ func LocalOverview(entries []LocalEntry) string {
 	return strings.Join(sections, "\n\n") + "\n"
 }
 
-// RenderLocal renders the local form's text from entries in their order:
-// the overview, then each background under a heading that is its entry's ID.
-func RenderLocal(entries []LocalEntry) string {
-	sections := []string{strings.TrimSuffix(LocalOverview(entries), "\n")}
+// RenderLocal renders the files of the local form from entries in their order:
+// the overview first, then one file per background, under a heading that is its entry's ID.
+// The relative links of an entry's background resolve from the anchor, and those of its file from the file's place.
+// A link to the heading of another entry's background becomes a link to that background's file.
+func RenderLocal(entries []LocalEntry) []LocalFile {
+	files := []LocalFile{{Path: LocalFileName, Text: LocalOverview(entries)}}
+	held := map[string]bool{}
+	for _, entry := range entries {
+		held[entry.ID] = entry.Background != ""
+	}
 	for _, entry := range entries {
 		if entry.Background == "" {
 			continue
 		}
+		text := linksFromBackgroundDir(entry.Background, entry.ID, held) + "\n"
 		heading := "# " + entry.ID
 		if first, _, _ := strings.Cut(entry.Background, "\n"); strings.TrimSpace(first) != heading {
-			sections = append(sections, heading)
+			text = heading + "\n\n" + text
 		}
-		sections = append(sections, entry.Background)
+		files = append(files, LocalFile{Path: localBackgroundPath(entry.ID), Text: text})
 	}
-	return strings.Join(sections, "\n\n") + "\n"
+	return files
 }
 
-// ReadLocalOverview returns the overview part of the local form of the worktree at worktreeRoot, without backgrounds.
+var (
+	// backtickRunOrLinkRe matches a run of backticks or a markdown link or image.
+	// It captures the run first, and then the link's target and optional title.
+	// A target in angle brackets is captured with them.
+	backtickRunOrLinkRe = regexp.MustCompile("(`+)|" + `\]\((<[^>\n]*>|[^)\s]+)(\s[^)]*)?\)`)
+	// backtickRunRe matches a run of backticks.
+	backtickRunRe = regexp.MustCompile("`+")
+	// referenceDefinitionRe matches the line of a link reference definition, capturing its target.
+	// A footnote definition does not match, and neither does a line with other text than a title after the target.
+	referenceDefinitionRe = regexp.MustCompile(`^ {0,3}\[[^\]^][^\]]*\]:\s+(<[^>\n]*>|\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$`)
+	// headingLineRe matches a heading line.
+	headingLineRe = regexp.MustCompile(`^ {0,3}#{1,6}(?:\s|$)`)
+	// listItemOrTableRowRe matches a line that opens a list item or is a table row.
+	listItemOrTableRowRe = regexp.MustCompile(`^\s*(?:[-+*]\s|\d{1,9}[.)]\s|\|)`)
+	// urlSchemeRe matches the scheme that opens a URL.
+	urlSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+)
+
+// linksFromBackgroundDir rewrites the links of a background so they resolve from the directory of background files.
+// The background is that of the entry owner, and its relative links resolve from the anchor.
+// The map held says of each entry ID whether that entry has a background.
+// Text in a code span or a fenced code block is left as it is.
+func linksFromBackgroundDir(background, owner string, held map[string]bool) string {
+	lines := strings.SplitAfter(background, "\n")
+	fenced := codefence.Lines(lines)
+	fromBackgroundDir := func(target string) string { return targetFromBackgroundDir(target, owner, held) }
+	// A code span may wrap onto the next line, so the lines of one block are read as one text.
+	var out, block strings.Builder
+	endBlock := func() {
+		out.WriteString(rewriteInlineTargets(block.String(), fromBackgroundDir))
+		block.Reset()
+	}
+	for i, line := range lines {
+		if fenced[i] || strings.TrimSpace(line) == "" {
+			endBlock()
+			out.WriteString(line)
+			continue
+		}
+		heading := headingLineRe.MatchString(line)
+		if heading || listItemOrTableRowRe.MatchString(line) {
+			endBlock()
+		}
+		block.WriteString(rewriteDefinitionTarget(line, fromBackgroundDir))
+		if heading {
+			endBlock()
+		}
+	}
+	endBlock()
+	return out.String()
+}
+
+// rewriteInlineTargets applies rewrite to the target of each inline link and image in text outside its code spans.
+// A target in angle brackets is passed without them and keeps them.
+func rewriteInlineTargets(text string, rewrite func(target string) string) string {
+	var out strings.Builder
+	for {
+		found := backtickRunOrLinkRe.FindStringSubmatchIndex(text)
+		if found == nil {
+			out.WriteString(text)
+			return out.String()
+		}
+		start, end := found[0], found[1]
+		if found[2] >= 0 {
+			end += codeSpanRestLength(text[end:], end-start)
+			out.WriteString(text[:end])
+		} else {
+			title := ""
+			if found[6] >= 0 {
+				title = text[found[6]:found[7]]
+			}
+			out.WriteString(text[:start] + "](" + rewriteBracketedTarget(text[found[4]:found[5]], rewrite) + title + ")")
+		}
+		text = text[end:]
+	}
+}
+
+// codeSpanRestLength returns how much of text belongs to a code span opened by a backtick run just before it.
+// The argument opening is the length of that run.
+// It returns 0 when no run of that length closes the span, which leaves the opening run as plain text.
+func codeSpanRestLength(text string, opening int) int {
+	for _, run := range backtickRunRe.FindAllStringIndex(text, -1) {
+		if run[1]-run[0] == opening {
+			return run[1]
+		}
+	}
+	return 0
+}
+
+// rewriteDefinitionTarget applies rewrite to the target of line when it is a link reference definition.
+// It returns any other line as it is.
+// A target in angle brackets is passed without them and keeps them.
+func rewriteDefinitionTarget(line string, rewrite func(target string) string) string {
+	found := referenceDefinitionRe.FindStringSubmatchIndex(line)
+	if found == nil {
+		return line
+	}
+	start, end := found[2], found[3]
+	return line[:start] + rewriteBracketedTarget(line[start:end], rewrite) + line[end:]
+}
+
+// rewriteBracketedTarget applies rewrite to a link target that may stand in angle brackets.
+// The result keeps the brackets.
+func rewriteBracketedTarget(target string, rewrite func(target string) string) string {
+	if bare, opened := strings.CutPrefix(target, "<"); opened {
+		if bare, closed := strings.CutSuffix(bare, ">"); closed {
+			return "<" + rewrite(bare) + ">"
+		}
+	}
+	return rewrite(target)
+}
+
+// targetFromBackgroundDir rewrites a link target that resolves from the anchor to resolve from the background directory.
+// The entry owner is the one whose background holds the link.
+// The map held says of each entry ID whether that entry has a background.
+func targetFromBackgroundDir(target, owner string, held map[string]bool) string {
+	file, fragment, hasFragment := strings.Cut(target, "#")
+	if file == "" {
+		name, isEntry := strings.CutPrefix(fragment, strings.ToLower(entryIDPrefix))
+		if id := entryIDPrefix + name; isEntry && id != owner && held[id] {
+			return id + backgroundFileSuffix
+		}
+		return target
+	}
+	if strings.HasPrefix(target, "/") || urlSchemeRe.MatchString(target) {
+		return target
+	}
+	switch path.Dir(file) {
+	case ".", committedBackgroundDir, LocalBackgroundDir:
+		if id, isBackground := strings.CutSuffix(path.Base(file), backgroundFileSuffix); isBackground && held[id] {
+			if hasFragment {
+				return path.Base(file) + "#" + fragment
+			}
+			return path.Base(file)
+		}
+	}
+	return path.Join("..", target)
+}
+
+// ReadLocalOverview returns the overview of the local form of the worktree at worktreeRoot.
+// A background that stands in the overview's file, as an earlier render left it, is left out.
 // The file is read at the anchor anchorPath alone, and an empty anchorPath reads the worktree root.
 // It returns nil when the anchor holds no local form.
 func ReadLocalOverview(anchorPath, worktreeRoot string) ([]byte, error) {
@@ -152,7 +321,7 @@ func ReadLocalOverview(anchorPath, worktreeRoot string) ([]byte, error) {
 		return nil, err
 	}
 	text := stencil.StripLeadingComment(strings.ReplaceAll(string(data), "\r\n", "\n"))
-	if overview, _, found := strings.Cut(text, "\n"+localBackgroundPrefix); found {
+	if overview, _, found := strings.Cut(text, "\n"+inlineBackgroundPrefix); found {
 		text = strings.TrimRight(overview, "\n") + "\n"
 	}
 	return []byte(text), nil
@@ -258,18 +427,30 @@ var (
 // Any other relative target is joined under backgroundDir.
 // A fragment-only, absolute or schemed target is left as it is.
 func rebaseBackgroundLinks(background, backgroundDir string) string {
-	return markdownLinkTargetRe.ReplaceAllStringFunc(background, func(match string) string {
+	rebase := func(target string) string { return rebaseBackgroundTarget(target, backgroundDir) }
+	lines := strings.SplitAfter(background, "\n")
+	fenced := codefence.Lines(lines)
+	for i, line := range lines {
+		if !fenced[i] {
+			lines[i] = rewriteDefinitionTarget(line, rebase)
+		}
+	}
+	return markdownLinkTargetRe.ReplaceAllStringFunc(strings.Join(lines, ""), func(match string) string {
 		link := markdownLinkTargetRe.FindStringSubmatch(match)
-		target, title := link[1], link[2]
-		if strings.HasPrefix(target, "#") || strings.HasPrefix(target, "/") || strings.Contains(target, ":") {
-			return match
-		}
-		file, _, _ := strings.Cut(target, "#")
-		if entry := entryBackgroundFileRe.FindStringSubmatch(path.Base(file)); entry != nil {
-			return "](#pattern-" + entry[1] + title + ")"
-		}
-		return "](" + path.Join(backgroundDir, target) + title + ")"
+		return "](" + rewriteBracketedTarget(link[1], rebase) + link[2] + ")"
 	})
+}
+
+// rebaseBackgroundTarget rewrites one link target of a background file that lies in backgroundDir.
+func rebaseBackgroundTarget(target, backgroundDir string) string {
+	if strings.HasPrefix(target, "#") || strings.HasPrefix(target, "/") || urlSchemeRe.MatchString(target) {
+		return target
+	}
+	file, _, _ := strings.Cut(target, "#")
+	if entry := entryBackgroundFileRe.FindStringSubmatch(path.Base(file)); entry != nil {
+		return "#pattern-" + entry[1]
+	}
+	return path.Join(backgroundDir, target)
 }
 
 // entryIDs returns the ID of each entry line of overview, in order.

@@ -153,7 +153,7 @@ func (c Config) Dirs() []string {
 	return strings.Fields(c.Pathspec)
 }
 
-// shippedWarpExcludePaths are the files lym renders at every worktree's anchor, relative to that anchor.
+// shippedWarpExcludePaths are the files and directories lym renders at every worktree's anchor, relative to that anchor.
 var shippedWarpExcludePaths = []string{
 	"CLAUDE.local.md",
 	"AGENTS.override.md",
@@ -161,6 +161,7 @@ var shippedWarpExcludePaths = []string{
 	".claude/settings.local.json",
 	".claude/skills/board-policy/SKILL.md",
 	"PATTERN.local.md",
+	"pattern.local",
 }
 
 // WarpExcludePaths returns the warp exclude list: the paths lym ships, then those WarpExclude adds, each once.

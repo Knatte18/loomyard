@@ -71,10 +71,11 @@ const (
 
 // Target is one place an entry's text is delivered to.
 // File is the anchor-relative path of a file target and empty for a prompt target.
+// Dir is the anchor-relative directory a file target renders further files into, empty for a target of one file.
 // ReRender lists the anchor-relative paths whose change re-renders a file target.
 // JSONObject marks a file target whose entries each hold one JSON object, merged into the file in place of joined text.
 // RendersInto names the targets, of either delivery, that a shared target's entries reach.
-// A shared target has no File or ReRender of its own.
+// A shared target has no File, Dir or ReRender of its own.
 // Engine and Role narrow the sessions a prompt target reaches.
 // Engine must equal the session's engine, and Role must match the session's role or a numbered sibling of it;
 // an empty field narrows nothing.
@@ -85,6 +86,7 @@ type Target struct {
 	Name             string
 	Delivery         string
 	File             string
+	Dir              string
 	ReRender         []string
 	JSONObject       bool
 	RendersInto      []string
@@ -101,7 +103,7 @@ var targetTable = []Target{
 	{Name: agentsFileTarget, Delivery: DeliveryFile, RendersInto: []string{claudeFileTarget, codexFileTarget}},
 	{Name: claudeSettingsTarget, Delivery: DeliveryFile, File: ClaudeSettingsFile, JSONObject: true},
 	{Name: boardPolicySkillTarget, Delivery: DeliveryFile, File: BoardPolicySkillFile, Skill: agentconfig.BoardPolicySkill, SkillDescription: boardPolicySkillDescription},
-	{Name: PatternFileTarget, Delivery: DeliveryFile, File: PatternLocalFile},
+	{Name: PatternFileTarget, Delivery: DeliveryFile, File: PatternLocalFile, Dir: PatternLocalDir},
 	{Name: claudePromptTarget, Delivery: DeliveryPrompt, Engine: claudeEngine},
 	{Name: codexPromptTarget, Delivery: DeliveryPrompt, Engine: codexEngine},
 	{Name: OrchPromptTarget, Delivery: DeliveryPrompt, Role: agentname.RoleOrch},
@@ -121,6 +123,7 @@ func LookupTarget(name string) (Target, bool) {
 }
 
 // TargetFiles returns the anchor-relative files the file target named name renders into.
+// A directory the target renders further files into stands for them, after the target's file.
 // A shared target's files are those of the targets it renders into.
 // It returns nil for a prompt target and for a name the table does not hold.
 func TargetFiles(name string) []string {
@@ -128,10 +131,12 @@ func TargetFiles(name string) []string {
 	if !ok || target.Delivery != DeliveryFile {
 		return nil
 	}
-	if target.File != "" {
-		return []string{target.File}
-	}
 	var files []string
+	for _, rel := range []string{target.File, target.Dir} {
+		if rel != "" {
+			files = append(files, rel)
+		}
+	}
 	for _, into := range target.RendersInto {
 		files = append(files, TargetFiles(into)...)
 	}

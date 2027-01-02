@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -219,14 +218,10 @@ func removeRecord(path string) error {
 // current is the file's object, nil when the file holds no JSON object.
 // A blocked staging directory refuses with no warning of its own, so it is not warned of twice.
 func objectRefusal(req RenderRequest, target Target, path string, current map[string]any, blocked bool) (string, bool) {
-	switch {
-	case blocked:
-		return "", true
-	case !slices.Contains(req.Excluded, target.File):
-		return fabricengine.ExcludeWayForward(target.File), true
-	case !slices.Contains(req.Excluded, tempDirName):
-		return fabricengine.ExcludeWayForward(tempDirName), true
-	case current == nil:
+	if warning, refused := stagingRefusal(req, target.File, blocked); refused {
+		return warning, true
+	}
+	if current == nil {
 		return fmt.Sprintf("%s holds no JSON object, so it is left untouched; way forward: fix or remove it, then run `%s`", path, renderVerb), true
 	}
 	return "", false

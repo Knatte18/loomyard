@@ -56,6 +56,7 @@ type RenderRequest struct {
 
 // Report lists the files a render wrote and removed, as anchor-relative paths, and the warnings it raised.
 // Unwritten lists the files of the targets that held text and were left unwritten, each with a warning.
+// A directory in Unwritten stands for every file the render had for it.
 type Report struct {
 	Written   []string
 	Removed   []string
@@ -78,6 +79,7 @@ type Renderer struct {
 // A target the exclude list does not cover, or whose file lacks the marker, is left alone with a warning.
 // A JSON-object target's entries merge into the keys its file already holds, so that file needs no marker.
 // A shared target has no file of its own: its entries render into the files of the targets it renders into.
+// The pattern-file target renders an overview and a file per background, and writes only those whose text changed.
 func (r Renderer) Render(req RenderRequest) (Report, error) {
 	var report Report
 	lockDir := filepath.Join(req.ScratchDir, lymdirs.HeddleDirName)
@@ -115,48 +117,17 @@ func (r Renderer) Render(req RenderRequest) (Report, error) {
 		if target.Delivery != DeliveryFile || len(target.RendersInto) > 0 || (len(req.Only) > 0 && !slices.Contains(req.Only, target.Name)) {
 			continue
 		}
-		if target.JSONObject {
-			if err := renderObjectTarget(&report, req, target, entries, blocked); err != nil {
-				return report, err
-			}
-			continue
+		var err error
+		switch {
+		case target.JSONObject:
+			err = renderObjectTarget(&report, req, target, entries, blocked)
+		case target.Name == PatternFileTarget:
+			err = renderPatternTarget(&report, req, entries, blocked)
+		default:
+			err = renderTextTarget(&report, req, target, entries, blocked)
 		}
-		text, held, err := fileText(target, req.Anchor, entries)
 		if err != nil {
 			return report, err
-		}
-		path := filepath.Join(req.Anchor, target.File)
-		existing, err := os.ReadFile(path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return report, fmt.Errorf("read %s: %w", path, err)
-		}
-		marked := err == nil && renderedByHeddle(string(existing))
-		if !held {
-			if marked {
-				if err := os.Remove(path); err != nil {
-					return report, fmt.Errorf("remove %s: %w", path, err)
-				}
-				report.Removed = append(report.Removed, target.File)
-			}
-			continue
-		}
-		switch {
-		case blocked:
-			report.Unwritten = append(report.Unwritten, target.File)
-		case !slices.Contains(req.Excluded, target.File):
-			report.warn(fabricengine.ExcludeWayForward(target.File))
-			report.Unwritten = append(report.Unwritten, target.File)
-		case !slices.Contains(req.Excluded, tempDirName):
-			report.warn(fabricengine.ExcludeWayForward(tempDirName))
-			report.Unwritten = append(report.Unwritten, target.File)
-		case err == nil && !marked:
-			report.warn(fmt.Sprintf("%s exists and was not rendered by heddle, so it is left untouched; way forward: move or remove it, then run `%s`", path, renderVerb))
-			report.Unwritten = append(report.Unwritten, target.File)
-		default:
-			if err := writeRendered(tempDir, target.Name, path, text); err != nil {
-				return report, err
-			}
-			report.Written = append(report.Written, target.File)
 		}
 	}
 	if !blocked {
@@ -172,6 +143,93 @@ func (r *Report) warn(text string) {
 	if !slices.Contains(r.Warnings, text) {
 		r.Warnings = append(r.Warnings, text)
 	}
+}
+
+// leaveUnwritten notes that the anchor-relative path rel was left unwritten, with warning unless it is empty.
+func (r *Report) leaveUnwritten(rel, warning string) {
+	if warning != "" {
+		r.warn(warning)
+	}
+	r.Unwritten = append(r.Unwritten, rel)
+}
+
+// renderTextTarget renders the entries aimed at the text target into its one file at req's anchor.
+// It notes the outcome in report.
+// A true blocked means the staging directory is blocked: the file is left unwritten, with no warning of its own.
+func renderTextTarget(report *Report, req RenderRequest, target Target, entries []LayeredEntry, blocked bool) error {
+	text, held, err := fileText(target, req.Anchor, entries)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return removeRendered(report, req.Anchor, target.File)
+	}
+	if warning, refused := stagingRefusal(req, target.File, blocked); refused {
+		report.leaveUnwritten(target.File, warning)
+		return nil
+	}
+	return writeMarked(report, req.Anchor, target.Name, target.File, text)
+}
+
+// stagingRefusal returns the warning that keeps what the exclude list names as listed unwritten, and whether one does.
+// A blocked staging directory refuses with no warning of its own, so it is not warned of twice.
+func stagingRefusal(req RenderRequest, listed string, blocked bool) (warning string, refused bool) {
+	if blocked {
+		return "", true
+	}
+	for _, needed := range []string{listed, tempDirName} {
+		if !slices.Contains(req.Excluded, needed) {
+			return fabricengine.ExcludeWayForward(needed), true
+		}
+	}
+	return "", false
+}
+
+// readMarked reads the file at path and reports whether it exists and whether heddle rendered it.
+func readMarked(path string) (exists, marked bool, err error) {
+	content, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("read %s: %w", path, err)
+	}
+	return true, renderedByHeddle(string(content)), nil
+}
+
+// removeRendered removes the file at the anchor-relative slash path rel when heddle rendered it, and notes it in report.
+func removeRendered(report *Report, anchor, rel string) error {
+	path := filepath.Join(anchor, filepath.FromSlash(rel))
+	_, marked, err := readMarked(path)
+	if err != nil || !marked {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	report.Removed = append(report.Removed, rel)
+	return nil
+}
+
+// writeMarked writes text, which holds the heddle marker, to the anchor-relative slash path rel.
+// It notes the outcome in report.
+// A file there that heddle did not render is left untouched with a warning.
+// target is the name of the target the text belongs to.
+func writeMarked(report *Report, anchor, target, rel, text string) error {
+	path := filepath.Join(anchor, filepath.FromSlash(rel))
+	exists, marked, err := readMarked(path)
+	if err != nil {
+		return err
+	}
+	if exists && !marked {
+		report.leaveUnwritten(rel, fmt.Sprintf("%s exists and was not rendered by heddle, so it is left untouched; way forward: move or remove it, then run `%s`", path, renderVerb))
+		return nil
+	}
+	if err := writeRendered(filepath.Join(anchor, tempDirName), target, path, text); err != nil {
+		return err
+	}
+	report.Written = append(report.Written, rel)
+	return nil
 }
 
 // read loads the layers from boltDir.
@@ -303,7 +361,7 @@ func skillFrontmatter(target Target) string {
 	return strings.Join([]string{frontmatterFence, "name: " + target.Skill, "description: " + target.SkillDescription, frontmatterFence}, "\n")
 }
 
-// fileText builds the text a file target renders to at anchor from the layered entries that name it.
+// fileText builds the text a text target renders to at anchor from the layered entries that name it.
 // It reports false when none does.
 // It opens with the heddle marker, which a skill target's frontmatter precedes.
 // The shipped layer's texts follow under their own heading.
@@ -311,13 +369,8 @@ func skillFrontmatter(target Target) string {
 // The claude-file target imports the AGENTS.md files the anchor holds when the anchor holds no CLAUDE.md.
 // The codex-file target opens with the anchor's AGENTS.md when it exists.
 // It never carries the anchor's CLAUDE.md, which is written for Claude Code alone.
-// The pattern-file target has no such headings: it renders its PATTERN entries as one overview and their backgrounds.
 // An entry reaches the target when it names it, or names a shared target that renders into it.
 func fileText(target Target, anchor string, entries []LayeredEntry) (text string, held bool, err error) {
-	if target.Name == PatternFileTarget {
-		text, held = patternFileText(entries)
-		return text, held, nil
-	}
 	var shipped, repository []string
 	for _, entry := range entries {
 		if !reachesFileTarget(target.Name, entry.Targets) {
@@ -386,6 +439,7 @@ func fileExists(path string) bool {
 // It writes nothing.
 // A prompt target gives its passages joined by blank lines, and a target with no entry gives no text.
 // A JSON-object target gives the object its entries fold to, before any merge into the file.
+// The pattern-file target gives its overview and then each background file, joined by blank lines.
 // The entries derived from the agents.yaml the anchor and boltDir resolve are among them.
 // An entry whose condition does not hold for the repository at anchor is left out.
 func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
@@ -417,6 +471,13 @@ func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
 			return "", nil
 		}
 		return encodeObject(folded)
+	}
+	if named.Name == PatternFileTarget {
+		var texts []string
+		for _, file := range patternFiles(entries) {
+			texts = append(texts, file.Text)
+		}
+		return strings.Join(texts, "\n"), nil
 	}
 	text, _, err := fileText(named, anchor, entries)
 	return text, err

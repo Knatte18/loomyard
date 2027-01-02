@@ -1,10 +1,15 @@
 // patterntarget.go holds the pattern-file target: the repository's PATTERN entries kept in the store.
-// It holds their validation, their render into one file, and the store edits that import and change them.
+// It holds their validation, their render into an overview and a file per background,
+// and the store edits that import and change them.
 
 package heddleengine
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -15,9 +20,12 @@ import (
 // PatternFileTarget is the file target that holds one entry per PATTERN entry.
 const PatternFileTarget = "pattern-file"
 
-// PatternLocalFile is the anchor-relative file the pattern-file target renders into:
+// PatternLocalFile is the anchor-relative file the pattern-file target renders its overview into:
 // the repository's PATTERN rules, read beside a committed PATTERN.md.
 const PatternLocalFile = pattern.LocalFileName
+
+// PatternLocalDir is the anchor-relative directory the pattern-file target renders one file per background into.
+const PatternLocalDir = pattern.LocalBackgroundDir
 
 // patternOrderStep is the distance between the render orders given to PATTERN entries.
 // It leaves room to place an entry between two others.
@@ -85,17 +93,131 @@ func appendPatternEntry(parsed []pattern.LocalEntry, entry Entry) []pattern.Loca
 	return append(parsed, local)
 }
 
-// patternFileText builds the text of the pattern-file target from the layered entries that name it.
-// It reports false when none does.
-func patternFileText(entries []LayeredEntry) (text string, held bool) {
+// patternFiles builds the files of the pattern-file target from the layered entries that name it,
+// each opening with the heddle marker.
+// The overview comes first, then one file per background.
+// It returns none when no entry names the target.
+func patternFiles(entries []LayeredEntry) []pattern.LocalFile {
 	var parsed []pattern.LocalEntry
 	for _, entry := range entries {
 		parsed = appendPatternEntry(parsed, entry.Entry)
 	}
 	if len(parsed) == 0 {
-		return "", false
+		return nil
 	}
-	return Marker + "\n\n" + pattern.RenderLocal(parsed), true
+	files := pattern.RenderLocal(parsed)
+	for i := range files {
+		files[i].Text = Marker + "\n\n" + files[i].Text
+	}
+	return files
+}
+
+// renderPatternTarget renders the PATTERN entries of entries into the overview and the background files at req's anchor.
+// It notes the outcome in report, and a file whose text already stands is no written file.
+// A background file heddle rendered for an entry that is gone, or has no background now, is removed.
+// A render that the exclude list, the staging directory or the background directory refuses writes and removes nothing.
+// The overview that stands then keeps the files it links.
+// A true blocked means the staging directory is blocked: the files are left unwritten, with no warning of their own.
+func renderPatternTarget(report *Report, req RenderRequest, entries []LayeredEntry, blocked bool) error {
+	files := patternFiles(entries)
+	if len(files) == 0 {
+		if err := removeRendered(report, req.Anchor, PatternLocalFile); err != nil {
+			return err
+		}
+		return removeStaleBackgrounds(report, req.Anchor, nil)
+	}
+	overview, backgrounds := files[0], files[1:]
+
+	warning, refused := stagingRefusal(req, overview.Path, blocked)
+	if !refused && len(backgrounds) > 0 {
+		var err error
+		if warning, refused, err = backgroundsRefusal(req, blocked); err != nil {
+			return err
+		}
+	}
+	if refused {
+		report.leaveUnwritten(overview.Path, warning)
+		if len(backgrounds) > 0 {
+			report.leaveUnwritten(PatternLocalDir, "")
+		}
+		return nil
+	}
+
+	// The backgrounds come before the overview, so a reader never meets a link to a file still to be written.
+	for _, background := range backgrounds {
+		if err := writeChangedPatternFile(report, req.Anchor, background); err != nil {
+			return err
+		}
+	}
+	if err := writeChangedPatternFile(report, req.Anchor, overview); err != nil {
+		return err
+	}
+	return removeStaleBackgrounds(report, req.Anchor, backgrounds)
+}
+
+// backgroundsRefusal returns the warning that keeps the background files from being written, and whether one does.
+// A blocked staging directory refuses with no warning of its own.
+func backgroundsRefusal(req RenderRequest, blocked bool) (warning string, refused bool, err error) {
+	if warning, refused := stagingRefusal(req, PatternLocalDir, blocked); refused {
+		return warning, true, nil
+	}
+	dir := filepath.Join(req.Anchor, PatternLocalDir)
+	info, err := os.Lstat(dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("stat %s: %w", dir, err)
+	case !info.IsDir():
+		return fmt.Sprintf("%s is no directory, so no PATTERN file is written; way forward: move or remove it, then run `%s`", dir, renderVerb), true, nil
+	}
+	return "", false, nil
+}
+
+// writeChangedPatternFile writes file under anchor unless its text already stands there, and notes the outcome in report.
+func writeChangedPatternFile(report *Report, anchor string, file pattern.LocalFile) error {
+	current, err := os.ReadFile(filepath.Join(anchor, filepath.FromSlash(file.Path)))
+	if err == nil && string(current) == file.Text {
+		return nil
+	}
+	return writeMarked(report, anchor, PatternFileTarget, file.Path, file.Text)
+}
+
+// removeStaleBackgrounds removes each background file under anchor that heddle rendered and that is not among kept.
+// It removes the directory too when that leaves it empty, and notes each removed file in report.
+func removeStaleBackgrounds(report *Report, anchor string, kept []pattern.LocalFile) error {
+	dir := filepath.Join(anchor, PatternLocalDir)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	dirEntries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", dir, err)
+	}
+	before := len(report.Removed)
+	for _, dirEntry := range dirEntries {
+		rel := path.Join(PatternLocalDir, dirEntry.Name())
+		if !dirEntry.Type().IsRegular() || slices.ContainsFunc(kept, func(file pattern.LocalFile) bool { return file.Path == rel }) {
+			continue
+		}
+		if err := removeRendered(report, anchor, rel); err != nil {
+			return err
+		}
+	}
+	if removed := len(report.Removed) - before; removed == 0 || removed < len(dirEntries) {
+		return nil
+	}
+	if err := os.Remove(dir); err != nil {
+		return fmt.Errorf("remove %s: %w", dir, err)
+	}
+	return nil
 }
 
 // slugHeldByAnotherEntryError refuses PATTERN entry id, whose slug the store gives to an entry of another target.

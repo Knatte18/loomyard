@@ -1,4 +1,4 @@
-// patterntarget_test.go covers the pattern-file target: its refusals, its rendered file and the declared changes.
+// patterntarget_test.go covers the pattern-file target: its refusals, its rendered files and the declared changes.
 
 package heddleengine
 
@@ -65,33 +65,110 @@ func TestPatternEntryRefusals(t *testing.T) {
 func TestPatternFileRender(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	const (
+		fileA   = "pattern.local/PATTERN-a.md"
+		fileB   = "pattern.local/PATTERN-b.md"
+		fileC   = "pattern.local/PATTERN-c.md"
+		ownFile = "pattern.local/PATTERN-own.md"
+	)
+	f := newRenderFixture(t, Store{})
+	f.excluded = append(f.excluded, PatternLocalFile, "pattern.local")
+	// The worktree starts with the single file an earlier render wrote, and with a file of the user's own.
+	f.writeAnchor(t, PatternLocalFile, Marker+"\n\n# Local PATTERN entries\n\n- `PATTERN-b` — Rule b. — [background](#pattern-b)\n\n# PATTERN-b\n\nWhy b.\n")
+	f.writeAnchor(t, ownFile, "mine\n")
+
+	entryA := pattern.LocalEntry{ID: "PATTERN-a", Topic: "Code", Rule: "Rule a.", Background: "Why a."}
+	entryB := pattern.LocalEntry{ID: "PATTERN-b", Topic: "Code", Rule: "Rule b.", Background: "Why b, as [a](#pattern-a) and [x](docs/x.md) say."}
+	entryC := pattern.LocalEntry{ID: "PATTERN-c", Topic: "Code", Rule: "Rule c."}
+	changedB, bareA, grownC := entryB, entryA, entryC
+	changedB.Background = "Another why b."
+	bareA.Background = ""
+	grownC.Background = "Why c."
+	// The steps share the worktree, so each renders over what the one before it left.
+	steps := []struct {
+		name    string
+		entries []pattern.LocalEntry
+		// written and removed are the reported files.
+		written, removed []string
+		// backgrounds maps each background file heddle holds after the step to its text below the marker.
+		backgrounds map[string]string
+	}{
+		{
+			name: "TheSingleFileIsSplit", entries: []pattern.LocalEntry{entryB, entryA, entryC},
+			written:     []string{fileB, fileA, PatternLocalFile},
+			backgrounds: map[string]string{fileA: "# PATTERN-a\n\nWhy a.\n", fileB: "# PATTERN-b\n\nWhy b, as [a](PATTERN-a.md) and [x](../docs/x.md) say.\n"},
+		},
+		{
+			name: "NothingChanged", entries: []pattern.LocalEntry{entryB, entryA, entryC},
+			backgrounds: map[string]string{fileA: "# PATTERN-a\n\nWhy a.\n", fileB: "# PATTERN-b\n\nWhy b, as [a](PATTERN-a.md) and [x](../docs/x.md) say.\n"},
+		},
+		{
+			name: "OneBackgroundChanged", entries: []pattern.LocalEntry{changedB, entryA, entryC},
+			written:     []string{fileB},
+			backgrounds: map[string]string{fileA: "# PATTERN-a\n\nWhy a.\n", fileB: "# PATTERN-b\n\nAnother why b.\n"},
+		},
+		{
+			name: "OneEntryGoneOneBackgroundLostAndOneAdded", entries: []pattern.LocalEntry{bareA, grownC},
+			written: []string{fileC, PatternLocalFile}, removed: []string{fileA, fileB},
+			backgrounds: map[string]string{fileC: "# PATTERN-c\n\nWhy c.\n"},
+		},
+		{name: "NoEntryLeft", removed: []string{PatternLocalFile, fileC}},
+	}
+	for _, step := range steps {
+		var store Store
+		if err := store.ImportPatternEntries(step.entries); err != nil {
+			t.Fatal(err)
+		}
+		// A broken entry written into the store by hand costs only itself.
+		store.Entries = append(store.Entries, entryFor("pattern-broken", "no entry line", 99, PatternFileTarget))
+		saveStore(t, f.bolt, store)
+
+		report := mustRender(t, f, PatternFileTarget)
+		if !slices.Equal(report.Written, step.written) || !slices.Equal(report.Removed, step.removed) {
+			t.Errorf("%s: written %v, removed %v; want %v and %v", step.name, report.Written, report.Removed, step.written, step.removed)
+		}
+		for file, want := range step.backgrounds {
+			if got := f.readAnchor(t, file); got != Marker+"\n\n"+want {
+				t.Errorf("%s: %s = %q; want the marker and %q", step.name, file, got, want)
+			}
+		}
+		if got := f.readAnchor(t, ownFile); got != "mine\n" {
+			t.Errorf("%s: %s = %q; want the user's file untouched", step.name, ownFile, got)
+		}
+		if len(step.entries) == 0 {
+			continue
+		}
+		overview := f.readAnchor(t, PatternLocalFile)
+		if strings.Contains(overview, "\n# PATTERN-") {
+			t.Errorf("%s: %s = %q; want no background in it", step.name, PatternLocalFile, overview)
+		}
+		links := 0
+		for _, rest := range strings.Split(overview, "[background](")[1:] {
+			target, _, _ := strings.Cut(rest, ")")
+			links++
+			if _, held := step.backgrounds[target]; !held || !f.anchorHas(target) {
+				t.Errorf("%s: the overview links %s; want a background file that exists", step.name, target)
+			}
+		}
+		if links != len(step.backgrounds) {
+			t.Errorf("%s: the overview holds %d links; want %d", step.name, links, len(step.backgrounds))
+		}
+	}
+
+	// A file of the user's own in a background's place is left alone, and the directory goes with its last file.
+	owned := pattern.LocalEntry{ID: "PATTERN-own", Rule: "Rule own.", Background: "Why own."}
 	var store Store
-	if err := store.ImportPatternEntries([]pattern.LocalEntry{
-		{ID: "PATTERN-b", Topic: "Code", Rule: "Rule b.", Background: "Why b."},
-		{ID: "PATTERN-a", Topic: "Code", Rule: "Rule a."},
-	}); err != nil {
+	if err := store.ImportPatternEntries([]pattern.LocalEntry{owned}); err != nil {
 		t.Fatal(err)
 	}
-	// A broken entry written into the store by hand costs only itself.
-	store.Entries = append(store.Entries, entryFor("pattern-broken", "no entry line", 99, PatternFileTarget))
-	f := newRenderFixture(t, store)
-	f.excluded = append(f.excluded, PatternLocalFile)
-
-	report := mustRender(t, f, PatternFileTarget)
-	if !slices.Equal(report.Written, []string{PatternLocalFile}) {
-		t.Errorf("written = %v; want %s alone", report.Written, PatternLocalFile)
+	saveStore(t, f.bolt, store)
+	if report := mustRender(t, f, PatternFileTarget); !slices.Equal(report.Unwritten, []string{ownFile}) || f.readAnchor(t, ownFile) != "mine\n" {
+		t.Errorf("unwritten = %v, %s = %q; want the user's file left and reported", report.Unwritten, ownFile, f.readAnchor(t, ownFile))
 	}
-	const overview = "# Local PATTERN entries\n\n## Code\n\n- `PATTERN-b` — Rule b. — [background](#pattern-b)\n- `PATTERN-a` — Rule a.\n"
-	if got, want := f.readAnchor(t, PatternLocalFile), Marker+"\n\n"+overview+"\n# PATTERN-b\n\nWhy b.\n"; got != want {
-		t.Errorf("%s = %q; want %q", PatternLocalFile, got, want)
-	}
-	if rules, err := pattern.ReadRules(f.anchor, f.anchor); err != nil || string(rules) != overview {
-		t.Errorf("ReadRules() = %q, %v; want %q", rules, err, overview)
-	}
-
+	f.writeAnchor(t, ownFile, Marker+"\n\nold\n")
 	saveStore(t, f.bolt, Store{})
-	if report := mustRender(t, f, PatternFileTarget); !slices.Equal(report.Removed, []string{PatternLocalFile}) {
-		t.Errorf("removed = %v; want %s once the store holds no PATTERN entry", report.Removed, PatternLocalFile)
+	if report := mustRender(t, f, PatternFileTarget); !slices.Equal(report.Removed, []string{PatternLocalFile, ownFile}) || f.anchorHas("pattern.local") {
+		t.Errorf("removed = %v, directory left = %v; want every rendered file and the directory gone", report.Removed, f.anchorHas("pattern.local"))
 	}
 }
 

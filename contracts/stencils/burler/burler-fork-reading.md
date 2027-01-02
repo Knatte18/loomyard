@@ -16,7 +16,7 @@ Before you leave this step, read:
 - for each state, setting or file a decision introduces or changes: the existing code paths that also write, reset or reapply it, such as other verbs, hooks, resize or apply steps, and restart paths, and the code that reads it;
 - for each output, key, string, file shape or behaviour the target changes: every test, caller, doc and fixture that reads or asserts it;
 - the board entry of the task the target belongs to, through `lym board get`;
-- the background of every PATTERN entry the target names or touches, a file under `pattern/` or the section under the entry's own heading in `PATTERN.local.md`;
+- the background of every PATTERN entry the target names or touches, a file under `pattern/` or `pattern.local/`;
 - the failure, restart and resume paths of each change the target makes.
 
 Gather this list in waves of parallel calls, never one item or one symbol a message:
