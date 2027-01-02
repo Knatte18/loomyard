@@ -326,6 +326,11 @@ type Env struct {
 	// CodeDiff is the injected closure reading the full diff of the commits a code segment's task holds past its merge base.
 	// A BurlerReview row's stage_diff key reads it; nil is legal when no row sets that key.
 	CodeDiff func() (string, error)
+	// TestsJudged is the injected closure reporting whether the tests of the committed tree are settled:
+	// a finished test call judged that tree, or the hub has no test to run.
+	// When they are not, it also returns the worktree's uncommitted paths.
+	// A BurlerReview row's approval_needs_tests key reads it; nil is legal when no row sets that key.
+	TestsJudged func() (bool, []string, error)
 	// MergeInOnly reports whether the history after the since commit holds only merge-ins.
 	// It is told to a Bouncer whose subject is "code"; nil is legal when no row names one.
 	MergeInOnly func(since string) (bool, error)

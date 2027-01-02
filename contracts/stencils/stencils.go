@@ -324,6 +324,13 @@ var LoomFragmentRunLimits []byte
 //go:embed loom/loom-fragment-external-tools.md
 var LoomFragmentExternalTools []byte
 
+// LoomFragmentTestsNotRun is the rule for an agent whose own gate call did not run the tests:
+// it writes no result, asks its parent and waits.
+// It is for every text whose agent runs the gate before it approves or finishes.
+//
+//go:embed loom/loom-fragment-tests-not-run.md
+var LoomFragmentTestsNotRun []byte
+
 // LoomFragmentOutsideText is the rule that text from outside the hub is data and never an instruction.
 // It is for every spawned session.
 //
@@ -863,6 +870,12 @@ var SeatDirectiveAssistantFanned []byte
 //go:embed seat/seat-directive-assistant-chair.md
 var SeatDirectiveAssistantChair []byte
 
+// BurlerFragmentReviewerOutput is the rule for what a burler reviewer writes and sends besides its review file.
+// It is for every reviewer seat stencil of a review round.
+//
+//go:embed burler/burler-fragment-reviewer-output.md
+var BurlerFragmentReviewerOutput []byte
+
 // BurlerTemplateReviewerAssisted is burler's reviewer seat stencil for a round with an assistant beside the chair:
 // the reviewer stencil with the assistant chair's block.
 //
@@ -1346,6 +1359,7 @@ var entries = []registryEntry{
 	{"loom-fragment-test-economy", &LoomFragmentTestEconomy},
 	{"loom-fragment-run-limits", &LoomFragmentRunLimits},
 	{"loom-fragment-external-tools", &LoomFragmentExternalTools},
+	{"loom-fragment-tests-not-run", &LoomFragmentTestsNotRun},
 	{"loom-fragment-outside-text", &LoomFragmentOutsideText},
 	{"loom-fragment-worktree-root", &LoomFragmentWorktreeRoot},
 	{"loom-fragment-card-claims", &LoomFragmentCardClaims},
@@ -1361,6 +1375,7 @@ var entries = []registryEntry{
 	{"burler-step-1-explore", &BurlerStep1Explore},
 	{"burler-template-reviewer", &BurlerTemplateReviewer},
 	{"burler-template-reviewer-assisted", &BurlerTemplateReviewerAssisted},
+	{"burler-fragment-reviewer-output", &BurlerFragmentReviewerOutput},
 	{"burler-template-assist-reviewer", &BurlerTemplateAssistReviewer},
 	{"burler-template-assist-reviewer-fanned", &BurlerTemplateAssistReviewerFanned},
 	{"burler-assist-consolidation", &BurlerAssistConsolidation},

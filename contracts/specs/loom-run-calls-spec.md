@@ -44,6 +44,13 @@ A design question is a choice between designs the board entry leaves open: answe
   The run's parent asks the operator for that run, or names the package's or the one test's run that counts as the proof.
   The same holds for a run of more than one test of `tier3` on a hub that sets `gate.tiers.tier3.billed` to false:
   the run's parent makes that run itself, or names the one test that counts as the proof.
+- No call and no answer lets an agent approve or finish without the tests it says it cannot run.
+  Whoever answers removes the cause the quoted answer names, and then tells the agent that it is gone,
+  or holds the run until the one who can remove it has done so, and tells the agent that the run is held.
+  A cause only the operator can remove, such as a hub-wide setting that is the operator's, is put to the operator.
+  When the refusal is that a tier runs outside a tent, the run's parent makes the plain `lym gate test` call,
+  with no other words, in the run's code worktree, and answers with its result.
+  The agent goes on from that result and runs the call no more; `lym gate tests-judged` shows it that the call counted.
 
 A recorded operator decision is one of:
 

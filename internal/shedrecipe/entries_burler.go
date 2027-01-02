@@ -59,10 +59,15 @@ func reviewTargetSnapshot(env Env, runSubdir string) shedadapters.TargetSnapshot
 	}
 }
 
+// testsJudgedAttempts is how often a reviewer that approves without the tests is re-prompted before the round fails.
+const testsJudgedAttempts = 3
+
 // burlerReviewEntry is the Constructor for the "BurlerReview" registry row.
-// It takes no "gates" key: its only gate is the review-parse entry.
+// It takes no "gates" key.
 // The optional "stage_diff" key, set true, gives each spawned reviewer the task's committed diff from Env.CodeDiff,
 // in per-package pieces.
+// The optional "approval_needs_tests" key, set true, holds an approving review to Env.TestsJudged:
+// it is accepted only when the tests of the committed tree are settled.
 // Its producer records each round's target id, over the profile's fix scope and target paths.
 // Its models, review key, assistant and parent seat come from its segment's settings.
 // The fan lists come from the settings named by reviewer_fan_setting and fixer_fan_setting.
@@ -92,12 +97,23 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 	if err != nil {
 		return nil, err
 	}
+	approvalNeedsTests, err := configBool(cfg, "approval_needs_tests", false)
+	if err != nil {
+		return nil, err
+	}
 	hardenRound, err := configBool(cfg, "harden_round", false)
 	if err != nil {
 		return nil, err
 	}
-	if err := configRejectUnknown(cfg, "run_subdir", "profile", "color_segment", "role_prefix", "reviewer_fan_setting", "fixer_fan_setting", "stage_diff", "harden_round"); err != nil {
+	if err := configRejectUnknown(cfg, "run_subdir", "profile", "color_segment", "role_prefix", "reviewer_fan_setting", "fixer_fan_setting", "stage_diff", "approval_needs_tests", "harden_round"); err != nil {
 		return nil, err
+	}
+	var approvalGate shuttleengine.GateSpec
+	if approvalNeedsTests {
+		if err := requireSeam("BurlerReview", "TestsJudged", env.TestsJudged); err != nil {
+			return nil, err
+		}
+		approvalGate = shuttleengine.GateSpec{{Name: "tests-judged", Gate: loomshed.NewTestsJudgedGate(env.TestsJudged), Attempts: testsJudgedAttempts}}
 	}
 	if hardenRound {
 		if err := requireHarden("BurlerReview", `config key "harden_round"`, env); err != nil {
@@ -167,7 +183,7 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 
 	snapshot := reviewTargetSnapshot(env, runSubdir)
 	snapshot.Scope, snapshot.Paths = profile.FixScope, profile.Target.Paths
-	opts := burlerengine.RunOpts{Timeout: env.ReviewTimeout, ReviewKey: segment.ReviewKey}
+	opts := burlerengine.RunOpts{Timeout: env.ReviewTimeout, ReviewKey: segment.ReviewKey, Gate: approvalGate}
 	halfDeps := shedadapters.BurlerHalfDeps{Runner: env.Burler, Models: segment.Models, Fans: fans, Assist: segment.Assist, Parent: segment.Parent, GateFindingsPath: env.gateFindingsPath(row.Name), Snapshot: &snapshot, DecisionRecordPath: env.DecisionRecordPath, HardenerRound: hardenRound, Diff: diff, Rubric: rubric}
 	// Only the plan segment's review answers to the plan amendment record.
 	if row.Name == loomshed.NamePlanBurlerReview {

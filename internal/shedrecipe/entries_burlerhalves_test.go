@@ -249,16 +249,36 @@ func TestBurlerReviewEntry_ProfileMapping(t *testing.T) {
 		}
 	})
 
-	t.Run("StageDiffWithoutCodeDiffIsRefused", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.CodeDiff = nil
-		cfg := minimalReviewConfig()
-		cfg["stage_diff"] = true
+	t.Run("AKeyWithoutItsSeamIsRefused", func(t *testing.T) {
+		for key, seam := range map[string]string{"stage_diff": "Env.CodeDiff", "approval_needs_tests": "Env.TestsJudged"} {
+			env := newTestEnv(t)
+			env.CodeDiff, env.TestsJudged = nil, nil
+			cfg := minimalReviewConfig()
+			cfg[key] = true
 
-		_, err := burlerReviewEntry(reviewRow("review-row"), cfg, env)
+			_, err := burlerReviewEntry(reviewRow("review-row"), cfg, env)
 
-		if err == nil || !strings.Contains(err.Error(), "Env.CodeDiff") {
-			t.Errorf("burlerReviewEntry() error = %v; want it to name Env.CodeDiff", err)
+			if err == nil || !strings.Contains(err.Error(), seam) {
+				t.Errorf("burlerReviewEntry(%s) error = %v; want it to name %s", key, err, seam)
+			}
+		}
+
+		// With its seam, approval_needs_tests gates the review on the seam's answer and never passes on its cap.
+		for _, judged := range []bool{true, false} {
+			env := newTestEnv(t)
+			env.TestsJudged = func() (bool, []string, error) { return judged, []string{"stray.txt"}, nil }
+			cfg := minimalReviewConfig()
+			cfg["approval_needs_tests"] = true
+
+			_, opts := captureReview(t, "review-row", cfg, env)
+
+			if len(opts.Gate) != 1 || opts.Gate[0].PassOnCap || opts.Gate[0].Attempts < 1 {
+				t.Fatalf("opts.Gate = %+v; want one must-pass entry", opts.Gate)
+			}
+			if result, err := opts.Gate[0].Gate(); err != nil || result.Passed != judged || (result.Findings == "") != judged ||
+				strings.Contains(result.Findings, "stray.txt") == judged {
+				t.Errorf("opts.Gate[0].Gate() with the tests judged = %t gives %+v, %v; want the same verdict, and the dirty path named when refused", judged, result, err)
+			}
 		}
 	})
 

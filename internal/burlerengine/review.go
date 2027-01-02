@@ -68,13 +68,19 @@ var ErrReviewChanged = errors.New("burler: the review file changed after it was 
 
 // reviewTable builds the review half's one-seat table for p under opts:
 // the reviewer as the chair, gated by the review-parse entry and then the round-check entry.
+// The entries of opts follow, and judge an approving review alone.
 // The reviewer writes the review file alone and may fork exactly when p names a cluster fan.
 // values carries the marker values the seat's stencil is filled from, and skills names the skills the seat loads.
 func (p *Profile) reviewTable(opts RunOpts, values map[string]string, skills []string) seatengine.Table {
+	gate := shuttleengine.GateSpec{ReviewGateEntry(p.ReviewPath), RoundCheckGateEntry(p.ReviewPath, p.Round)}
+	for _, entry := range opts.Gate {
+		entry.Gate = approvalGate(entry.Gate, p.ReviewPath)
+		gate = append(gate, entry)
+	}
 	return seatengine.Table{
 		RolePrefix: ReviewChairRole(p.RolePrefix),
 		Segment:    p.segment(),
-		Gate:       shuttleengine.GateSpec{ReviewGateEntry(p.ReviewPath), RoundCheckGateEntry(p.ReviewPath, p.Round)},
+		Gate:       gate,
 		Round:      opts.Round,
 		RowName:    opts.RowName,
 		Timeout:    opts.Timeout,
@@ -91,6 +97,21 @@ func (p *Profile) reviewTable(opts RunOpts, values map[string]string, skills []s
 				ForkSubagents: p.ClusterFan != "",
 			},
 		},
+	}
+}
+
+// approvalGate returns gate for an approving review at reviewPath alone: a review with another verdict passes unjudged.
+// So does a review that does not parse, which never counts as an approval.
+func approvalGate(gate shuttleengine.Gate, reviewPath string) shuttleengine.Gate {
+	return func() (shuttleengine.GateResult, error) {
+		content, err := os.ReadFile(reviewPath)
+		if err != nil {
+			return shuttleengine.GateResult{}, fmt.Errorf("burler: read review file %q: %w", reviewPath, err)
+		}
+		if verdict, _, err := ParseReview(content); err != nil || verdict != VerdictApproved {
+			return shuttleengine.GateResult{Passed: true}, nil
+		}
+		return gate()
 	}
 }
 

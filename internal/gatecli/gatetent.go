@@ -73,13 +73,20 @@ func (t gateTents) of(number int) *tentrun.Tent {
 // doorRefusal returns the refusal of a call from inside a tent whose plan runs a tier outside one, or "" for any other.
 // Such a run would give the code of the tent's agent all the rights of the user.
 // An orch writes no code, and the runs it starts inherit its mark, so its calls may start such a tier.
-func (t gateTents) doorRefusal(plan []tierRun) string {
+// ownScope says that the call as typed computes its own scope, and the way forward then keeps the whole call.
+func (t gateTents) doorRefusal(plan []tierRun, ownScope bool) string {
 	at := slices.IndexFunc(plan, func(run tierRun) bool { return slices.Contains(t.outside, tierName(run.number)) })
 	if at < 0 || t.orchs || os.Getenv(agentname.DoorEnv) == "" {
 		return ""
 	}
-	return fmt.Sprintf("gate test: %s runs outside a tent, and no call from inside one may start it; "+
+	refusal := fmt.Sprintf("gate test: %s runs outside a tent, and no call from inside one may start it; "+
 		"way forward: name the call's other tiers with --tier, and leave this one to the landing, which runs it after the review, or ask your parent to run it", tierName(plan[at].number))
+	if ownScope {
+		refusal += ". A code review's approval needs this whole call, so a reviewer names no tier: " +
+			"it asks its parent to run `lym gate test` with no other words in this worktree, " +
+			"and once `lym gate tests-judged` answers ok it goes on from that run's result, without running the call again"
+	}
+	return refusal
 }
 
 // environ returns the environment the call's runs in the tent start from, nil for a call without a tent.

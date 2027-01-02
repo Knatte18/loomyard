@@ -443,6 +443,8 @@ producers:
       # The reviewer gets the task's diff written out in per-package pieces, each small enough to
       # read whole, so it never prints or reads the whole diff at once.
       stage_diff: true
+      # An approval is accepted only when a finished test call judged the committed tree.
+      approval_needs_tests: true
       profile:
         target:
           # No paths key, deliberately: burlerengine's own Profile.validate resolves and stats

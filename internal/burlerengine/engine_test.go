@@ -304,6 +304,25 @@ func flowAcceptedReviewAndFix(t *testing.T) {
 		t.Errorf("Fix() = %+v, %v; want a spawned fixer done", fix, err)
 	}
 
+	// The round's own gate entries hold an approval alone: a blocking review stands without them.
+	for _, tt := range []struct {
+		name, review string
+		gate         shuttleengine.GateResult
+		wantVerdict  Verdict
+		wantJudged   bool
+	}{
+		{name: "an approval the gate fails", review: approvedReview, gate: shuttleengine.GateResult{Findings: "no finished test call"}, wantJudged: true},
+		{name: "an approval the gate passes", review: approvedReview, gate: shuttleengine.GateResult{Passed: true}, wantVerdict: VerdictApproved, wantJudged: true},
+		{name: "a blocking review", review: blockingReview, gate: shuttleengine.GateResult{Findings: "no finished test call"}, wantVerdict: VerdictBlocking},
+	} {
+		root, p := newTestProfile(t, profileOptions{})
+		var calls int
+		got, err := newEngineForTest(t, root, doneReview(tt.review)).Review(p, RunOpts{Gate: gateOf("tests", tt.gate, nil, &calls)})
+		if got.Verdict != tt.wantVerdict || (err != nil) != (tt.wantVerdict == "") || (calls > 0) != tt.wantJudged {
+			t.Errorf("%s: Review() = verdict %q, %v after %d gate calls; want verdict %q, the gate asked = %t", tt.name, got.Verdict, err, calls, tt.wantVerdict, tt.wantJudged)
+		}
+	}
+
 	t.Run("an unparseable review is refused", func(t *testing.T) {
 		t.Parallel()
 		root, p := newTestProfile(t, profileOptions{})

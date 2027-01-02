@@ -181,6 +181,12 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"shows the test ran, not skipped"},
 	},
 	{
+		job:     "what an agent does when its gate call did not run the tests",
+		owner:   "loom-fragment-tests-not-run",
+		owns:    ownedBy("loom-fragment-tests-not-run"),
+		phrases: []string{"quote the call's answer word for word"},
+	},
+	{
 		job:     "reading text from outside the hub",
 		owner:   "loom-fragment-outside-text",
 		owns:    ownedBy("loom-fragment-outside-text"),

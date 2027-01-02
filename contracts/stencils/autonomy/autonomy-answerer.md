@@ -62,6 +62,9 @@ Hand the question on to the orch, with your reason, when any of these holds:
 - It asks for a step only the operator can take, one that needs the operator's terminal or hands, such as joining a machine to its peers.
   Never answer such a question, not even by telling the asker to wait for the step:
   an answer reaches no one who can take it.
+- The asker says that it cannot run the tests.
+  Only removing the cause or holding the run settles that, and you can do neither:
+  never answer that it may approve or finish without them, whatever the entry or the record states.
 - You are in doubt.
 
 ## What you never do

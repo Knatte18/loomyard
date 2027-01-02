@@ -1,5 +1,5 @@
-// greendoc.go holds the package documentation's section on the green record:
-// what it holds, when a tier or a package is carried from it and when a pass is left out of it.
+// greendoc.go holds the package documentation's sections on the green record and the judged tree.
+// They say what each record holds, which call writes it and when a tier or a package is carried.
 
 // # Green record
 //
@@ -75,4 +75,15 @@
 // The record never leaves the machine, so an adopted run tests afresh.
 // A forged or hand-edited whole entry carries every later gate on that tree.
 // That is accepted: a session that can write the worktree can change the code and tests under review.
+//
+// # Judged tree
+//
+// `judged-tree.json` beside the green record names the last tree whose change a call judged as a whole.
+// A call writes it when it computed its own scope, so it named no gate key, tier, card, base, target or words.
+// It must also have reached every run of its plan, with no failure that judged no code,
+// and the worktree must be clean and on one tree from the call's start to its end.
+// A call whose tests failed writes it, and so does one whose change has no test to run.
+// A refused, cancelled or halted call does not.
+// `TestsJudgedHead` compares it with HEAD's tree; a hub that declares no tier0 needs no record there.
+// A forged record is accepted for the reason a forged green entry is.
 package gatecli

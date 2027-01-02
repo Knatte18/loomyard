@@ -21,7 +21,10 @@
    Never run a raw test command or a module-wide run
 {{- if .names_empty_invocations}}, bar the way forward a gate line names for a project that ran no test,
    and when that way forward is a test run, check that its summary line reports the tests.
-   When the hub refuses that command, name the skipped tests to your parent, or with no parent in the change description.
+   When the hub refuses that command, send your parent the skipped tests and the refusal with `lym creel post --parent --expect-reply "<text>"`,
+   and end your turn to wait.
+   Once the cause is removed, run the command again and hand off on its result.
+   With no parent, name the skipped tests in the change description.
 {{- else}}.
 {{- end}}
    {{template "loom-fragment-external-tools"}}

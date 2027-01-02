@@ -40,17 +40,18 @@ Read the fix step only when its step is reached, never early.
 
 {{template "loom-fragment-external-tools"}}
 
-When `lym gate test` refuses to run any tier, no change to your own call clears the refusal,
-and its way forward is a change to the hub's gate config, as on a hub that declares no tier0, the round has no gate.
-Run no raw test command in its place:
+## When the tests did not run
+
+{{template "loom-fragment-tests-not-run"}}
+
+The fixer-report is what you hold back; a fix you already committed stays.
+On a hub that declares no tier0 the round has no gate:
 check that each package or project you changed still compiles, with the build or vet command its language uses on that one package,
 and name the refusal in the fixer-report's deferred section, so your parent takes the step the refusal names.
-A refusal that a change to your own call clears, such as dropping a word after `--`, is no such case,
-even when its way forward names the config:
-change the call and run the gate again.
 
 ## What you may write (BLOCKING)
 
 You never write the review file `{{.review_path}}`.
 The only round file you ever write is your fixer-report; the fix step names the rest of your write surface.
-You send no message to any other session about the review, but the flags to your parent the fix step's parent ruling rule names.
+You send no message to any other session, but the flags to your parent the fix step's parent ruling rule names
+and the question to your parent when you cannot run the tests.
